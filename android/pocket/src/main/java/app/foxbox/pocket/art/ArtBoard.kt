@@ -1655,6 +1655,20 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
                 lr.rig.bones.forEachIndexed { i, b -> when (b.name) { "LeftUpperArm" -> pz.joints[i].bend = 50f; "RightForeArm" -> pz.joints[i].bend = -40f; "Head" -> pz.joints[i].turn = 25f } }
                 rigPut(l, pz); rigSel = lr.rig.bone("Head"); invalidate()
             }
+            // deep bends (to show the joints stay closed) and the resize / rotate box, nothing picked
+            "rigbox" -> bringMannequin {
+                val l = rigLayer() ?: return@bringMannequin; val lr = loaded(l) ?: return@bringMannequin
+                val pz = rigPose(l); pz.turn = 20f; pz.roll = 12f; pz.size *= 0.9f
+                lr.rig.bones.forEachIndexed { i, b ->
+                    when (b.name) {
+                        "LeftUpperArm" -> pz.joints[i].bend = 70f; "LeftForeArm" -> pz.joints[i].bend = 100f
+                        "RightUpperArm" -> pz.joints[i].bend = -30f; "RightForeArm" -> pz.joints[i].bend = -90f
+                        "LeftUpLeg" -> pz.joints[i].bend = 45f; "LeftLeg" -> pz.joints[i].bend = -80f
+                        "Spine" -> pz.joints[i].bend = 15f; "Neck" -> pz.joints[i].bend = -20f
+                    }
+                }
+                rigPut(l, pz); rigSel = -1; invalidate()
+            }
             "measure" -> {
                 tool = Tool.MEASURE
                 val m = doc.measure

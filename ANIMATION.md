@@ -10,7 +10,9 @@ Each piece is drawn ahead of time from many angles: turned all the way round, an
 little above and below.
 
 When you pose it, each bone turns in 3D. When it's drawn, each piece uses its picture from the
-nearest angle and is rotated and squashed to match exactly. So the figure can:
+nearest angle and is rotated and squashed to match exactly. Each picture is laid over a fine
+**skin** whose points near a joint follow both bones, the way a 3D model's skin does, so a bent
+elbow or knee stays joined instead of opening up. So the figure can:
 
 - turn round and tilt, like Live2D's head-turn parameters but for the whole body;
 - bend at every joint;
@@ -36,12 +38,16 @@ while staying flat, hand-drawn-looking 2D art that's light enough for a phone an
 - **What the Builder does:**
   - Keeps the bones that matter, about 30 at most; fingers, eyes and so on ride with the hand or
     head.
-  - Gives each triangle to the bone that holds it, with a little overlap at the joints so bending
-    never opens a gap.
+  - Gives each triangle to the bone that holds it, with a little overlap at the joints.
+  - Gives each piece a skin: a fine mesh over its pictures, weighted to the bones from the
+    model's own skinning, so the art bends at the joints.
   - Draws every piece from every angle, with soft lines between pieces.
   - Turns the model's animations into poses.
 - **Result:** a `.5rig` file in `rigs/`. Look at it turned and tilted, play its moves, then
   **SEND TO POCKET**.
+
+Rigs made before skins were added come apart at the joints when bent: make them again in the
+Builder to give them skins. Pocket's wooden mannequin updates itself.
 
 Tested with the Khronos sample models (a textured walking man, an animated fox and a plain test
 figure) and the mannequin. Each took 1–7 s on a computer; a phone will be slower.
@@ -56,13 +62,16 @@ its own layer, above and below your drawn layers.
 | Drag a blue joint | Swing the bone that leads to it (an elbow swings the upper arm) |
 | Drag a red end (hand, foot, head) | Reach: the arm or leg bends to follow (inverse kinematics; can be turned off) |
 | Drag the green square (hips), or anywhere off the bones | Move the whole figure |
+| Drag a corner of the yellow box (nothing picked) | Resize the whole figure about its middle |
+| Drag the ⟳ knob above the box | Rotate the whole figure in the picture (snaps upright, sideways and upside down) |
 | Sliders, nothing picked | **Turn it round** (snaps to 45°), **Tilt** (+ from above), **Size** (shown in px and in your scale's units) |
 | Sliders, a joint picked | That joint's **turn**, **nod** and **size** (everything below it grows with it) |
 | ◇ Key / ◆ Keyed | Keep this frame's pose as a key, or turn it back into an in-between |
 | Ease… | How it moves to the next key: smooth, even, speed up, slow down, or hold then jump |
 | Mirror | Swap left and right (LeftArm ↔ RightArm, arm.L ↔ arm.R, _l ↔ _r…) |
-| Copy pose / Paste pose | Put a pose on any frame |
-| Reset… | Reset a joint, the whole pose, or face front |
+| Pose… › Copy / Paste | Put a pose on any frame |
+| Reset… | Reset a joint, the whole pose, face front, or stand upright (no rotation) |
+| Delete | Take the rig out of the drawing (asks first; Undo brings it back) |
 | More › Bring in a move | Lay one of the model's animations onto the timeline from this frame, as keys you can change |
 | More › True scale | Size the figure from the drawing's scale (e.g. 1 m = 230 px), on every frame |
 | More › Outline | The ink line round the whole body: thickness and colour |
@@ -103,17 +112,22 @@ A zip containing:
   - picture pixels per metre, height, the ground point, the look and the model's credit;
   - the model's moves, one pose per frame.
 - `parts/b<bone>_v<view>.png`: the pictures.
+- `mesh.bin`: the skins. Per point: where it is in the picture (0–1), where it sits on the model
+  at rest, and its two bones with their weights. Each picture's entry in `rig.json` says which
+  points and triangles are its own. A rig without it still works, drawn as rigid pieces.
 - `preview.png`: the turnaround.
 
 A pose is, per joint, `turn`, `nod`, `bend` (degrees) and `size`, plus where the figure stands
-(`x`, `y`), its `turn`, `tilt`, `size` (px per metre) and `lift` (hips moved, metres).
+(`x`, `y`), its `turn`, `tilt`, `roll` (rotated in the picture), `size` (px per metre) and
+`lift` (hips moved, metres).
 
 All of it lives in its own module, `android/rig/` (used by Pocket and the Builder only; the
 music app doesn't include it). The game can use the same module to draw rigs exactly as Pocket
 does:
 
 - `RigSolver.solve(rig, pose)` works out the bones.
-- `RigSolver.layout(...)` gives each piece's picture and its 2D matrix, back to front.
+- `RigSolver.layout(...)` gives each piece's picture, its 2D matrix and its skinned points,
+  back to front.
 - `RigTrack.at(frame)` plays keyed animation.
 - `RigMove` plays the model's moves.
 
@@ -133,7 +147,7 @@ Researched against Spine, DragonBones, Moho, Rive, Live2D and Toon Boom Harmony.
 | Import animation (mocap / model moves) | Yes, from glTF animations |
 | Field guide, rulers, scale, guides, grid, line-up | Yes |
 | Export video, GIF, PNG sequence, sprite sheet | Yes |
-| Mesh deformation (bending art smoothly) | Not yet |
+| Mesh deformation (bending art smoothly) | Yes: skins weighted from the 3D model, two bones per point |
 | Skins / swapping a piece's drawing (hands, mouths) | Not yet: next for lip-sync and expressions |
 | Draw-order keys | Not yet (order follows depth automatically) |
 | Physics / follow-through (tails, hair, capes) | Not yet: planned as a "Wobble" on chosen bones |
