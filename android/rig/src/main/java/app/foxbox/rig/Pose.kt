@@ -27,13 +27,15 @@ class Pose(n: Int) {
     val joints = Array(n) { Joint() }
     var x = 0f; var y = 0f
     var turn = 0f; var tilt = 0f
+    /** Turned in the picture's own plane (degrees, clockwise), like spinning a cut-out on the table. */
+    var roll = 0f
     var size = 400f
     var lift = V3.ZERO
 
     fun copy(): Pose = Pose(joints.size).also { it.set(this) }
     fun set(o: Pose) {
         for (i in joints.indices) o.joints.getOrNull(i)?.let { joints[i].set(it) }
-        x = o.x; y = o.y; turn = o.turn; tilt = o.tilt; size = o.size; lift = o.lift
+        x = o.x; y = o.y; turn = o.turn; tilt = o.tilt; roll = o.roll; size = o.size; lift = o.lift
     }
     /** Only the joints (not where it stands, its turn or size): for copying a pose onto another frame. */
     fun setJoints(o: Pose) { for (i in joints.indices) o.joints.getOrNull(i)?.let { joints[i].set(it) }; lift = o.lift }
@@ -47,10 +49,11 @@ class Pose(n: Int) {
             p.joints[i].turn = -src.turn; p.joints[i].nod = src.nod; p.joints[i].bend = -src.bend; p.joints[i].size = src.size
         }
         p.lift = V3(-lift.x, lift.y, lift.z)
+        p.roll = -roll
         return p
     }
 
-    fun toJson(): JSONObject = JSONObject().put("x", x.toDouble()).put("y", y.toDouble()).put("turn", turn.toDouble()).put("tilt", tilt.toDouble())
+    fun toJson(): JSONObject = JSONObject().put("x", x.toDouble()).put("y", y.toDouble()).put("turn", turn.toDouble()).put("tilt", tilt.toDouble()).put("roll", roll.toDouble())
         .put("size", size.toDouble()).put("lift", Rig.vj(lift))
         .put("j", JSONArray().also { a -> joints.forEach { j -> a.put(JSONArray().put(r2(j.turn)).put(r2(j.nod)).put(r2(j.bend)).put(r2(j.size))) } })
 
@@ -59,7 +62,7 @@ class Pose(n: Int) {
         fun fromJson(o: JSONObject, n: Int): Pose {
             val p = Pose(n)
             p.x = o.optDouble("x", 0.0).toFloat(); p.y = o.optDouble("y", 0.0).toFloat()
-            p.turn = o.optDouble("turn", 0.0).toFloat(); p.tilt = o.optDouble("tilt", 0.0).toFloat()
+            p.turn = o.optDouble("turn", 0.0).toFloat(); p.tilt = o.optDouble("tilt", 0.0).toFloat(); p.roll = o.optDouble("roll", 0.0).toFloat()
             p.size = o.optDouble("size", 400.0).toFloat(); p.lift = Rig.jv(o.optJSONArray("lift"))
             val ja = o.optJSONArray("j") ?: JSONArray()
             for (i in 0 until minOf(n, ja.length())) {
@@ -79,7 +82,7 @@ class Pose(n: Int) {
                 p.joints[i].bend = lerpDeg(ja.bend, jb.bend, t); p.joints[i].size = geo(ja.size, jb.size, t)
             }
             p.x = a.x + (b.x - a.x) * t; p.y = a.y + (b.y - a.y) * t
-            p.turn = lerpDeg(a.turn, b.turn, t); p.tilt = a.tilt + (b.tilt - a.tilt) * t
+            p.turn = lerpDeg(a.turn, b.turn, t); p.tilt = a.tilt + (b.tilt - a.tilt) * t; p.roll = lerpDeg(a.roll, b.roll, t)
             p.size = geo(a.size, b.size, t)
             p.lift = a.lift + (b.lift - a.lift) * t
             return p

@@ -8,7 +8,7 @@ class Solved(val rig: Rig, val pose: Pose) {
     val p = arrayOfNulls<V3>(rig.bones.size)
     val r = arrayOfNulls<M3>(rig.bones.size)
     val s = FloatArray(rig.bones.size)
-    val view: M3 = M3.view(pose.turn, pose.tilt)
+    val view: M3 = M3.view(pose.turn, pose.tilt, pose.roll)
 
     /** A posed model-space point → art pixels (x, y), and its depth (bigger is nearer). */
     fun art(q: V3): FloatArray {
@@ -21,8 +21,12 @@ class Solved(val rig: Rig, val pose: Pose) {
     fun posed(b: Int, q: V3) = p[b]!! + r[b]!! * (q - rig.bones[b].head) * s[b]
 }
 
-/** One piece to draw: bone, which view's picture, the picture-pixels → art-pixels matrix, and depth. */
-class RigDraw(val bone: Int, val view: Int, val m: FloatArray, val depth: Float)
+/**
+ * One piece to draw: bone, which view's picture, the picture-pixels → art-pixels matrix, and depth.
+ * `pts` (when the rig has skins) are its mesh's vertices in art pixels: draw the picture over the
+ * mesh (u, v from the rig's [RigMesh]) rather than through the matrix, so joints stay joined.
+ */
+class RigDraw(val bone: Int, val view: Int, val m: FloatArray, val depth: Float, val img: PartImage, val pts: FloatArray? = null)
 
 /**
  * Working out and changing a rig's pose. Everything here is plain arithmetic, shared by the
@@ -63,6 +67,7 @@ object RigSolver {
     fun layout(sv: Solved): List<RigDraw> {
         val rig = sv.rig; val pose = sv.pose
         val out = ArrayList<RigDraw>(rig.bones.size)
+        val aff = if (rig.mesh != null) artAffine(sv) else null
         for (b in rig.bones.indices) {
             val bone = rig.bones[b]
             val q = sv.view * sv.r[b]!!
@@ -80,9 +85,43 @@ object RigSolver {
             val hx = pose.x + c.x * pose.size; val hy = pose.y - c.y * pose.size
             val m = floatArrayOf(m0, m1, hx - m0 * img.ax - m1 * img.ay, m3, m4, hy - m3 * img.ax - m4 * img.ay)
             val depth = (sv.view * (sv.posed(b, bone.center) - rig.ground)).z
-            out += RigDraw(b, best, m, depth)
+            out += RigDraw(b, best, m, depth, img, aff?.let { meshPoints(sv, img, it) })
         }
         out.sortBy { it.depth }
+        return out
+    }
+
+    /** Per bone, rest-pose model point → art pixels (2 × 4), for skinning the meshes. */
+    private fun artAffine(sv: Solved): Array<FloatArray> {
+        val pose = sv.pose; val rig = sv.rig; val k = pose.size
+        return Array(rig.bones.size) { b ->
+            val a = sv.r[b]!!; val s = sv.s[b]
+            val g = sv.view * a
+            val head = rig.bones[b].head
+            val t = sv.p[b]!! - a * head * s - rig.ground
+            val gt = sv.view * t
+            floatArrayOf(
+                k * s * g[0, 0], k * s * g[0, 1], k * s * g[0, 2], pose.x + k * gt.x,
+                -k * s * g[1, 0], -k * s * g[1, 1], -k * s * g[1, 2], pose.y - k * gt.y)
+        }
+    }
+    /** Where a piece's mesh vertices land now: each moves with the bones that hold it, blended by weight. */
+    fun meshPoints(sv: Solved, img: PartImage, affine: Array<FloatArray>? = null): FloatArray? {
+        val mesh = sv.rig.mesh ?: return null
+        val m = img.mesh ?: return null
+        val aff = affine ?: artAffine(sv)
+        val n = m[1]; val out = FloatArray(n * 2); val v = mesh.v
+        for (i in 0 until n) {
+            val o = (m[0] + i) * RigMesh.STRIDE
+            val x = v[o + 2]; val y = v[o + 3]; val z = v[o + 4]
+            var ax = 0f; var ay = 0f
+            for (q in 0 until 2) {
+                val w = v[o + 6 + q * 2]; if (w <= 0f) continue
+                val f = aff.getOrNull(v[o + 5 + q * 2].toInt()) ?: continue
+                ax += w * (f[0] * x + f[1] * y + f[2] * z + f[3]); ay += w * (f[4] * x + f[5] * y + f[6] * z + f[7])
+            }
+            out[i * 2] = ax; out[i * 2 + 1] = ay
+        }
         return out
     }
 

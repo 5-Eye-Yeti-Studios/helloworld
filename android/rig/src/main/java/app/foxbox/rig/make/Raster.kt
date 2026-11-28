@@ -35,6 +35,32 @@ class Img(val w: Int, val h: Int, val px: IntArray = IntArray(w * h)) {
         }
     }
 
+    /** Draws `src` stretched over a skin mesh: `pts` are the vertices' places here, the mesh gives their places in `src`. */
+    fun drawMesh(src: Img, pts: FloatArray, mesh: app.foxbox.rig.RigMesh, m: IntArray) {
+        val v = mesh.v
+        for (t in 0 until m[3] / 3) {
+            val ia = mesh.idx[m[2] + t * 3].toInt(); val ib = mesh.idx[m[2] + t * 3 + 1].toInt(); val ic = mesh.idx[m[2] + t * 3 + 2].toInt()
+            val ax = pts[ia * 2]; val ay = pts[ia * 2 + 1]; val bx = pts[ib * 2]; val by = pts[ib * 2 + 1]; val cx = pts[ic * 2]; val cy = pts[ic * 2 + 1]
+            val area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+            if (kotlin.math.abs(area) < 1e-6f) continue
+            fun u(i: Int) = v[(m[0] + i) * app.foxbox.rig.RigMesh.STRIDE]
+            fun vv(i: Int) = v[(m[0] + i) * app.foxbox.rig.RigMesh.STRIDE + 1]
+            val x0 = maxOf(0, floor(minOf(ax, bx, cx)).toInt()); val x1 = minOf(w - 1, floor(maxOf(ax, bx, cx)).toInt() + 1)
+            val y0 = maxOf(0, floor(minOf(ay, by, cy)).toInt()); val y1 = minOf(h - 1, floor(maxOf(ay, by, cy)).toInt() + 1)
+            for (y in y0..y1) for (x in x0..x1) {
+                val px = x + 0.5f; val py = y + 0.5f
+                val w0 = ((bx - px) * (cy - py) - (cx - px) * (by - py)) / area
+                val w1 = ((cx - px) * (ay - py) - (ax - px) * (cy - py)) / area
+                val w2 = 1f - w0 - w1
+                if (w0 < -1e-4f || w1 < -1e-4f || w2 < -1e-4f) continue
+                val c = src.bilinear(w0 * u(ia) + w1 * u(ib) + w2 * u(ic) - 0.5f, w0 * vv(ia) + w1 * vv(ib) + w2 * vv(ic) - 0.5f)
+                if ((c ushr 24) == 0) continue
+                px2(x, y, c)
+            }
+        }
+    }
+    private fun px2(x: Int, y: Int, c: Int) { px[y * w + x] = over(c, px[y * w + x]) }
+
     /** Puts an outline of `r` pixels round everything drawn (what the animator and the game do to a rig). */
     fun outlined(r: Int, color: Int) {
         if (r <= 0) return

@@ -33,9 +33,13 @@ object RigLibrary {
 
     /** The wooden mannequin that comes with Pocket (drawn the first time it's wanted, in a second or two). */
     const val MANNEQUIN = "mannequin_builtin"
-    val hasMannequin get() = File(File(root, MANNEQUIN), "rig.json").exists()
+    /** Made with a skin (mesh.bin): one carved before skins existed is carved again. */
+    val hasMannequin get() = File(File(root, MANNEQUIN), "mesh.bin").exists()
     fun mannequin(): String {
-        if (!hasMannequin) import(app.foxbox.rig.make.Mannequin.rig().zip(), MANNEQUIN)
+        if (!hasMannequin) {
+            synchronized(this) { File(root, MANNEQUIN).deleteRecursively(); loaded.remove(MANNEQUIN) }
+            import(app.foxbox.rig.make.Mannequin.rig().zip(), MANNEQUIN)
+        }
         return MANNEQUIN
     }
 
@@ -51,7 +55,7 @@ object RigLibrary {
                 // only the rig's own kinds of file, and nothing that climbs out of its folder
                 if (n.contains("..") || n.startsWith("/")) continue
                 val b = z.readBytes()
-                if (n == "rig.json") json = String(b) else if (n.endsWith(".png")) files[n] = b
+                if (n == "rig.json") json = String(b) else if (n.endsWith(".png") || n == "mesh.bin") files[n] = b
             }
         }
         val rig = Rig.fromJson(JSONObject(json ?: throw IllegalArgumentException("that isn't a 5IY rig (.5rig)")))
@@ -67,7 +71,9 @@ object RigLibrary {
     private val loaded = HashMap<String, LoadedRig>()
     @Synchronized fun load(id: String): LoadedRig? = loaded[id] ?: runCatching {
         val dir = File(root, id)
-        LoadedRig(id, Rig.fromJson(JSONObject(File(dir, "rig.json").readText())), dir)
+        val rig = Rig.fromJson(JSONObject(File(dir, "rig.json").readText()))
+        File(dir, "mesh.bin").takeIf { it.exists() }?.let { rig.mesh = app.foxbox.rig.RigMesh.from(it.readBytes()) }
+        LoadedRig(id, rig, dir)
     }.getOrNull()?.also { loaded[id] = it }
 
     /** Pictures of pieces, shared by every rig, kept within memory's means. */
@@ -84,12 +90,29 @@ class LoadedRig(val id: String, val rig: Rig, private val dir: File) {
     /** Draws the rig in a pose onto a canvas already set to art space (any thread: nothing shared is changed). */
     fun draw(c: Canvas, pose: Pose) {
         val bp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        val mp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         val mtx = Matrix()
+        val mesh = rig.mesh
         for (d in RigSolver.layout(RigSolver.solve(rig, pose))) {
-            val pic = picture(rig.bones[d.bone].images[d.view]?.file ?: continue) ?: continue
-            mtx.setValues(floatArrayOf(d.m[0], d.m[1], d.m[2], d.m[3], d.m[4], d.m[5], 0f, 0f, 1f))
-            c.drawBitmap(pic, mtx, bp)
+            val pic = picture(d.img.file) ?: continue
+            val pts = d.pts; val mi = d.img.mesh
+            if (pts != null && mi != null && mesh != null) {
+                // the picture stretched over its skin, which bends with the joints
+                val sk = skin(d.img.file, mi, mesh)
+                mp.shader = android.graphics.BitmapShader(pic, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP)
+                c.drawVertices(Canvas.VertexMode.TRIANGLES, pts.size, pts, 0, sk.first, 0, null, 0, sk.second, 0, sk.second.size, mp)
+            } else {
+                mtx.setValues(floatArrayOf(d.m[0], d.m[1], d.m[2], d.m[3], d.m[4], d.m[5], 0f, 0f, 1f))
+                c.drawBitmap(pic, mtx, bp)
+            }
         }
+    }
+
+    /** A piece's skin, ready to draw: its picture coordinates and triangles (worked out once). */
+    private val skins = HashMap<String, Pair<FloatArray, ShortArray>>()
+    @Synchronized private fun skin(file: String, mi: IntArray, mesh: app.foxbox.rig.RigMesh) = skins.getOrPut(file) {
+        val st = app.foxbox.rig.RigMesh.STRIDE
+        FloatArray(mi[1] * 2) { k -> mesh.v[(mi[0] + k / 2) * st + k % 2] } to ShortArray(mi[3]) { mesh.idx[mi[2] + it] }
     }
 }
 

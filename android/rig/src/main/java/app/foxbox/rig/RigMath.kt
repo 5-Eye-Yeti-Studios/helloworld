@@ -67,7 +67,7 @@ class M3(val m: FloatArray) {
         /** Joint angles (degrees) → rotation: turn · nod · bend. */
         fun euler(turn: Float, nod: Float, bend: Float) = ry(turn) * rx(nod) * rz(bend)
         /** The camera for a whole-rig turn and tilt (positive turn faces screen-right; positive tilt looks from above). */
-        fun view(turn: Float, tilt: Float) = rx(tilt) * ry(turn)
+        fun view(turn: Float, tilt: Float, roll: Float = 0f) = if (roll == 0f) rx(tilt) * ry(turn) else rz(-roll) * rx(tilt) * ry(turn)
         /** A rotation of `deg` degrees about a unit axis. */
         fun axis(a: V3, deg: Float): M3 {
             val r = rad(deg); val c = cos(r); val s = sin(r); val t = 1 - c

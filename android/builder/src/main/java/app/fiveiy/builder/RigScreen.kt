@@ -120,18 +120,21 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
     }
 
     private fun load(zip: ByteArray): Pair<Rig, Map<String, Bitmap>> {
-        var json: String? = null; val bm = HashMap<String, Bitmap>()
+        var json: String? = null; val bm = HashMap<String, Bitmap>(); var mesh: ByteArray? = null
         ZipInputStream(zip.inputStream()).use { z ->
             while (true) {
                 val e = z.nextEntry ?: break
                 val b = z.readBytes()
                 when {
                     e.name == "rig.json" -> json = String(b)
+                    e.name == "mesh.bin" -> mesh = b
                     e.name.endsWith(".png") && e.name.startsWith("parts/") -> BitmapFactory.decodeByteArray(b, 0, b.size)?.let { bm[e.name] = it }
                 }
             }
         }
-        return Rig.fromJson(org.json.JSONObject(json ?: error("not a rig"))) to bm
+        val rig = Rig.fromJson(org.json.JSONObject(json ?: error("not a rig")))
+        mesh?.let { rig.mesh = app.foxbox.rig.RigMesh.from(it) }
+        return rig to bm
     }
 
     private fun release() { bitmaps.values.forEach { it.recycle() }; bitmaps.clear(); rig = null; preview.rig = null }
@@ -270,6 +273,7 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         var move = -1
         var t0 = System.nanoTime()
         private val bp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        private val mp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         private val ink = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = PorterDuffColorFilter(0xFF1A1420.toInt(), PorterDuff.Mode.SRC_IN) }
         private val mtx = Matrix()
         private var buf: Bitmap? = null
@@ -287,10 +291,21 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
             val b = buf?.takeIf { it.width == width && it.height == height } ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { buf?.recycle(); buf = it }
             b.eraseColor(0)
             val bc = Canvas(b)
+            val mesh = r.mesh
             for (d in RigSolver.layout(RigSolver.solve(r, pose))) {
-                val img = bitmaps[r.bones[d.bone].images[d.view]?.file ?: continue] ?: continue
-                mtx.setValues(floatArrayOf(d.m[0], d.m[1], d.m[2], d.m[3], d.m[4], d.m[5], 0f, 0f, 1f))
-                bc.drawBitmap(img, mtx, bp)
+                val img = bitmaps[d.img.file] ?: continue
+                val pts = d.pts; val mi = d.img.mesh
+                if (pts != null && mi != null && mesh != null) {
+                    // over its skin, so it bends at the joints
+                    val st = app.foxbox.rig.RigMesh.STRIDE
+                    val tex = FloatArray(mi[1] * 2) { k -> mesh.v[(mi[0] + k / 2) * st + k % 2] }
+                    val idx = ShortArray(mi[3]) { mesh.idx[mi[2] + it] }
+                    mp.shader = android.graphics.BitmapShader(img, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP)
+                    bc.drawVertices(Canvas.VertexMode.TRIANGLES, pts.size, pts, 0, tex, 0, null, 0, idx, 0, idx.size, mp)
+                } else {
+                    mtx.setValues(floatArrayOf(d.m[0], d.m[1], d.m[2], d.m[3], d.m[4], d.m[5], 0f, 0f, 1f))
+                    bc.drawBitmap(img, mtx, bp)
+                }
             }
             val o = dp(2.5f)
             for (k in 0 until 12) { val an = k * Math.PI / 6; c.drawBitmap(b, (cos(an) * o).toFloat(), (sin(an) * o).toFloat(), ink) }

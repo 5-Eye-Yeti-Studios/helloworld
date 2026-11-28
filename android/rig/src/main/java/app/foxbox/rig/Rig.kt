@@ -29,6 +29,9 @@ class Rig(
     /** The look the pieces were drawn in (e.g. "cel", "smooth", "pixel"). */
     val style: String = "cel",
 ) {
+    /** The pieces' skin meshes (from mesh.bin beside rig.json), if the rig has them. */
+    var mesh: RigMesh? = null
+
     /** For each view, the direction towards the camera in model space. */
     val viewDirs: List<V3> = views.map { v -> M3.view(v.turn, v.tilt).let { c -> V3(c[2, 0], c[2, 1], c[2, 2]) } }
     val viewMats: List<M3> = views.map { M3.view(it.turn, it.tilt) }
@@ -46,7 +49,8 @@ class Rig(
         .put("bones", JSONArray().also { a -> bones.forEach { b ->
             a.put(JSONObject().put("name", b.name).put("parent", b.parent).put("head", vj(b.head)).put("tail", vj(b.tail)).put("center", vj(b.center))
                 .put("images", JSONArray().also { ia -> b.images.forEach { im ->
-                    ia.put(if (im == null) JSONObject() else JSONObject().put("f", im.file).put("w", im.w).put("h", im.h).put("ax", im.ax.toDouble()).put("ay", im.ay.toDouble()))
+                    ia.put(if (im == null) JSONObject() else JSONObject().put("f", im.file).put("w", im.w).put("h", im.h).put("ax", im.ax.toDouble()).put("ay", im.ay.toDouble())
+                        .also { o -> im.mesh?.let { m -> o.put("m", JSONArray().also { a -> m.forEach { a.put(it) } }) } })
                 } }))
         } })
         .put("moves", JSONArray().also { a -> moves.forEach { a.put(it.toJson()) } })
@@ -66,7 +70,8 @@ class Rig(
                 RigBone(b.getString("name"), b.optInt("parent", -1), jv(b.optJSONArray("head")), jv(b.optJSONArray("tail")), jv(b.optJSONArray("center")),
                     (0 until views.size).map { k ->
                         val im = if (k < ia.length()) ia.getJSONObject(k) else null
-                        if (im == null || !im.has("f")) null else PartImage(im.getString("f"), im.getInt("w"), im.getInt("h"), im.getDouble("ax").toFloat(), im.getDouble("ay").toFloat())
+                        if (im == null || !im.has("f")) null else PartImage(im.getString("f"), im.getInt("w"), im.getInt("h"), im.getDouble("ax").toFloat(), im.getDouble("ay").toFloat(),
+                            im.optJSONArray("m")?.let { a -> if (a.length() >= 4) IntArray(4) { a.getInt(it) } else null })
                     })
             }
             val ma = o.optJSONArray("moves") ?: JSONArray()
@@ -92,8 +97,36 @@ class Rig(
 /** An angle the pieces were drawn from: turned (degrees, + faces screen-right) and tilted (+ seen from above). */
 class RigView(val turn: Float, val tilt: Float)
 
-/** One piece's picture from one angle; (ax, ay) is where the bone's joint is in it. */
-class PartImage(val file: String, val w: Int, val h: Int, val ax: Float, val ay: Float)
+/**
+ * One piece's picture from one angle; (ax, ay) is where the bone's joint is in it. `mesh` (first vertex,
+ * vertex count, first index, index count in the rig's [RigMesh]) is its skin: the picture is drawn
+ * stretched over it, so it bends with the joints instead of coming apart at them.
+ */
+class PartImage(val file: String, val w: Int, val h: Int, val ax: Float, val ay: Float, val mesh: IntArray? = null)
+
+/**
+ * The skins of every piece: per vertex its place in the picture (u, v, in pixels), its place on the
+ * 3D body at rest (x, y, z) and the two bones that hold it most with how strongly (b0, w0, b1, w1);
+ * and the triangles. Drawing works out where each vertex goes as the bones move (linear blend
+ * skinning, as 3D does), so pieces stay joined at the joints.
+ */
+class RigMesh(val v: FloatArray, val idx: ShortArray) {
+    fun bytes(): ByteArray {
+        val b = java.nio.ByteBuffer.allocate(12 + v.size * 4 + idx.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        b.putInt(0x314D5235); b.putInt(v.size); b.putInt(idx.size)
+        v.forEach { b.putFloat(it) }; idx.forEach { b.putShort(it) }
+        return b.array()
+    }
+    companion object {
+        const val STRIDE = 9
+        fun from(bytes: ByteArray): RigMesh? = runCatching {
+            val b = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            if (b.getInt() != 0x314D5235) return null
+            val nv = b.getInt(); val ni = b.getInt()
+            RigMesh(FloatArray(nv) { b.getFloat() }, ShortArray(ni) { b.getShort() })
+        }.getOrNull()
+    }
+}
 
 /**
  * A bone: its joint (head) and end (tail) at rest, the middle of its piece of the body, and that
