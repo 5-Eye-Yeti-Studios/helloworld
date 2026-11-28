@@ -50,6 +50,26 @@ class M3(val m: FloatArray) {
         return floatArrayOf(deg(turn), deg(nod), deg(bend))
     }
 
+    /** This rotation as a unit quaternion (x, y, z, w). */
+    fun toQuat(): FloatArray {
+        val tr = m[0] + m[4] + m[8]
+        val q = FloatArray(4)
+        if (tr > 0f) {
+            val s = sqrt(tr + 1f) * 2f
+            q[3] = 0.25f * s; q[0] = (m[7] - m[5]) / s; q[1] = (m[2] - m[6]) / s; q[2] = (m[3] - m[1]) / s
+        } else if (m[0] > m[4] && m[0] > m[8]) {
+            val s = sqrt(1f + m[0] - m[4] - m[8]) * 2f
+            q[3] = (m[7] - m[5]) / s; q[0] = 0.25f * s; q[1] = (m[1] + m[3]) / s; q[2] = (m[2] + m[6]) / s
+        } else if (m[4] > m[8]) {
+            val s = sqrt(1f + m[4] - m[0] - m[8]) * 2f
+            q[3] = (m[2] - m[6]) / s; q[0] = (m[1] + m[3]) / s; q[1] = 0.25f * s; q[2] = (m[5] + m[7]) / s
+        } else {
+            val s = sqrt(1f + m[8] - m[0] - m[4]) * 2f
+            q[3] = (m[3] - m[1]) / s; q[0] = (m[2] + m[6]) / s; q[1] = (m[5] + m[7]) / s; q[2] = 0.25f * s
+        }
+        return q
+    }
+
     /** Puts the rotation back to orthonormal (after many small changes, rounding drifts). */
     fun orthonormal(): M3 {
         val a = V3(m[0], m[3], m[6]).normal()

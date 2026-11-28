@@ -23,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import app.foxbox.notes.ColorPick
 import app.foxbox.rig.Ease
+import app.foxbox.rig.JointAxes
 import app.foxbox.rig.Pose
 import app.foxbox.rig.Rig
 import app.foxbox.rig.RigSolver
@@ -137,6 +138,10 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     private val bDone = RectF(); private val bUndo = RectF(); private val bRedo = RectF(); private val bZoom = RectF(); private val bLayers = RectF(); private val bMore = RectF()
     private val toolRects = Array(Tool.NAMES.size) { RectF() }
     private val bColor = RectF(); private val sizeBar = RectF(); private val opBar = RectF(); private val smoothBar = RectF()
+    /** A fourth slider, in the colours' place while a rig's joint is picked: its twist. */
+    private val twistBar = RectF()
+    /** A rig's joint is picked: the panel shows its forwards/back, up/down, twist and size instead of the colours. */
+    private fun jointPanel() = tool == Tool.RIG && rigLayer()?.let { l -> loaded(l)?.let { rigSel in it.rig.bones.indices } } == true
     private val swatchRects = Array(12) { RectF() }
     // the timeline's controls (all the same size), and the strip of frames under them
     private val T_JB = 0; private val T_PREV = 1; private val T_PLAY = 2; private val T_NEXT = 3; private val T_JF = 4; private val T_STEP = 5
@@ -204,6 +209,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             sizeBar.set(panel.left + 12 * d, y + 30 * d, panel.right - 12 * d, y + 60 * d); y += 92 * d
             opBar.set(panel.left + 12 * d, y + 18 * d, panel.right - 12 * d, y + 44 * d); y += 64 * d
             smoothBar.set(panel.left + 12 * d, y + 18 * d, panel.right - 12 * d, y + 44 * d)
+            twistBar.set(panel.left + 12 * d, bColor.top + 22 * d, panel.right - 12 * d, bColor.top + 48 * d)
         } else {
             val toolH = 96 * d; val ctrlH = 140 * d
             rail.set(0f, h - toolH, w, h)
@@ -219,6 +225,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             sizeBar.set(panel.left + 12 * d, panel.top + 100 * d, w * 0.5f - 8 * d, panel.top + 126 * d)
             opBar.set(w * 0.5f + 8 * d, panel.top + 100 * d, w - 12 * d, panel.top + 126 * d)
             smoothBar.set(panel.left + 90 * d + w * 0.45f, panel.top + 30 * d, w - 12 * d, panel.top + 56 * d)
+            twistBar.set(panel.left + 12 * d, panel.top + 30 * d, panel.left + 76 * d + w * 0.45f, panel.top + 56 * d)
         }
         // the timeline's controls, all the same size
         run {
@@ -386,16 +393,18 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         key(c, bLayers, "Layer ${active + 1}/${doc.layers.size}", true, Snes.PURPLE)
         key(c, bMore, "☰", false)
         toolRects.forEachIndexed { i, r -> key(c, r, Tool.NAMES[i], i == tool, when (i) { Tool.ERASER -> Snes.RED; Tool.LASSO, Tool.MAGIC -> 0xFF2E86C1.toInt(); else -> Snes.PURPLE }) }
-        // colour
-        p.color = Snes.INK; c.drawRoundRect(bColor, 6 * d, 6 * d, p)
-        p.color = color; c.drawRoundRect(bColor.left + 3 * d, bColor.top + 3 * d, bColor.right - 3 * d, bColor.bottom - 3 * d, 4 * d, 4 * d, p)
-        txt.textSize = 11 * d; txt.color = if (lum(color) > 140) Snes.INK else Color.WHITE
-        c.drawText("Colour…", bColor.centerX(), bColor.centerY() + 4 * d, txt)
-        val list = (recent + SWATCHES.toList()).distinct().take(swatchRects.size)
-        swatchRects.forEachIndexed { i, r ->
-            val col = list.getOrNull(i) ?: return@forEachIndexed
-            p.color = Snes.INK; c.drawRect(r, p); p.color = col; c.drawRect(r.left + 2 * d, r.top + 2 * d, r.right - 2 * d, r.bottom - 2 * d, p)
-            if (col == color) { p.color = Snes.YELLOW; c.drawRect(r.left, r.bottom - 3 * d, r.right, r.bottom, p) }
+        // colour (not while a rig's joint is picked: its sliders take the room)
+        if (!jointPanel()) {
+            p.color = Snes.INK; c.drawRoundRect(bColor, 6 * d, 6 * d, p)
+            p.color = color; c.drawRoundRect(bColor.left + 3 * d, bColor.top + 3 * d, bColor.right - 3 * d, bColor.bottom - 3 * d, 4 * d, 4 * d, p)
+            txt.textSize = 11 * d; txt.color = if (lum(color) > 140) Snes.INK else Color.WHITE
+            c.drawText("Colour…", bColor.centerX(), bColor.centerY() + 4 * d, txt)
+            val list = (recent + SWATCHES.toList()).distinct().take(swatchRects.size)
+            swatchRects.forEachIndexed { i, r ->
+                val col = list.getOrNull(i) ?: return@forEachIndexed
+                p.color = Snes.INK; c.drawRect(r, p); p.color = col; c.drawRect(r.left + 2 * d, r.top + 2 * d, r.right - 2 * d, r.bottom - 2 * d, p)
+                if (col == color) { p.color = Snes.YELLOW; c.drawRect(r.left, r.bottom - 3 * d, r.right, r.bottom, p) }
+            }
         }
         // the three sliders change with the tool: size / opacity / smoothing, or tolerance
         txt.color = Snes.INK; txt.textAlign = Paint.Align.LEFT; txt.textSize = 12 * d
@@ -524,7 +533,8 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
                 val x = e.x; val y = e.y
                 downT = SystemClock.uptimeMillis()
                 val ctxHit = ctxKeys.firstOrNull { !it.isEmpty && it.contains(x, y) }
-                dragBar = if (ctxHit == null) listOf(sizeBar, opBar, smoothBar).firstOrNull { RectF(it.left - 12f, it.top - 16f, it.right + 12f, it.bottom + 16f).contains(x, y) } else null
+                val joint = jointPanel()
+                dragBar = if (ctxHit == null) (if (joint) listOf(sizeBar, opBar, smoothBar, twistBar) else listOf(sizeBar, opBar, smoothBar)).firstOrNull { RectF(it.left - 12f, it.top - 16f, it.right + 12f, it.bottom + 16f).contains(x, y) } else null
                 mode = when {
                     ctxHit != null -> { uiTarget = ctxHit; Mode.UI }
                     dragBar != null -> { if (tool == Tool.RIG) rigLayer()?.let { rigBegin(it) }; setSlider(x); Mode.SLIDER }
@@ -534,7 +544,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
                     board.contains(x, y) && tool == Tool.RIG && sel == null -> { rigDown(x, y); Mode.RIG }
                     board.contains(x, y) && tool == Tool.MEASURE -> { measureDown(x, y); Mode.MEASURE }
                     board.contains(x, y) -> { startDraw(e); Mode.DRAW }
-                    else -> { uiTarget = (listOf(bDone, bUndo, bRedo, bZoom, bLayers, bMore, bColor, delBadge) + tKeys.toList() + toolRects + swatchRects + thumbRects.map { it.first }).firstOrNull { it.contains(x, y) }; Mode.UI }
+                    else -> { uiTarget = (listOf(bDone, bUndo, bRedo, bZoom, bLayers, bMore, delBadge) + (if (joint) emptyList() else listOf(bColor) + swatchRects) + tKeys.toList() + toolRects + thumbRects.map { it.first }).firstOrNull { it.contains(x, y) }; Mode.UI }
                 }
                 invalidate()
             }
@@ -1594,12 +1604,16 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             label(c, "Size: ${sizeText(lr.rig, pz)}", smoothBar, 11 * d, 6 * d)
             slider(c, smoothBar, (ln(rigHeightPx(lr.rig, pz) / 16f) / ln(rigMaxPx / 16f)).coerceIn(0f, 1f))
         } else {
+            // the joint in its own terms: swung forwards or back, up or down (out or in), twisted, and its size
             val name = lr.rig.bones[rigSel].name
-            label(c, "$name: turn ${wrapDeg(j.turn).roundToInt()}° · bend ${wrapDeg(j.bend).roundToInt()}°", sizeBar, 12 * d, 8 * d)
-            slider(c, sizeBar, (wrapDeg(j.turn) + 180f) / 360f)
-            label(c, "$name: nod ${j.nod.roundToInt()}°", opBar, 11 * d, 6 * d)
-            slider(c, opBar, (j.nod + 90f) / 180f)
-            label(c, "$name size: ${"%.2f".format(j.size)}×", smoothBar, 11 * d, 6 * d)
+            val f = JointAxes.frame(lr.rig, rigSel); val an = JointAxes.angles(lr.rig, j, rigSel, f)
+            label(c, "$name · ${f.label1}: ${an[0].roundToInt()}°", sizeBar, 12 * d, 8 * d)
+            slider(c, sizeBar, (an[0] + 180f) / 360f)
+            label(c, "${f.label2}: ${an[1].roundToInt()}°", opBar, 11 * d, 6 * d)
+            slider(c, opBar, (an[1] + 90f) / 180f)
+            label(c, "${f.label3}: ${an[2].roundToInt()}°", twistBar, 11 * d, 6 * d)
+            slider(c, twistBar, (an[2] + 180f) / 360f)
+            label(c, "Size: ${"%.2f".format(j.size)}×", smoothBar, 11 * d, 6 * d)
             slider(c, smoothBar, (ln(j.size / 0.25f) / ln(16f)).coerceIn(0f, 1f))
         }
     }
@@ -1610,7 +1624,12 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         fun snapped(a: Float, every: Float): Float { val s = (a / every).roundToInt() * every; return if (abs(a - s) < 3f) s else a }
         if (rigSel in lr.rig.bones.indices) {
             val j = pz.joints[rigSel]
-            when (r) { sizeBar -> j.turn = snapped(v * 360f - 180f, 15f); opBar -> j.nod = snapped(v * 180f - 90f, 15f); else -> j.size = 0.25f * 16f.pow(v) }
+            if (r === smoothBar) j.size = 0.25f * 16f.pow(v)
+            else {
+                val f = JointAxes.frame(lr.rig, rigSel); val an = JointAxes.angles(lr.rig, j, rigSel, f)
+                when (r) { sizeBar -> an[0] = snapped(v * 360f - 180f, 15f); opBar -> an[1] = snapped(v * 180f - 90f, 15f); else -> an[2] = snapped(v * 360f - 180f, 15f) }
+                JointAxes.set(lr.rig, j, rigSel, an[0], an[1], an[2], f)
+            }
         } else when (r) {
             sizeBar -> pz.turn = snapped(v * 360f - 180f, 45f)
             opBar -> pz.tilt = snapped(v * 120f - 60f, 15f)
@@ -1653,7 +1672,10 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
                 val l = rigLayer() ?: return@bringMannequin; val lr = loaded(l) ?: return@bringMannequin
                 val pz = rigPose(l); pz.turn = 30f; pz.tilt = 10f
                 lr.rig.bones.forEachIndexed { i, b -> when (b.name) { "LeftUpperArm" -> pz.joints[i].bend = 50f; "RightForeArm" -> pz.joints[i].bend = -40f; "Head" -> pz.joints[i].turn = 25f } }
-                rigPut(l, pz); rigSel = lr.rig.bone("Head"); invalidate()
+                // the left forearm picked, bent forwards and twisted: the panel shows its four sliders
+                val fa = lr.rig.bone("LeftForeArm")
+                if (fa >= 0) JointAxes.set(lr.rig, pz.joints[fa], fa, 60f, 20f, 45f)
+                rigPut(l, pz); rigSel = if (fa >= 0) fa else lr.rig.bone("Head"); invalidate()
             }
             // the poses & moves screen, showing a walk
             "rigmoves" -> bringMannequin { rigLayer()?.let { l -> rigLibrary(l, 1, "walk") } }
@@ -1707,7 +1729,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             override fun redo() { doc.layers.add(at.coerceAtMost(doc.layers.size), l); rebuild(l) }
         })
         tool = Tool.RIG; rigSel = -1; thumbs.clear()
-        toast("Drag a joint to pose · the sliders turn, tilt and size it · ◇ Key keeps a pose on a frame" + (if (doc.measure.perMetre != null) " · shown at true scale" else ""))
+        toast("Drag a joint to pose · tap one for its sliders: forwards/back, up/down, twist and size · ◇ Key keeps a pose on a frame" + (if (doc.measure.perMetre != null) " · shown at true scale" else ""))
         invalidate()
     }
 

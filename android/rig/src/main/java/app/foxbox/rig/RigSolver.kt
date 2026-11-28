@@ -19,6 +19,11 @@ class Solved(val rig: Rig, val pose: Pose) {
     fun tail(b: Int) = art(posed(b, rig.bones[b].tail))
     /** Where a rest-pose point that belongs to bone b ends up. */
     fun posed(b: Int, q: V3) = p[b]!! + r[b]!! * (q - rig.bones[b].head) * s[b]
+
+    /** Each bone's turn as a quaternion (x, y, z, w), for blending turns at the joints. */
+    val quats: FloatArray by lazy {
+        FloatArray(rig.bones.size * 4).also { out -> for (b in rig.bones.indices) r[b]?.toQuat()?.copyInto(out, b * 4) }
+    }
 }
 
 /**
@@ -68,7 +73,7 @@ object RigSolver {
     fun layout(sv: Solved): List<RigDraw> {
         val rig = sv.rig; val pose = sv.pose; val n = rig.bones.size
         val out = ArrayList<RigDraw>(n * 2)
-        val aff = if (rig.mesh != null) artAffine(sv) else null
+        val skinned = rig.mesh != null
         // the direction towards the camera, in each bone's rest space
         val dirs = Array(n) { b -> val q = sv.view * sv.r[b]!!; V3(q[2, 0], q[2, 1], q[2, 2]) }
         val depths = FloatArray(n) { Float.NaN }
@@ -85,7 +90,7 @@ object RigSolver {
             val m0 = g * res[0, 0]; val m1 = -g * res[0, 1]; val m3 = -g * res[1, 0]; val m4 = g * res[1, 1]
             val hx = pose.x + c.x * pose.size; val hy = pose.y - c.y * pose.size
             val m = floatArrayOf(m0, m1, hx - m0 * img.ax - m1 * img.ay, m3, m4, hy - m3 * img.ax - m4 * img.ay)
-            return RigDraw(b, k, m, depth, img, aff?.let { meshPoints(sv, img, it) }, under)
+            return RigDraw(b, k, m, depth, img, if (skinned) meshPoints(sv, img) else null, under)
         }
         for (b in 0 until n) {
             val bone = rig.bones[b]
@@ -94,7 +99,7 @@ object RigSolver {
             out += place(b, best, bone.images[best]!!, depths[b], false)
         }
         // each joint's underlay, just beneath the two pieces it joins (skinned rigs only: it bends with them)
-        if (aff != null) for (b in 0 until n) {
+        if (skinned) for (b in 0 until n) {
             val bone = rig.bones[b]; val p = bone.parent
             if (p < 0 || bone.patch.isEmpty()) continue
             val k = nearest(bone.patch, (dirs[b] + dirs[p]).normal()); if (k < 0) continue
@@ -106,38 +111,87 @@ object RigSolver {
         return out
     }
 
-    /** Per bone, rest-pose model point → art pixels (2 × 4), for skinning the meshes. */
-    private fun artAffine(sv: Solved): Array<FloatArray> {
-        val pose = sv.pose; val rig = sv.rig; val k = pose.size
-        return Array(rig.bones.size) { b ->
-            val a = sv.r[b]!!; val s = sv.s[b]
-            val g = sv.view * a
-            val head = rig.bones[b].head
-            val t = sv.p[b]!! - a * head * s - rig.ground
-            val gt = sv.view * t
-            floatArrayOf(
-                k * s * g[0, 0], k * s * g[0, 1], k * s * g[0, 2], pose.x + k * gt.x,
-                -k * s * g[1, 0], -k * s * g[1, 1], -k * s * g[1, 2], pose.y - k * gt.y)
-        }
-    }
-    /** Where a piece's mesh vertices land now: each moves with the bones that hold it, blended by weight. */
-    fun meshPoints(sv: Solved, img: PartImage, affine: Array<FloatArray>? = null): FloatArray? {
+    /**
+     * Where a piece's mesh vertices land now: each moves with the bones that hold it. A point held by
+     * a bone and the one it hangs from turns part of the way round the joint between them (the two
+     * bones' turns blended, not their positions), so a joint twisted or bent hard keeps its thickness
+     * instead of pinching thin, as plain blending does: a forearm turned palm up winds round smoothly
+     * at the elbow.
+     */
+    fun meshPoints(sv: Solved, img: PartImage): FloatArray? {
         val mesh = sv.rig.mesh ?: return null
         val m = img.mesh ?: return null
-        val aff = affine ?: artAffine(sv)
+        val rig = sv.rig; val pose = sv.pose
+        val qs = sv.quats
+        val vw = sv.view; val k = pose.size; val g = rig.ground
         val n = m[1]; val out = FloatArray(n * 2); val v = mesh.v
+        val qa = FloatArray(4); val qb = FloatArray(4); val qm = FloatArray(4)
+        val pa = FloatArray(3); val pb = FloatArray(3)
         for (i in 0 until n) {
             val o = (m[0] + i) * RigMesh.STRIDE
             val x = v[o + 2]; val y = v[o + 3]; val z = v[o + 4]
-            var ax = 0f; var ay = 0f
-            for (q in 0 until 2) {
-                val w = v[o + 6 + q * 2]; if (w <= 0f) continue
-                val f = aff.getOrNull(v[o + 5 + q * 2].toInt()) ?: continue
-                ax += w * (f[0] * x + f[1] * y + f[2] * z + f[3]); ay += w * (f[4] * x + f[5] * y + f[6] * z + f[7])
+            var b0 = v[o + 5].toInt(); var w0 = v[o + 6]; var b1 = v[o + 7].toInt(); var w1 = v[o + 8]
+            if (b0 !in rig.bones.indices) { b0 = b1; w0 = 0f }
+            if (b1 !in rig.bones.indices || w1 <= 0.001f) { b1 = b0; w1 = 0f }
+            if (b0 !in rig.bones.indices) { out[i * 2] = pose.x; out[i * 2 + 1] = pose.y; continue }
+            val px: Float; val py: Float; val pz: Float
+            // the two bones either side of a joint: turn round the joint by the blend of their turns
+            val child = if (w1 > 0.001f && w0 > 0.001f) { if (rig.bones[b1].parent == b0) b1 else if (rig.bones[b0].parent == b1) b0 else -1 } else -1
+            if (child >= 0) {
+                val par = rig.bones[child].parent
+                val wc = (if (child == b1) w1 else w0) / (w0 + w1)
+                qs.copyInto(qa, 0, par * 4, par * 4 + 4); qs.copyInto(qb, 0, child * 4, child * 4 + 4)
+                slerp(qa, qb, wc, qm)
+                val sc = sv.s[par] * (1 - wc) + sv.s[child] * wc
+                val h = rig.bones[child].head; val j = sv.p[child]!!
+                rotate(qm, (x - h.x) * sc, (y - h.y) * sc, (z - h.z) * sc, pa)
+                px = j.x + pa[0]; py = j.y + pa[1]; pz = j.z + pa[2]
+            } else {
+                // plain blend (one bone, or two that don't meet at a joint)
+                placeOn(sv, b0, x, y, z, pa, qa)
+                if (w1 > 0.001f && b1 != b0) {
+                    placeOn(sv, b1, x, y, z, pb, qb)
+                    val t = w1 / (w0 + w1)
+                    px = pa[0] * (1 - t) + pb[0] * t; py = pa[1] * (1 - t) + pb[1] * t; pz = pa[2] * (1 - t) + pb[2] * t
+                } else { px = pa[0]; py = pa[1]; pz = pa[2] }
             }
-            out[i * 2] = ax; out[i * 2 + 1] = ay
+            val cx = vw[0, 0] * (px - g.x) + vw[0, 1] * (py - g.y) + vw[0, 2] * (pz - g.z)
+            val cy = vw[1, 0] * (px - g.x) + vw[1, 1] * (py - g.y) + vw[1, 2] * (pz - g.z)
+            out[i * 2] = pose.x + cx * k; out[i * 2 + 1] = pose.y - cy * k
         }
         return out
+    }
+
+    /** Where rest point (x, y, z) goes on bone b alone (into `out`); `q` is scratch. */
+    private fun placeOn(sv: Solved, b: Int, x: Float, y: Float, z: Float, out: FloatArray, q: FloatArray) {
+        sv.quats.copyInto(q, 0, b * 4, b * 4 + 4)
+        val h = sv.rig.bones[b].head; val s = sv.s[b]; val p = sv.p[b]!!
+        rotate(q, (x - h.x) * s, (y - h.y) * s, (z - h.z) * s, out)
+        out[0] += p.x; out[1] += p.y; out[2] += p.z
+    }
+
+    /** Vector (x, y, z) turned by unit quaternion q, into `out`. */
+    private fun rotate(q: FloatArray, x: Float, y: Float, z: Float, out: FloatArray) {
+        val qx = q[0]; val qy = q[1]; val qz = q[2]; val qw = q[3]
+        val n = qx * qx + qy * qy + qz * qz + qw * qw
+        val k = if (n > 1e-12f) 2f / n else 0f
+        // v + w·t + q × t, with t = 2/|q|² · (q × v)
+        val tx = k * (qy * z - qz * y); val ty = k * (qz * x - qx * z); val tz = k * (qx * y - qy * x)
+        out[0] = x + qw * tx + (qy * tz - qz * ty)
+        out[1] = y + qw * ty + (qz * tx - qx * tz)
+        out[2] = z + qw * tz + (qx * ty - qy * tx)
+    }
+
+    /** From turn a to turn b (quaternions), t of the way, the short way round. */
+    private fun slerp(qa: FloatArray, qb: FloatArray, t: Float, out: FloatArray) {
+        val ax = qa[0]; val ay = qa[1]; val az = qa[2]; val aw = qa[3]
+        var bx = qb[0]; var by = qb[1]; var bz = qb[2]; var bw = qb[3]
+        var d = ax * bx + ay * by + az * bz + aw * bw
+        if (d < 0f) { bx = -bx; by = -by; bz = -bz; bw = -bw; d = -d }
+        val ka: Float; val kb: Float
+        if (d > 0.9995f) { ka = 1 - t; kb = t }
+        else { val th = kotlin.math.acos(d); val st = kotlin.math.sin(th); ka = kotlin.math.sin((1 - t) * th) / st; kb = kotlin.math.sin(t * th) / st }
+        out[0] = ka * ax + kb * bx; out[1] = ka * ay + kb * by; out[2] = ka * az + kb * bz; out[3] = ka * aw + kb * bw
     }
 
     // ------------------------------------------------------------------ changing the pose
@@ -213,4 +267,53 @@ object RigSolver {
 
     /** A pose standing at (x, y), sized so the rig is `px` pixels tall. */
     fun standing(rig: Rig, x: Float, y: Float, px: Float) = Pose(rig.bones.size).also { it.x = x; it.y = y; it.size = px / rig.height.coerceAtLeast(0.01f) }
+}
+
+/**
+ * A joint's turning in the bone's own terms, as a person would put it: swung forwards or back,
+ * up or down (out or in, for a bone hanging down), and twisted about its own length (torsion, like
+ * turning a forearm palm up). Every joint can be set to any of these, so any bone can point any
+ * way and twist, whichever way it lies at rest.
+ */
+object JointAxes {
+    /**
+     * The bone's axes at rest: `basis` columns are the forwards swing axis, the second swing axis and
+     * the bone's length. `sign2` makes the second swing and the twist read the same way on both sides
+     * of the body (a positive twist turns the bone's front up, for an arm, or out, for a leg).
+     */
+    class Frame(val basis: M3, val sign2: Float, val label1: String, val label2: String, val label3: String)
+
+    fun frame(rig: Rig, b: Int): Frame {
+        val bone = rig.bones[b]
+        val d0 = (bone.tail - bone.head).let { if (it.length() < 1e-6f) V3(0f, 1f, 0f) else it.normal() }
+        val h = rig.height.coerceAtLeast(0.01f)
+        val side = bone.head.x - rig.ground.x
+        val out = if (side < -0.01f * h) V3(-1f, 0f, 0f) else V3(1f, 0f, 0f)
+        val centred = abs(side) <= 0.01f * h
+        val t1: V3; val t2: V3; val l1: String; val l2: String
+        if (abs(d0.z) < 0.8f) {
+            t1 = V3(0f, 0f, 1f); l1 = "Forwards / back"
+            if (abs(d0.y) < 0.7f) { t2 = V3(0f, 1f, 0f); l2 = "Up / down" } else { t2 = out; l2 = if (centred) "Left / right" else "Out / in" }
+        } else { t1 = V3(0f, 1f, 0f); l1 = "Up / down"; t2 = out; l2 = if (centred) "Left / right" else "Out / in" }
+        val u1 = d0.cross(t1).normal()
+        val u2 = d0.cross(u1)
+        val s2 = if (u1.dot(t2) >= 0f) 1f else -1f
+        return Frame(M3(floatArrayOf(u1.x, u2.x, d0.x, u1.y, u2.y, d0.y, u1.z, u2.z, d0.z)), s2, l1, l2, if (centred && abs(d0.y) >= 0.7f) "Turn left / right" else "Twist")
+    }
+
+    /** The joint's (first swing, second swing, twist), in degrees, positive towards the labels' first words. */
+    fun angles(rig: Rig, j: Joint, b: Int, f: Frame = frame(rig, b)): FloatArray {
+        val m = f.basis.t() * j.rotation() * f.basis
+        val sb = m[0, 2].coerceIn(-1f, 1f)
+        val a = deg(kotlin.math.atan2(-m[1, 2], m[2, 2])); val bb = deg(kotlin.math.asin(sb)); val t = deg(kotlin.math.atan2(-m[0, 1], m[0, 0]))
+        return floatArrayOf(a, f.sign2 * bb, f.sign2 * t)
+    }
+
+    /** Sets the joint from (first swing, second swing, twist), in degrees. */
+    fun set(rig: Rig, j: Joint, b: Int, swing1: Float, swing2: Float, twist: Float, f: Frame = frame(rig, b)) {
+        val m = M3.rx(swing1) * M3.ry(f.sign2 * swing2) * M3.rz(f.sign2 * twist)
+        j.setRotation((f.basis * m * f.basis.t()).orthonormal())
+    }
+
+    private fun abs(v: Float) = kotlin.math.abs(v)
 }

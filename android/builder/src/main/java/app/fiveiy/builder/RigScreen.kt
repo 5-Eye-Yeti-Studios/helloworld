@@ -36,6 +36,8 @@ import app.foxbox.rig.make.Gltf
 import app.foxbox.rig.make.Img
 import app.foxbox.rig.make.RigMaker
 import app.foxbox.rig.Body
+import app.foxbox.rig.Joint
+import app.foxbox.rig.JointAxes
 import app.foxbox.rig.NamedPose
 import app.foxbox.rig.Pose
 import app.foxbox.rig.Rig
@@ -51,7 +53,8 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.math.cos
-import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -78,6 +81,10 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
     private lateinit var poseBtn: TextView
     /** Which of the rig's moves plays (−1 none). */
     private var moveAt = -1
+    /** The picked joint's sliders (shown while posing): forwards/back, up/down (or out/in), twist, size. */
+    private lateinit var jointBox: LinearLayout
+    private val jointBars = ArrayList<Pair<TextView, SeekBar>>()
+    private var syncing = false
 
     fun build(): View {
         val root = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(MainActivity.BG) }
@@ -96,6 +103,25 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         root.addView(info)
         root.addView(slider("TURN", 360, 0) { preview.turn = it - 180f })
         root.addView(slider("TILT", 120, 60) { preview.tilt = it - 60f })
+        jointBox = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        repeat(4) { k ->
+            val lab = label("").apply { textSize = 11f }
+            val sb = SeekBar(a).apply {
+                max = 1000
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) { if (u && !syncing) jointSlid(k, p / 1000f) }
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                })
+            }
+            jointBox.addView(LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dpi(8f), 0, dpi(8f), 0)
+                addView(lab, LinearLayout.LayoutParams(dpi(170f), ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(sb, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            })
+            jointBars += lab to sb
+        }
+        root.addView(jointBox)
         val r2 = row()
         r2.put(button("POSES & MOVES", MainActivity.GREEN) { library() })
         poseBtn = button("✥ POSE IT", MainActivity.GREY) { posing(!preview.posing) }
@@ -167,7 +193,7 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         val kind = when (Body(rg).kind) { Body.Kind.PERSON -> "a person"; Body.Kind.ANIMAL -> "an animal (four legs)"; else -> "not a person or animal" }
         info.text = "${rg.name}: ${rg.bones.size} bones · ${rg.views.size} angles · ${"%.2f".format(rg.height)} m tall · ${rg.style} · $kind" +
             (if (rg.poses.isNotEmpty() || rg.moves.isNotEmpty()) " · kept: ${rg.poses.size} poses, ${rg.moves.size} moves" else "") +
-            (if (rg.mesh == null || rg.maker < Rig.MAKER) "\nMade by an older Builder: make it again from its model for joints that stay closed when bent." else "") +
+            (if (rg.mesh == null || rg.maker < Rig.MAKER) "\nMade by an older Builder: make it again from its model so joints stay closed and twisted or raised limbs look right." else "") +
             (if (rg.credit.isNotBlank()) "\n${rg.credit}" else "")
     }
 
@@ -214,7 +240,10 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
             return RadioGroup(a).apply { orientation = RadioGroup.VERTICAL; opts.forEachIndexed { i, s -> addView(RadioButton(a).apply { text = s; id = 1000 + i; isChecked = i == sel }) } }.also { box.addView(it) }
         }
         val look = radios("Look", listOf("Cel-shaded (bands of shade, like the game's art)", "Smooth shading", "Pixel art (blocky, few colours)"), 0)
-        val angles = radios("Angles", listOf("8 turns × 3 tilts (quick, light)", "16 turns × 3 tilts (smoother turning)", "8 turns × 5 tilts (more up and down)"), 0)
+        val angles = radios("Angles (every piece is drawn from all of them)", listOf(
+            "All round: 8 turns × 5 heights, and from above and below (best for twisting and bending any way)",
+            "Lighter: 8 turns × 3 heights, and from above and below (quicker, smaller)",
+            "Smoothest turning: 16 turns × 5 heights, and from above and below (slow, big)"), 0)
         val detail = radios("Detail (how many pixels tall)", listOf("Small: 256 px", "Normal: 512 px", "Large: 1024 px (for 4K)"), 1)
         box.addView(cap("Real height in metres (empty = work it out)"))
         val height = EditText(a).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL; hint = "e.g. 1.75" }
@@ -226,8 +255,9 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
                 val o = RigMaker.Options(
                     name = name.text.toString().trim().ifEmpty { "Rig" },
                     style = listOf("cel", "smooth", "pixel")[look.checkedRadioButtonId - 1000],
-                    turns = if (angles.checkedRadioButtonId == 1001) 16 else 8,
-                    tilts = if (angles.checkedRadioButtonId == 1002) floatArrayOf(-50f, -25f, 0f, 25f, 50f) else floatArrayOf(-30f, 0f, 30f),
+                    turns = if (angles.checkedRadioButtonId == 1002) 16 else 8,
+                    tilts = if (angles.checkedRadioButtonId == 1001) floatArrayOf(-45f, 0f, 45f) else floatArrayOf(-60f, -30f, 0f, 30f, 60f),
+                    poles = true,
                     heightPx = listOf(256, 512, 1024)[detail.checkedRadioButtonId - 1000],
                     moves = moves.isChecked,
                     realHeight = height.text.toString().toFloatOrNull() ?: 0f,
@@ -283,7 +313,7 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
             "• Put rigged 3D models in your world folder's models/ folder (.glb is best; a .gltf works with its .bin and pictures beside it), or pick one anywhere on the phone (a .glb).\n" +
             "• Rigged means it has a skeleton (bones) and skin weights: models from Mixamo, Blender, Sketchfab and most 3D tools are. Export as glTF 2.0 Binary (.glb), without Draco compression.\n" +
             "• The Builder keeps the bones that matter (fingers ride with the hand), draws every body part from every angle in the look you pick, and brings in the model's own moves (walk, run…).\n" +
-            "• It saves a .5rig in rigs/. Turn and tilt it with the sliders. ✥ POSE IT: drag a joint to swing the bone to it, or a hand, foot or head (red) to reach with the limb.\n" +
+            "• It saves a .5rig in rigs/. Turn and tilt it with the sliders. ✥ POSE IT: drag a joint to swing the bone to it, or a hand, foot or head (red) to reach with the limb. Tap a joint for its sliders: forwards/back, up/down (out/in for a leg), twist (turning a forearm palm up, say) and size, so any joint can turn any way.\n" +
             "• POSES & MOVES: standard poses (stand, sit, kneel, wave, point, cheer, crouch, lie down…) and moves (walk, run, jump, dance, wave, punch, kick…), each with sliders. Animals get walk, trot, sit and lie down; anything else gets breathe, bob, sway, spin and wobble.\n" +
             "• KEEP POSE or KEEP WITH THE RIG saves poses and moves inside the rig, by name; KEPT… shows, renames or removes them. SEND TO POCKET takes them along: in Pocket they're under Poses… › Kept with this rig.\n" +
             "• Only use models you have the right to use. Many free models need you to credit their maker: the rig keeps the credit the model carries.")
@@ -309,8 +339,41 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         poseBtn.text = if (on) "✥ POSING" else "✥ POSE IT"
         poseBtn.background = GradientDrawable().apply { cornerRadius = dp(8f); setColor(if (on) MainActivity.GOLD else MainActivity.GREY) }
         poseBtn.setTextColor(if (on) MainActivity.INK else 0xFFFFFFFF.toInt())
-        if (on) a.toastIt("Drag a joint to swing the bone to it; drag a hand, foot or head to reach. KEEP POSE saves it with the rig")
+        if (on) a.toastIt("Drag a joint to swing the bone to it; drag a hand, foot or head to reach. Tap a joint for its sliders: forwards/back, up/down, twist, size")
+        showJoint()
         preview.invalidate()
+    }
+
+    /** Shows (or hides) the picked joint's sliders, set to how it's turned now. */
+    private fun showJoint() {
+        val r = rig; val b = preview.picked
+        val on = r != null && preview.posing && b in r.bones.indices
+        jointBox.visibility = if (on) View.VISIBLE else View.GONE
+        if (!on || r == null) return
+        val j = preview.still?.joints?.getOrNull(b) ?: Joint()
+        val f = JointAxes.frame(r, b); val an = JointAxes.angles(r, j, b, f)
+        syncing = true
+        val name = r.bones[b].name
+        jointBars[0].first.text = "$name\n${f.label1}: ${an[0].roundToInt()}°"; jointBars[0].second.progress = ((an[0] + 180f) / 360f * 1000).roundToInt()
+        jointBars[1].first.text = "${f.label2}: ${an[1].roundToInt()}°"; jointBars[1].second.progress = ((an[1] + 90f) / 180f * 1000).roundToInt()
+        jointBars[2].first.text = "${f.label3}: ${an[2].roundToInt()}°"; jointBars[2].second.progress = ((an[2] + 180f) / 360f * 1000).roundToInt()
+        jointBars[3].first.text = "Size: ${"%.2f".format(j.size)}×"; jointBars[3].second.progress = (ln(j.size / 0.25f) / ln(16f) * 1000).roundToInt().coerceIn(0, 1000)
+        syncing = false
+    }
+
+    /** A joint slider moved: k is forwards/back, up/down, twist or size; v from 0 to 1. */
+    private fun jointSlid(k: Int, v: Float) {
+        val r = rig ?: return; val b = preview.picked
+        if (b !in r.bones.indices) return
+        val st = preview.still ?: Pose(r.bones.size).also { preview.still = it }
+        val j = st.joints[b]
+        if (k == 3) j.size = 0.25f * 16f.pow(v)
+        else {
+            val f = JointAxes.frame(r, b); val an = JointAxes.angles(r, j, b, f)
+            when (k) { 0 -> an[0] = v * 360f - 180f; 1 -> an[1] = v * 180f - 90f; else -> an[2] = v * 360f - 180f }
+            JointAxes.set(r, j, b, an[0], an[1], an[2], f)
+        }
+        showJoint(); preview.invalidate()
     }
 
     // ---------------------------------------------------------------- keeping poses and moves with the rig
@@ -503,6 +566,8 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         var posing = false
         /** Dragging sideways turns it round (the poses & moves screen). */
         var dragTurns = false
+        /** The joint whose sliders show (the bone starting at it), −1 none. */
+        var picked = -1
         var stopped = false
         private val bp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         private val mp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -564,7 +629,7 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
                 for (i in r.bones.indices) { val h = sv.head(i); val t = sv.tail(i); c.drawLine(h[0], h[1], t[0], t[1], dot) }
                 for (i in r.bones.indices) {
                     val h = sv.head(i)
-                    dot.color = if (i == dragBone && !dragEnd) MainActivity.GOLD else 0xFF6CC8F0.toInt(); c.drawCircle(h[0], h[1], dp(6f), dot)
+                    dot.color = if (i == picked || i == dragBone && !dragEnd) MainActivity.GOLD else 0xFF6CC8F0.toInt(); c.drawCircle(h[0], h[1], dp(if (i == picked) 8f else 6f), dot)
                     if (r.children(i).isEmpty()) { val t = sv.tail(i); dot.color = if (i == dragBone && dragEnd) MainActivity.GOLD else 0xFFE05050.toInt(); c.drawCircle(t[0], t[1], dp(6f), dot) }
                 }
             }
@@ -586,6 +651,8 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
                     parent?.requestDisallowInterceptTouchEvent(true)
                     val hit = RigSolver.hit(RigSolver.solve(r, posed(r)), e.x, e.y, dp(28f))
                     dragBone = hit?.first ?: -1; dragEnd = hit?.second ?: false
+                    // the joint touched shows its sliders (an end: its bone's joint)
+                    picked = dragBone; showJoint()
                     // a joint swings the bone that leads to it; the root's joint does nothing
                     if (dragBone >= 0 && !dragEnd) dragBone = r.bones[dragBone].parent.let { if (it < 0) -1 else dragBone }
                     invalidate()
@@ -594,7 +661,7 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
                     val p = posed(r)
                     if (dragEnd) RigSolver.reach(r, p, dragBone, e.x, e.y, 2) else RigSolver.aim(r, p, r.bones[dragBone].parent, e.x, e.y)
                     still = Pose(r.bones.size).also { it.setJoints(p) }
-                    invalidate()
+                    showJoint(); invalidate()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { dragBone = -1; invalidate() }
             }

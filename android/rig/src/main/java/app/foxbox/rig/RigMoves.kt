@@ -132,6 +132,8 @@ class Spec {
     val armUp = Array(2) { RigMoves.limb(4f, 8f, if (it == 0) 1f else -1f) }
     val armLow = Array(2) { RigMoves.limb(14f, 8f, if (it == 0) 1f else -1f) }
     val shrug = FloatArray(2)
+    /** Each forearm twisted (palms): + turns the front of the arm up, as from palms down towards palms forwards. */
+    val palms = FloatArray(2)
     val legUp = Array(2) { RigMoves.limb(0f, 3f, if (it == 0) 1f else -1f) }
     val legLow = Array(2) { RigMoves.limb(0f, 3f, if (it == 0) 1f else -1f) }
     /** Toes down (+) or up (−). */
@@ -230,9 +232,16 @@ object RigMoves {
         val whole = M3.euler(s.turn, s.lean, s.side)
         val ns = max(1, body.spine.size); val nn = body.neck.size
         val chains = if (s.wobble != 0f) hanging(rig, body) else emptyMap()
-        fun aim(b: Int, d: V3): M3 {
+        // a limb points where it's told with no twist of its own beyond what the bone above it has,
+        // so elbows and knees hinge cleanly
+        fun aim(b: Int, d: V3, above: M3): M3 {
             val bone = rig.bones[b]; val rest = (bone.tail - bone.head).normal()
-            return arc(rest, d.normal())
+            return arc(above * rest, d.normal()) * above
+        }
+        fun twisted(b: Int, m: M3, deg: Float): M3 {
+            if (deg == 0f) return m
+            val f = JointAxes.frame(rig, b); val bone = rig.bones[b]
+            return m * M3.axis((bone.tail - bone.head).normal(), f.sign2 * deg)
         }
         for (b in RigSolver.order(rig)) {
             val par = rig.bones[b].parent
@@ -249,10 +258,10 @@ object RigMoves {
                 val hipsM = if (body.hips >= 0) g[body.hips] else null
                 for (i in 0..1) when (b) {
                     body.shoulder[i] -> m = pg * M3.rz(sd(i) * s.shrug[i])
-                    body.upper[i] -> if (chestM != null) m = aim(b, chestM * s.armUp[i])
-                    body.lower[i] -> if (chestM != null) m = aim(b, chestM * s.armLow[i])
-                    body.thigh[i] -> if (hipsM != null) m = aim(b, hipsM * s.legUp[i])
-                    body.shin[i] -> if (hipsM != null) m = aim(b, hipsM * s.legLow[i])
+                    body.upper[i] -> if (chestM != null) m = aim(b, chestM * s.armUp[i], pg)
+                    body.lower[i] -> if (chestM != null) m = twisted(b, aim(b, chestM * s.armLow[i], pg), s.palms[i])
+                    body.thigh[i] -> if (hipsM != null) m = aim(b, hipsM * s.legUp[i], pg)
+                    body.shin[i] -> if (hipsM != null) m = aim(b, hipsM * s.legLow[i], pg)
                     // feet stay level with the ground (turned with the body), tipped by footPitch
                     body.foot[i] -> m = whole * M3.ry(s.hipsTurn * 0.5f) * M3.rx(s.footPitch[i])
                 }
@@ -342,18 +351,19 @@ object RigMoves {
         )) { v, _, s, _ -> for (i in 0..1) { s.armUp[i] = limb(0f, v["arms"], sd(i)); s.armLow[i] = s.armUp[i] }; legsStraight(s, 4f) },
         Template("wave", "Wave", "One hand raised in a wave.", PERSON, false, listOf(
             Param("hand", "Hand", 0f, 1f, 1f, choices = LR), Param("height", "Arm height", 90f, 170f, 135f, "°"),
-            Param("elbow", "Elbow", 0f, 110f, 55f, "°"), Param("tilt", "Head tilt", 0f, 25f, 8f, "°"),
+            Param("elbow", "Elbow", 0f, 110f, 55f, "°"), Param("palm", "Palm", -90f, 90f, 0f, "°"), Param("tilt", "Head tilt", 0f, 25f, 8f, "°"),
         )) { v, _, s, _ ->
             relaxed(s); legsStraight(s); val i = v.pick("hand")
-            s.armUp[i] = limb(12f, v["height"], sd(i)); s.armLow[i] = bent(s.armUp[i], v["elbow"], UP, V3(-sd(i), 0f, 0f))
+            s.armUp[i] = limb(12f, v["height"], sd(i)); s.armLow[i] = bent(s.armUp[i], v["elbow"], UP, V3(-sd(i), 0f, 0f)); s.palms[i] = v["palm"]
             s.headSide = -sd(i) * v["tilt"]; s.spineSide = -sd(i) * 3f
         },
         Template("point", "Point", "Pointing an arm straight at something.", PERSON, false, listOf(
             Param("hand", "Hand", 0f, 1f, 1f, choices = LR), Param("up", "Aim up", -45f, 60f, 5f, "°"), Param("round", "Aim out", -30f, 90f, 10f, "°"),
+            Param("palm", "Palm", -90f, 90f, 0f, "°"),
         )) { v, _, s, _ ->
             relaxed(s); legsStraight(s); val i = v.pick("hand")
             val u = rad(v["up"]); val r = rad(v["round"])
-            s.armUp[i] = V3(sd(i) * sin(r) * cos(u), sin(u), cos(r) * cos(u)); s.armLow[i] = s.armUp[i]
+            s.armUp[i] = V3(sd(i) * sin(r) * cos(u), sin(u), cos(r) * cos(u)); s.armLow[i] = s.armUp[i]; s.palms[i] = v["palm"]
             s.headTurn = sd(i) * v["round"] * 0.6f; s.headNod = -v["up"] * 0.4f; s.spineTurn = sd(i) * v["round"] * 0.2f
         },
         Template("hips", "Hands on hips", "Fists on the hips, elbows out.", PERSON, false, listOf(
@@ -363,10 +373,11 @@ object RigMoves {
             for (i in 0..1) { s.armUp[i] = limb(-12f, v["out"], sd(i)); s.armLow[i] = V3(-sd(i) * 0.85f, -0.5f, 0.1f).normal() }
         },
         Template("cheer", "Cheer", "Both arms up: a win!", PERSON, false, listOf(
-            Param("spread", "Spread", 0f, 70f, 25f, "°"), Param("elbows", "Elbows", 0f, 80f, 15f, "°"), Param("look", "Look up", 0f, 35f, 15f, "°"),
+            Param("spread", "Spread", 0f, 70f, 25f, "°"), Param("elbows", "Elbows", 0f, 80f, 15f, "°"), Param("palm", "Palms", -90f, 90f, 0f, "°"),
+            Param("look", "Look up", 0f, 35f, 15f, "°"),
         )) { v, _, s, _ ->
             legsStraight(s, 6f)
-            for (i in 0..1) { s.armUp[i] = limb(6f, 180f - v["spread"], sd(i)); s.armLow[i] = bent(s.armUp[i], v["elbows"], V3(-sd(i), 0f, 0f), FWD) }
+            for (i in 0..1) { s.armUp[i] = limb(6f, 180f - v["spread"], sd(i)); s.armLow[i] = bent(s.armUp[i], v["elbows"], V3(-sd(i), 0f, 0f), FWD); s.palms[i] = v["palm"] }
             s.headNod = -v["look"]; s.spineNod = -4f
         },
         Template("think", "Think", "Hand to the chin, the other arm across.", PERSON, false, listOf(
@@ -378,10 +389,10 @@ object RigMoves {
             s.headNod = 12f; s.headSide = sd(i) * v["tilt"]; s.spineNod = v["lean"]
         },
         Template("shrug", "Shrug", "Shoulders up, palms up: who knows?", PERSON, false, listOf(
-            Param("amount", "Amount", 0f, 1f, 0.7f),
+            Param("amount", "Amount", 0f, 1f, 0.7f), Param("palm", "Palms", -90f, 90f, 45f, "°"),
         )) { v, _, s, _ ->
             legsStraight(s); val a = v["amount"]
-            for (i in 0..1) { s.shrug[i] = 14f * a; s.armUp[i] = limb(12f, 10f + 22f * a, sd(i)); s.armLow[i] = mix(bent(s.armUp[i], 12f, FWD), V3(sd(i) * 0.55f, 0.05f, 0.85f).normal(), a) }
+            for (i in 0..1) { s.shrug[i] = 14f * a; s.armUp[i] = limb(12f, 10f + 22f * a, sd(i)); s.armLow[i] = mix(bent(s.armUp[i], 12f, FWD), V3(sd(i) * 0.55f, 0.05f, 0.85f).normal(), a); s.palms[i] = v["palm"] * a }
             s.headSide = 10f * a; s.headNod = -4f * a
         },
         Template("crouch", "Crouch", "Squatting down low.", PERSON, false, listOf(
@@ -572,10 +583,10 @@ object RigMoves {
             relaxed(s); legsStraight(s); s.headTurn = v["width"] * sin(t * v.pick("times") * TAU) * sin(PI.toFloat() * t).let { sqrt(it) }
         },
         Template("clap", "Clap", "Clapping hands.", PERSON, true, listOf(
-            Param("times", "Claps", 1f, 10f, 4f), Param("speed", "Frames per clap", 6f, 20f, 10f),
+            Param("times", "Claps", 1f, 10f, 4f), Param("speed", "Frames per clap", 6f, 20f, 10f), Param("palm", "Palms", -90f, 90f, 0f, "°"),
         ), frames = { (it["speed"] * it.pick("times")).roundToInt() }) { v, t, s, _ ->
             legsStraight(s); val c = abs(sin(t * v.pick("times") * PI.toFloat()))
-            for (i in 0..1) { s.armUp[i] = limb(42f, 16f, sd(i)); s.armLow[i] = V3(sd(i) * 0.45f * c - sd(i) * 0.55f, 0.25f, 0.8f).normal() }
+            for (i in 0..1) { s.armUp[i] = limb(42f, 16f, sd(i)); s.armLow[i] = V3(sd(i) * 0.45f * c - sd(i) * 0.55f, 0.25f, 0.8f).normal(); s.palms[i] = v["palm"] }
             s.headNod = 4f
         },
         Template("dance", "Dance (bounce)", "Bouncing to the beat, arms pumping.", PERSON, true, listOf(

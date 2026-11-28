@@ -40,7 +40,13 @@ class RigMaker(private val g: Gltf, private val decode: (ByteArray) -> Img?) {
         /** How many angles round (8 = every 45°, 16 = every 22.5°). */
         var turns: Int = 8,
         /** Tilts, in degrees (+ is from above). */
-        var tilts: FloatArray = floatArrayOf(-30f, 0f, 30f),
+        var tilts: FloatArray = floatArrayOf(-60f, -30f, 0f, 30f, 60f),
+        /**
+         * Also straight from above and below. With these and the steep tilts every piece is drawn from
+         * all round, so any bone can point any way or twist (an arm held out and turned palm up is seen
+         * from above) and still have a picture taken from close to that angle.
+         */
+        var poles: Boolean = true,
         /** How many pixels tall the whole character is drawn. */
         var heightPx: Int = 512,
         /** "cel" (flat shading bands), "smooth" (soft shading) or "pixel" (blocky, few colours). */
@@ -215,6 +221,7 @@ class RigMaker(private val g: Gltf, private val decode: (ByteArray) -> Img?) {
         // ---- draw every piece from every angle
         val views = ArrayList<RigView>()
         for (tilt in o.tilts) for (k in 0 until o.turns) views += RigView(k * 360f / o.turns, tilt)
+        if (o.poles) { views += RigView(0f, 90f); views += RigView(0f, -90f) }
         val ss = if (pixel) 1 else 2
         val pad = o.outline + 2
         val files = LinkedHashMap<String, ByteArray>()

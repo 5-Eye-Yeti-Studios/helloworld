@@ -12,7 +12,9 @@ little above and below.
 When you pose it, each bone turns in 3D. When it's drawn, each piece uses its picture from the
 nearest angle and is rotated and squashed to match exactly. Each picture is laid over a fine
 **skin** whose points near a joint follow both bones, the way a 3D model's skin does, so a bent
-elbow or knee stays joined instead of opening up. Under every joint sits an **underlay**: the
+elbow or knee stays joined instead of opening up. Where two bones meet, the skin turns part of
+the way round the joint (their turns are blended, not their positions), so a twisted or sharply
+bent joint keeps its thickness instead of pinching thin. Under every joint sits an **underlay**: the
 body either side of the joint drawn as one piece, so even a deep bend never shows a gap. Lines
 are drawn only where the body really has an edge, never where a piece was cut from its
 neighbour, so there's no crack at the joints when it stands still either. So the figure can:
@@ -33,7 +35,10 @@ while staying flat, hand-drawn-looking 2D art that's light enough for a phone an
 - **No model?** Pick **the wooden mannequin**, which comes with the apps.
 - **Choose the options:**
   - **Look:** cel-shaded (the game's style), smooth, or pixel art.
-  - **Angles:** 8 turns × 3 tilts; 16 turns for smoother turning; or 5 tilts for more up and down.
+  - **Angles:** every piece is drawn from all round: 8 turns × 5 heights and from straight above
+    and below (the default), a lighter 8 × 3, or 16 × 5 for the smoothest turning. Drawing from
+    above and below is what lets an arm held out twist palm up, or a leg kick up, and still look
+    right: there's a picture from close to every angle a bone can face.
   - **Detail:** 256, 512 or 1024 px tall.
   - **Real height:** worked out automatically (models made in centimetres are brought down to
     metres), or typed in.
@@ -53,8 +58,9 @@ while staying flat, hand-drawn-looking 2D art that's light enough for a phone an
 - **Result:** a `.5rig` file in `rigs/`. Look at it turned and tilted, play its moves, then
   **SEND TO POCKET**.
 
-Rigs made by an older Builder show a line or a gap at the joints: make them again from the
-model to get clean cuts, skins and underlays. The Builder says so under a rig that needs it.
+Rigs made by an older Builder show a line or a gap at the joints, or look wrong when a limb is
+twisted or raised: make them again from the model to get clean cuts, skins, underlays and
+pictures from all round. The Builder says so under a rig that needs it.
 Pocket's wooden mannequin updates itself.
 
 ### Look at it, pose it, keep poses and moves with it
@@ -64,7 +70,7 @@ The Builder's rig screen shows the rig turned and tilted (sliders), and:
 | Button | Does |
 |---|---|
 | POSES & MOVES | The standard poses and moves (below), each with sliders and a live preview. SHOW ON THE RIG puts it on the rig; KEEP WITH THE RIG saves it inside the rig, by name. |
-| ✥ POSE IT | Joints show: drag a blue joint to swing the bone to it, a red end (hand, foot, head) to reach with the limb. |
+| ✥ POSE IT | Joints show: drag a blue joint to swing the bone to it, a red end (hand, foot, head) to reach with the limb. Tap a joint for its sliders: forwards/back, up/down (out/in), twist and size. |
 | KEEP POSE | Saves the pose on screen inside the rig, by name. |
 | KEPT… | The poses and moves kept with the rig: show, rename or take off. |
 | ▶ MOVE / ■ STILL | Plays the moves kept with the rig (the model's own, and any kept here). |
@@ -106,7 +112,7 @@ its own layer, above and below your drawn layers.
 | Drag a corner of the yellow box (nothing picked) | Resize the whole figure about its middle |
 | Drag the ⟳ knob above the box | Rotate the whole figure in the picture (snaps upright, sideways and upside down) |
 | Sliders, nothing picked | **Turn it round** (snaps to 45°), **Tilt** (+ from above), **Size** (shown in px and in your scale's units) |
-| Sliders, a joint picked | That joint's **turn**, **nod** and **size** (everything below it grows with it) |
+| Sliders, a joint picked | That joint in its own terms: **Forwards / back**, **Up / down** (**Out / in** for a leg, **Left / right** for the back and neck), **Twist** (turning about its own length, like a forearm going palm up; **Turn left / right** for the head and back) and **Size** (everything below it grows with it). Any joint can point any way and twist. The colours make room for the four sliders while a joint is picked. |
 | ◇ Key / ◆ Keyed | Keep this frame's pose as a key, or turn it back into an in-between |
 | Poses… › Standard poses / Standard moves | The poses & moves screen: pick one, set its sliders (the preview plays it; drag the preview to turn it), then **Use**. A pose goes on this frame; a move is laid down as keys from this frame on (frames are added if needed). **Keep with the rig** saves it with the rig |
 | Poses… › Kept with this rig | Poses and moves kept with the rig (in the Builder or here) and the model's own moves; ✕ takes one off |
@@ -156,7 +162,8 @@ A zip containing:
   - per bone, `patch` (its joint's underlay pictures, as `images`) and `hull` (a few points on
     its piece's surface, so a pose can be stood on the ground);
   - the moves (the model's own and any kept), one pose per frame, and the kept `poses`, by name;
-  - `maker`: which Builder made it (3 = clean cuts and underlays).
+  - `maker`: which Builder made it (3 = clean cuts and underlays, 4 = also drawn from all round,
+    above and below).
 - `parts/b<bone>_v<view>.png`: the pictures; `parts/j<bone>_v<view>.png`: the underlay at that
   bone's joint.
 - `mesh.bin`: the skins. Per point: where it is in the picture (0–1), where it sits on the model
@@ -196,7 +203,8 @@ Researched against Spine, DragonBones, Moho, Rive, Live2D and Toon Boom Harmony.
 | Import animation (mocap / model moves) | Yes, from glTF animations |
 | Field guide, rulers, scale, guides, grid, line-up | Yes |
 | Export video, GIF, PNG sequence, sprite sheet | Yes |
-| Mesh deformation (bending art smoothly) | Yes: skins weighted from the 3D model, two bones per point, and an underlay at every joint |
+| Mesh deformation (bending art smoothly) | Yes: skins weighted from the 3D model, two bones per point, turns blended round each joint (no pinching), and an underlay at every joint |
+| Twist (torsion) and full 3-axis joint rotation | Yes: every joint swings forwards/back and up/down and twists about its own length |
 | Pose and motion library (presets) | Yes: 18 poses and 21 moves for people, 10 for animals, 6 for anything else, each with sliders |
 | Skins / swapping a piece's drawing (hands, mouths) | Not yet: next for lip-sync and expressions |
 | Draw-order keys | Not yet (order follows depth automatically) |

@@ -57,7 +57,8 @@ adb shell input tap $(( PW - $(dp 4) - $(dp 100) + $(dp 24) )) $RY; shot 21-pock
 # the drawing board: a posed rig (the built-in mannequin), a deeply bent one with its resize / rotate box, the poses & moves screen, and the measuring tools
 for d in rig rigbox rigmoves rigwalk measure; do
   adb shell am force-stop app.fiveiy.pocket
-  adb shell am start -W -n app.fiveiy.pocket/app.foxbox.pocket.PocketActivity --es demo $d > /dev/null; shot 22-pocket-$d 14
+  # the first one carves the mannequin (drawn from 42 angles): give it longer
+  adb shell am start -W -n app.fiveiy.pocket/app.foxbox.pocket.PocketActivity --es demo $d > /dev/null; shot 22-pocket-$d $([ $d = rig ] && echo 40 || echo 14)
 done
 
 # Little Eye Yeti: each page

@@ -32,7 +32,8 @@ class Rig(
     val poses: List<NamedPose> = emptyList(),
     /**
      * Which Builder made it: 1 rigid pieces, 2 skins, 3 skins with clean cuts and an underlay at
-     * every joint. Older rigs still work; making them again gives cleaner joints.
+     * every joint, 4 also drawn from all round (steep tilts, from above and below) so twisted and
+     * raised limbs look right. Older rigs still work; making them again looks better.
      */
     val maker: Int = MAKER,
 ) {
@@ -68,7 +69,7 @@ class Rig(
 
     companion object {
         /** What this version of the Builder makes (see [maker]). */
-        const val MAKER = 3
+        const val MAKER = 4
 
         private fun imagesJson(list: List<PartImage?>) = JSONArray().also { ia -> list.forEach { im ->
             ia.put(if (im == null) JSONObject() else JSONObject().put("f", im.file).put("w", im.w).put("h", im.h).put("ax", im.ax.toDouble()).put("ay", im.ay.toDouble())
