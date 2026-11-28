@@ -31,8 +31,16 @@ object RigLibrary {
         runCatching { Entry(d.name, JSONObject(File(d, "rig.json").readText()).optString("name", d.name)) }.getOrNull()
     }.sortedBy { it.name.lowercase() }
 
+    /** The wooden mannequin that comes with Pocket (drawn the first time it's wanted, in a second or two). */
+    const val MANNEQUIN = "mannequin_builtin"
+    val hasMannequin get() = File(File(root, MANNEQUIN), "rig.json").exists()
+    fun mannequin(): String {
+        if (!hasMannequin) import(app.foxbox.rig.make.Mannequin.rig().zip(), MANNEQUIN)
+        return MANNEQUIN
+    }
+
     /** Unpacks a .5rig; returns its id. */
-    fun import(bytes: ByteArray): String {
+    fun import(bytes: ByteArray, fixedId: String? = null): String {
         var json: String? = null
         val files = HashMap<String, ByteArray>()
         ZipInputStream(bytes.inputStream()).use { z ->
@@ -47,7 +55,7 @@ object RigLibrary {
             }
         }
         val rig = Rig.fromJson(JSONObject(json ?: throw IllegalArgumentException("that isn't a 5IY rig (.5rig)")))
-        val id = rig.name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "rig" } + "_" + ArtDoc.newId().take(6)
+        val id = fixedId ?: (rig.name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "rig" } + "_" + ArtDoc.newId().take(6))
         val dir = File(root, id); dir.mkdirs()
         File(dir, "rig.json").writeText(json!!)
         for ((n, b) in files) File(dir, n).apply { parentFile?.mkdirs() }.writeBytes(b)
@@ -73,11 +81,10 @@ class LoadedRig(val id: String, val rig: Rig, private val dir: File) {
         return RigLibrary.pictures.get(key) ?: BitmapFactory.decodeFile(File(dir, file).path)?.also { RigLibrary.pictures.put(key, it) }
     }
 
-    private val bp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-    private val mtx = Matrix()
-
-    /** Draws the rig in a pose onto a canvas already set to art space. */
+    /** Draws the rig in a pose onto a canvas already set to art space (any thread: nothing shared is changed). */
     fun draw(c: Canvas, pose: Pose) {
+        val bp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        val mtx = Matrix()
         for (d in RigSolver.layout(RigSolver.solve(rig, pose))) {
             val pic = picture(rig.bones[d.bone].images[d.view]?.file ?: continue) ?: continue
             mtx.setValues(floatArrayOf(d.m[0], d.m[1], d.m[2], d.m[3], d.m[4], d.m[5], 0f, 0f, 1f))
@@ -106,8 +113,6 @@ class RigLayer(val rigId: String, var track: RigTrack, var base: Pose) {
             }
         }
 
-        private val ink = Paint(Paint.FILTER_BITMAP_FLAG)
-
         /** Draws a rig layer's frame into `bmp` (full canvas size × scale), outline and all. */
         fun render(doc: ArtDoc, rl: RigLayer, frame: Int, bmp: Bitmap, scale: Float) {
             bmp.eraseColor(0)
@@ -121,6 +126,7 @@ class RigLayer(val rigId: String, var track: RigTrack, var base: Pose) {
                 val copy = bmp.copy(Bitmap.Config.ARGB_8888, false)
                 bmp.eraseColor(0)
                 val cc = Canvas(bmp)
+                val ink = Paint(Paint.FILTER_BITMAP_FLAG)
                 ink.colorFilter = PorterDuffColorFilter(rl.outlineColor or 0xFF000000.toInt(), PorterDuff.Mode.SRC_IN)
                 val r = rl.outline * scale
                 val n = if (r < 2.5f) 8 else 16

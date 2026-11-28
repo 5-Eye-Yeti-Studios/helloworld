@@ -1,7 +1,7 @@
 package app.foxbox.rig
 
-import org.json.JSONArray
-import org.json.JSONObject
+import app.foxbox.json.JSONArray
+import app.foxbox.json.JSONObject
 import kotlin.math.exp
 import kotlin.math.ln
 
@@ -65,7 +65,7 @@ class Pose(n: Int) {
             for (i in 0 until minOf(n, ja.length())) {
                 val a = ja.getJSONArray(i)
                 p.joints[i].turn = a.getDouble(0).toFloat(); p.joints[i].nod = a.getDouble(1).toFloat()
-                p.joints[i].bend = a.getDouble(2).toFloat(); p.joints[i].size = a.optDouble(3, 1.0).toFloat()
+                p.joints[i].bend = a.getDouble(2).toFloat(); p.joints[i].size = if (a.length() > 3) a.getDouble(3).toFloat() else 1f
             }
             return p
         }

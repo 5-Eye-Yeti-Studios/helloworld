@@ -1,4 +1,4 @@
-package app.fiveiy.builder.rig
+package app.foxbox.rig.make
 
 import java.io.ByteArrayOutputStream
 import java.util.zip.CRC32

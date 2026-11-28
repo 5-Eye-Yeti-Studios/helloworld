@@ -353,7 +353,8 @@ object Immersive {
     fun apply(w: Window?) {
         w ?: return
         if (android.os.Build.VERSION.SDK_INT >= 30) {
-            w.setDecorFitsSystemWindows(false)
+            // edge to edge (the default from Android 15, where this call is no longer needed)
+            if (android.os.Build.VERSION.SDK_INT < 35) @Suppress("DEPRECATION") w.setDecorFitsSystemWindows(false)
             w.insetsController?.let {
                 it.hide(android.view.WindowInsets.Type.systemBars())
                 it.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

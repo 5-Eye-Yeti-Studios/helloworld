@@ -1,7 +1,7 @@
 package app.foxbox.rig
 
-import org.json.JSONArray
-import org.json.JSONObject
+import app.foxbox.json.JSONArray
+import app.foxbox.json.JSONObject
 
 /**
  * A 2D rig made from a rigged 3D model (by the 5IY Builder): a skeleton of bones with their
@@ -65,7 +65,7 @@ class Rig(
                 val ia = b.optJSONArray("images") ?: JSONArray()
                 RigBone(b.getString("name"), b.optInt("parent", -1), jv(b.optJSONArray("head")), jv(b.optJSONArray("tail")), jv(b.optJSONArray("center")),
                     (0 until views.size).map { k ->
-                        val im = ia.optJSONObject(k)
+                        val im = if (k < ia.length()) ia.getJSONObject(k) else null
                         if (im == null || !im.has("f")) null else PartImage(im.getString("f"), im.getInt("w"), im.getInt("h"), im.getDouble("ax").toFloat(), im.getDouble("ay").toFloat())
                     })
             }

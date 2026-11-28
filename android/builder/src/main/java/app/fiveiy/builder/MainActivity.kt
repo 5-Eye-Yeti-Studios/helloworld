@@ -68,7 +68,8 @@ class MainActivity : Activity() {
     // =====================================================================================
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        window.statusBarColor = BG; window.navigationBarColor = BG
+        @Suppress("DEPRECATION")
+        if (android.os.Build.VERSION.SDK_INT < 35) { window.statusBarColor = BG; window.navigationBarColor = BG }
         val tree = prefs.getString("tree", null)?.let { Uri.parse(it) }
         if (tree != null && contentResolver.persistedUriPermissions.any { it.uri == tree && it.isWritePermission }) openFolder(tree) else welcome()
     }
@@ -501,7 +502,7 @@ class MainActivity : Activity() {
             var problem: String? = null
             val w = entry?.let { e -> runCatching { World.fromJson(String(wsp.read(e.id, 8L shl 20) ?: ByteArray(0))) }.onFailure { problem = "${e.name} couldn't be read (${it.message}); it was left as it is." }.getOrNull() }
             main.post {
-                if (w != null && entry != null) setWorld(w, entry.name)
+                if (w != null) setWorld(w, entry.name)
                 else {
                     val fresh = World(if (entry == null) "My World" else "My World ${names.size + 1}").starter()
                     setWorld(fresh, fileFor(fresh.name)); saveNow()

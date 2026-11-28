@@ -1,4 +1,4 @@
-package app.fiveiy.builder.rig
+package app.foxbox.rig.make
 
 import app.foxbox.rig.M3
 import app.foxbox.rig.PartImage

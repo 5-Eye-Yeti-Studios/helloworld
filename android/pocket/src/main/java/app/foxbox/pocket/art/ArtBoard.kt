@@ -1528,8 +1528,9 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
 
     /** Bring a rig into the drawing: one already in Pocket, or a .5rig file. */
     private fun rigStart() {
-        val list = RigLibrary.list()
+        val list = RigLibrary.list().filter { it.id != RigLibrary.MANNEQUIN }
         val dlg = SnesDialog(a, "Bring in a rig")
+        dlg.item("Wooden mannequin (comes with Pocket)", Snes.GREEN) { bringMannequin() }
         list.forEachIndexed { i, e -> dlg.item(e.name, Snes.accent(i)) { addRigLayer(e.id) } }
         dlg.item("From a file (.5rig)…", Snes.GREEN) { host.pickRig { bytes -> runCatching { RigLibrary.import(bytes) }.onSuccess { addRigLayer(it) }.onFailure { toast("Couldn't bring it in: ${it.message}") } } }
         dlg.item("How do I make a rig?", Snes.YELLOW) {
@@ -1540,6 +1541,37 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             SnesDialog.choose(a, "Delete which rig? (drawings using it lose it)", list.map { it.name }) { i -> RigLibrary.delete(list[i].id); for (l in doc.layers) if (l.rig?.rigId == list[i].id) rebuild(l); invalidate() }
         }
         dlg.key("Close", Snes.PURPLE, then = null).show()
+    }
+
+    /** The mannequin, drawn the first time (a second or two), then brought in. */
+    private fun bringMannequin(then: () -> Unit = {}) {
+        if (RigLibrary.hasMannequin) { addRigLayer(RigLibrary.MANNEQUIN); then(); return }
+        busy = "Carving the mannequin…"; invalidate()
+        Thread {
+            val ok = runCatching { RigLibrary.mannequin() }.isSuccess
+            main.post { busy = null; if (ok) { addRigLayer(RigLibrary.MANNEQUIN); then() } else toast("Couldn't make the mannequin"); invalidate() }
+        }.start()
+    }
+
+    /** For the beta check's screenshots: the board with a posed mannequin, or with measurements. */
+    fun demo(what: String) {
+        when (what) {
+            "rig" -> bringMannequin {
+                val l = rigLayer() ?: return@bringMannequin; val lr = loaded(l) ?: return@bringMannequin
+                val pz = rigPose(l); pz.turn = 30f; pz.tilt = 10f
+                lr.rig.bones.forEachIndexed { i, b -> when (b.name) { "LeftUpperArm" -> pz.joints[i].bend = 50f; "RightForeArm" -> pz.joints[i].bend = -40f; "Head" -> pz.joints[i].turn = 25f } }
+                rigPut(l, pz); rigSel = lr.rig.bone("Head"); invalidate()
+            }
+            "measure" -> {
+                tool = Tool.MEASURE
+                val m = doc.measure
+                m.rulers += floatArrayOf(doc.w * 0.3f - doc.ox, doc.h * 0.85f - doc.oy, doc.w * 0.3f - doc.ox, doc.h * 0.2f - doc.oy)
+                m.unit = "m"; m.perUnit = doc.h * 0.65f / 1.8f
+                m.rulers += floatArrayOf(doc.w * 0.45f - doc.ox, doc.h * 0.7f - doc.oy, doc.w * 0.8f - doc.ox, doc.h * 0.55f - doc.oy)
+                m.grid = true; m.lineUp = true; m.hGuides += doc.h * 0.85f - doc.oy
+                invalidate()
+            }
+        }
     }
 
     private fun addRigLayer(id: String) {

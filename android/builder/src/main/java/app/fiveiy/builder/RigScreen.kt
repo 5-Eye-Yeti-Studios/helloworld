@@ -29,9 +29,9 @@ import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
-import app.fiveiy.builder.rig.Gltf
-import app.fiveiy.builder.rig.Img
-import app.fiveiy.builder.rig.RigMaker
+import app.foxbox.rig.make.Gltf
+import app.foxbox.rig.make.Img
+import app.foxbox.rig.make.RigMaker
 import app.foxbox.rig.Pose
 import app.foxbox.rig.Rig
 import app.foxbox.rig.RigSolver
@@ -141,9 +141,10 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         io.execute {
             val models = runCatching { ws.dir("models")?.let { d -> ws.list(d).filter { it.name.endsWith(".glb", true) || it.name.endsWith(".gltf", true) } } }.getOrNull() ?: emptyList()
             main.post {
-                val items = models.map { it.name } + "Pick a file on the phone…"
+                val items = models.map { it.name } + "Pick a file on the phone…" + "The wooden mannequin (comes with the Builder)"
                 AlertDialog.Builder(a).setTitle("Which 3D model? (rigged, glTF 2.0)").setItems(items.toTypedArray()) { _, i ->
-                    if (i < models.size) {
+                    if (i == models.size + 1) options("Mannequin.glb", app.foxbox.rig.make.Mannequin.glb()) { null }
+                    else if (i < models.size) {
                         val e = models[i]
                         io.execute {
                             val bytes = runCatching { ws.read(e.id, 300L shl 20) }.getOrNull()

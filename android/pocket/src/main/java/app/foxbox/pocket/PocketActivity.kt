@@ -51,6 +51,8 @@ class PocketActivity : Activity(), RadioHost {
         Radio.onChange = { runOnUiThread { keys.radioOn = Radio.playing; keys.radioRec = Radio.recording } }
         root.addView(keys, FrameLayout.LayoutParams(TopKeys.WIDTH.toInt(), TopKeys.HEIGHT.toInt(), Gravity.TOP or Gravity.END).apply { topMargin = Px.dp(4); rightMargin = Px.dp(4) })
         takeSharedRig(intent)
+        // the beta check: open a drawing showing the rig or the measuring tools
+        intent?.getStringExtra("demo")?.let { what -> root.post { demoBoard(what) } }
     }
 
     /** Held upright on a phone; a tablet can stay however it's held (no letterboxing). */
@@ -159,6 +161,12 @@ class PocketActivity : Activity(), RadioHost {
             val k = minOf(1f, 2400f / maxOf(bmp.width, bmp.height))
             doc.w = maxOf(16, (bmp.width * k).toInt()); doc.h = maxOf(16, (bmp.height * k).toInt()); doc.title = "Picture"
         }) { it.beginPlace(bmp) }
+    }
+
+    private fun demoBoard(what: String) {
+        val nb = notebook ?: return
+        val s = nb.placeWindow(square = true, tall = false)
+        openSketch(s, setup = { doc -> doc.w = 1600; doc.h = 1600; doc.title = "Demo" }) { b -> b.demo(what) }
     }
 
     private fun newBoard() {
