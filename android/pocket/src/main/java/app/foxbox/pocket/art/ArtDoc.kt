@@ -21,8 +21,8 @@ import kotlin.math.max
 object Tool {
     const val PEN = 0; const val PENCIL = 1; const val MARKER = 2; const val AIR = 3; const val ERASER = 4
     const val FILL = 5; const val LINE = 6; const val BOX = 7; const val OVAL = 8; const val PICK = 9
-    const val LASSO = 10; const val MAGIC = 11; const val MOVE = 12
-    val NAMES = arrayOf("Pen", "Pencil", "Marker", "Air", "Eraser", "Fill", "Line", "Box", "Oval", "Pick", "Lasso", "Magic", "Move ⟳")
+    const val LASSO = 10; const val MAGIC = 11; const val MOVE = 12; const val RIG = 13; const val MEASURE = 14
+    val NAMES = arrayOf("Pen", "Pencil", "Marker", "Air", "Eraser", "Fill", "Line", "Box", "Oval", "Pick", "Lasso", "Magic", "Move ⟳", "Rig ✥", "Measure")
     fun isBrush(t: Int) = t <= ERASER
     fun isShape(t: Int) = t == LINE || t == BOX || t == OVAL
 }
@@ -49,6 +49,8 @@ sealed class Op {
 class Layer(var name: String, var animated: Boolean) {
     var visible = true
     var opacity = 1f
+    /** A rig layer holds a posed, animated rig (from a 3D model) instead of drawing. */
+    var rig: RigLayer? = null
     /** Animated layers have one list of steps per frame; still layers (backgrounds) one for all. */
     val cels = ArrayList<MutableList<Op>>()
     fun cel(frame: Int): MutableList<Op> {
@@ -73,6 +75,8 @@ class ArtDoc(val dir: File) {
     var frames = 1
     var title = "Drawing"
     val layers = ArrayList<Layer>()
+    /** Rulers, scale, guides and grid (for looking only: never drawn into the picture). */
+    val measure = Measure()
 
     companion object {
         const val KIND_SKETCH = "sketch"
@@ -90,6 +94,7 @@ class ArtDoc(val dir: File) {
 
     // ---------------------------------------------------------------- frames
     fun insertFrame(at: Int, copyOf: Int?) {
+        for (l in layers) l.rig?.track?.framesInserted(at)
         for (l in layers) if (l.animated) {
             while (l.cels.size < frames) l.cels.add(ArrayList())
             val src = copyOf?.let { ArrayList(l.cel(it)) } ?: ArrayList()
@@ -99,6 +104,7 @@ class ArtDoc(val dir: File) {
     }
     fun deleteFrame(at: Int): List<Pair<Layer, MutableList<Op>>> {
         val removed = ArrayList<Pair<Layer, MutableList<Op>>>()
+        for (l in layers) l.rig?.track?.frameDeleted(at)
         for (l in layers) if (l.animated && at < l.cels.size) removed += l to l.cels.removeAt(at)
         frames = max(1, frames - 1)
         return removed
@@ -117,6 +123,12 @@ class ArtDoc(val dir: File) {
     private val dstOut = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
     private val dstIn = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
     private val r = RectF(); private val ri = Rect()
+
+    /** One layer's picture on a frame: its drawing, or its rig in that frame's pose. */
+    fun renderLayer(l: Layer, frame: Int, bmp: Bitmap, scale: Float = 1f) {
+        val rl = l.rig
+        if (rl != null) RigLayer.render(this, rl, frame, bmp, scale) else replay(l.cel(frame), bmp, scale)
+    }
 
     /** Rebuild a cel: `bmp` is the canvas (w × h, or scaled by `scale` for previews). */
     fun replay(ops: List<Op>, bmp: Bitmap, scale: Float = 1f) {
@@ -236,7 +248,8 @@ class ArtDoc(val dir: File) {
         .put("layers", JSONArray(layers.map { l ->
             JSONObject().put("name", l.name).put("animated", l.animated).put("visible", l.visible).put("opacity", l.opacity.toDouble())
                 .put("cels", JSONArray(l.cels.map { cel -> JSONArray(cel.map { opJson(it) }) }))
-        }))
+                .also { o -> l.rig?.let { o.put("rig", it.toJson()) } }
+        })).put("measure", measure.toJson())
 
     private fun opJson(op: Op): JSONObject = when (op) {
         is Op.Stroke -> JSONObject().put("k", "s").put("t", op.tool).put("c", op.color).put("s", op.size.toDouble()).put("o", op.opacity.toDouble())
@@ -271,6 +284,7 @@ class ArtDoc(val dir: File) {
             val lo = la.getJSONObject(i)
             val l = Layer(lo.optString("name", "Layer ${i + 1}"), lo.optBoolean("animated", true))
             l.visible = lo.optBoolean("visible", true); l.opacity = lo.optDouble("opacity", 1.0).toFloat()
+            l.rig = lo.optJSONObject("rig")?.let { RigLayer.fromJson(it) }
             val cels = lo.optJSONArray("cels") ?: JSONArray()
             for (k in 0 until cels.length()) {
                 val ca = cels.getJSONArray(k)
@@ -278,6 +292,7 @@ class ArtDoc(val dir: File) {
             }
             layers += l
         }
+        measure.load(o.optJSONObject("measure"))
         return true
     }
 

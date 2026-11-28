@@ -142,6 +142,12 @@ class RigTrack(val bones: Int) {
         for (i in keys.indices) if (keys[i].frame > at) keys[i] = RigKey(keys[i].frame - 1, keys[i].pose, keys[i].ease)
     }
 
+    /** Frames i and j changed places: so do their keys. */
+    fun swapFrames(i: Int, j: Int) {
+        for (k in keys.indices) { val f = keys[k].frame; if (f == i || f == j) keys[k] = RigKey(if (f == i) j else i, keys[k].pose, keys[k].ease) }
+        keys.sortBy { it.frame }
+    }
+
     fun copy() = RigTrack(bones).also { t -> keys.forEach { t.keys += RigKey(it.frame, it.pose.copy(), it.ease) } }
 
     fun toJson(): JSONArray = JSONArray().also { a -> keys.forEach { k -> a.put(JSONObject().put("f", k.frame).put("e", k.ease).put("p", k.pose.toJson())) } }

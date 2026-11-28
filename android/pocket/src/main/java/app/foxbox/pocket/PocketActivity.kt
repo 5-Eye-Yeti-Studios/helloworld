@@ -37,6 +37,7 @@ class PocketActivity : Activity(), RadioHost {
         app.foxbox.kit.Export.init(this); app.foxbox.kit.Export.root = "5IY Pocket"
         Notes.init(this)
         Radio.init(this)
+        app.foxbox.pocket.art.RigLibrary.init(filesDir)
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
         }
@@ -49,6 +50,7 @@ class PocketActivity : Activity(), RadioHost {
         keys.radioOn = Radio.playing; keys.radioRec = Radio.recording
         Radio.onChange = { runOnUiThread { keys.radioOn = Radio.playing; keys.radioRec = Radio.recording } }
         root.addView(keys, FrameLayout.LayoutParams(TopKeys.WIDTH.toInt(), TopKeys.HEIGHT.toInt(), Gravity.TOP or Gravity.END).apply { topMargin = Px.dp(4); rightMargin = Px.dp(4) })
+        takeSharedRig(intent)
     }
 
     /** Held upright on a phone; a tablet can stay however it's held (no letterboxing). */
@@ -85,6 +87,7 @@ class PocketActivity : Activity(), RadioHost {
         val v = app.foxbox.pocket.art.ArtBoard(this, doc, object : app.foxbox.pocket.art.ArtBoard.Host {
             override fun pickImage(then: (Bitmap) -> Unit) = this@PocketActivity.pickImage(then)
             override fun closed() = closeBoard()
+            override fun pickRig(then: (ByteArray) -> Unit) = this@PocketActivity.pickRig(then)
         })
         board = v; boardSketch = s
         // the drawing board turns with the phone, whichever way suits the picture
@@ -194,9 +197,43 @@ class PocketActivity : Activity(), RadioHost {
         }, REQ_IMAGE)
     }
 
+    // ---- rigs: a .5rig file picked here, or sent from 5IY Builder
+    private var pickedRig: ((ByteArray) -> Unit)? = null
+    private fun pickRig(then: (ByteArray) -> Unit) {
+        pickedRig = then
+        @Suppress("DEPRECATION")
+        startActivityForResult(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(android.content.Intent.CATEGORY_OPENABLE); type = "*/*" }, REQ_RIG)
+    }
+
+    private fun readUri(uri: android.net.Uri, then: (ByteArray?) -> Unit) {
+        Thread {
+            val b = runCatching { contentResolver.openInputStream(uri)?.use { s -> s.readBytes().takeIf { it.size < 200 shl 20 } } }.getOrNull()
+            runOnUiThread { then(b) }
+        }.start()
+    }
+
+    /** A rig sent from 5IY Builder (Share › 5IY Pocket): kept, ready for any drawing. */
+    private fun takeSharedRig(i: android.content.Intent?) {
+        if (i?.action != android.content.Intent.ACTION_SEND) return
+        @Suppress("DEPRECATION")
+        val uri = i.getParcelableExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM) ?: return
+        readUri(uri) { b ->
+            val msg = if (b == null) "Couldn't read that rig" else runCatching { app.foxbox.pocket.art.RigLibrary.import(b) }
+                .fold({ "Rig added: in a drawing, choose Rig ✥ to bring it in" }, { "Not a rig Pocket can use: ${it.message}" })
+            android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); takeSharedRig(intent) }
+
     @Deprecated("Activity result API")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_RIG) {
+            val then = pickedRig; pickedRig = null
+            val uri = data?.data
+            if (resultCode == RESULT_OK && uri != null && then != null) readUri(uri) { b -> if (b == null) android.widget.Toast.makeText(this, "Couldn't read that file", android.widget.Toast.LENGTH_SHORT).show() else then(b) }
+            return
+        }
         if (requestCode != REQ_IMAGE) return
         val then = picked; picked = null
         val uri = data?.data
@@ -254,5 +291,5 @@ class PocketActivity : Activity(), RadioHost {
     override fun sampleTargets(): List<Pair<String, String>> = emptyList()
     override fun deliverSample(target: String, data: FloatArray, rate: Int, name: String) {}
 
-    private companion object { const val REQ_IMAGE = 41 }
+    private companion object { const val REQ_IMAGE = 41; const val REQ_RIG = 42 }
 }

@@ -52,4 +52,6 @@ android {
 
 dependencies {
     implementation(project(":kit"))
+    // 2D rigs (made from 3D models in 5IY Builder): the format and the posing maths
+    implementation(project(":shared"))
 }

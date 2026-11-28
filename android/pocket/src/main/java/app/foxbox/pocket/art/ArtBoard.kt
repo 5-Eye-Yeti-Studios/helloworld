@@ -22,12 +22,25 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.Toast
 import app.foxbox.notes.ColorPick
+import app.foxbox.rig.Ease
+import app.foxbox.rig.Pose
+import app.foxbox.rig.Rig
+import app.foxbox.rig.RigSolver
+import app.foxbox.rig.RigTrack
+import app.foxbox.rig.deg
+import app.foxbox.rig.rad
+import app.foxbox.rig.wrapDeg
+import org.json.JSONArray
 import app.foxbox.ui.Px
 import app.foxbox.ui.Snes
 import app.foxbox.ui.SnesDialog
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.pow
+import kotlin.math.sin
 import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.max
@@ -48,6 +61,8 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         fun pickImage(then: (Bitmap) -> Unit)
         /** The board is finished (it has saved). */
         fun closed()
+        /** Let the person choose a rig file (.5rig); `then` gets its bytes. */
+        fun pickRig(then: (ByteArray) -> Unit) {}
     }
 
     private val d = Px.dp(1f)
@@ -56,8 +71,8 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
 
     // ---- pixels for the frame on screen: one bitmap per layer (rebuilt from its steps)
     private val pix = HashMap<Layer, Bitmap>()
-    private fun bmpOf(l: Layer): Bitmap = pix.getOrPut(l) { Bitmap.createBitmap(doc.w, doc.h, Bitmap.Config.ARGB_8888).also { doc.replay(l.cel(frame), it) } }
-    private fun rebuild(l: Layer) { doc.replay(l.cel(frame), bmpOf(l)) ; thumbs.remove(frame) }
+    private fun bmpOf(l: Layer): Bitmap = pix.getOrPut(l) { Bitmap.createBitmap(doc.w, doc.h, Bitmap.Config.ARGB_8888).also { doc.renderLayer(l, frame, it) } }
+    private fun rebuild(l: Layer) { doc.renderLayer(l, frame, bmpOf(l)); thumbs.remove(frame) }
     private fun rebuildAll() { for (l in doc.layers) rebuild(l); onionDirty = true }
     private fun dropPixels() { pix.values.forEach { it.recycle() }; pix.clear() }
 
@@ -80,8 +95,8 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     // ---- tools
     private var tool = Tool.PEN
     private var color = 0xFF1B1B1F.toInt()
-    private val toolSize = floatArrayOf(10f, 6f, 36f, 80f, 40f, 10f, 10f, 10f, 10f, 10f, 10f, 10f, 10f)
-    private val toolOpacity = floatArrayOf(1f, 0.85f, 0.45f, 0.35f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f)
+    private val toolSize = floatArrayOf(10f, 6f, 36f, 80f, 40f, 10f, 10f, 10f, 10f, 10f, 10f, 10f, 10f, 10f, 10f)
+    private val toolOpacity = floatArrayOf(1f, 0.85f, 0.45f, 0.35f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f)
     private var smooth = 0.4f
     private var fillTol = 32
     private var magicTol = 36
@@ -155,6 +170,8 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
 
     init {
         if (doc.layers.isEmpty()) doc.layers += Layer("Layer 1", true)
+        // a drawing without a scale starts with the one chosen for new drawings, if any
+        if (!doc.measure.hasScale) prefs.getString("scale", null)?.let { s -> Measure.parse(s, "m")?.let { (v, u) -> doc.measure.unit = u; doc.measure.perUnit = v } }
         isFocusable = true
     }
 
@@ -295,8 +312,10 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             for (i in 3 until liveN step 3) path.lineTo(live[i] + doc.ox, live[i + 1] + doc.oy)
             c.drawPath(path, dash)
         }
-        // 4K frame guides: title-safe (90%) and action-safe (93%)
-        if (guides && doc.kind == ArtDoc.KIND_4K_FRAME) {
+        drawMeasure(c, k)
+        drawRigOverlay(c, k)
+        // safe areas: title-safe (90%) and action-safe (93%), on 4K frames or when asked for
+        if ((guides && doc.kind == ArtDoc.KIND_4K_FRAME) || safeAreas) {
             dash.color = 0x88FFFFFF.toInt(); dash.strokeWidth = 2f / k
             for (f in floatArrayOf(0.93f, 0.9f)) { val mx = doc.w * (1 - f) / 2; val my = doc.h * (1 - f) / 2; c.drawRect(mx, my, doc.w - mx, doc.h - my, dash) }
         }
@@ -383,6 +402,8 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         when (tool) {
             Tool.FILL -> { c.drawText("Fill reaches: ${tolName(fillTol)}", sizeBar.left, sizeBar.top - 8 * d, txt); slider(c, sizeBar, fillTol / 120f) }
             Tool.MAGIC -> { c.drawText("Magic: ${tolName(magicTol)}", sizeBar.left, sizeBar.top - 8 * d, txt); slider(c, sizeBar, magicTol / 120f) }
+            Tool.RIG -> drawRigPanel(c)
+            Tool.MEASURE -> drawMeasurePanel(c)
             Tool.LASSO, Tool.MOVE, Tool.PICK -> { c.drawText(when (tool) { Tool.LASSO -> "Draw round what to select"; Tool.MOVE -> "Drag to move · corners resize · ⟳ knob turns"; else -> "Tap to pick a colour" }, sizeBar.left, sizeBar.top - 8 * d, txt) }
             else -> {
                 val size = toolSize[tool]
@@ -436,6 +457,12 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             p.style = Paint.Style.STROKE; p.strokeWidth = if (f == frame) 3 * d else 1 * d; p.color = if (f == frame) Snes.YELLOW else 0xFF6E6C78.toInt(); c.drawRect(r, p); p.style = Paint.Style.FILL
             txt.textSize = 9 * d; txt.color = Snes.INK; c.drawText("${f + 1}", r.left + 8 * d, r.bottom - 4 * d, txt)
             thumbRects += r to f
+            // a key on the active rig: a yellow diamond
+            if (rigLayer()?.rig?.track?.keyAt(f) != null) {
+                val kx = r.left + 7 * d; val ky = r.top + 7 * d; val kr = 5 * d
+                val dp = android.graphics.Path().apply { moveTo(kx, ky - kr); lineTo(kx + kr, ky); lineTo(kx, ky + kr); lineTo(kx - kr, ky); close() }
+                p.color = Snes.INK; c.drawCircle(kx, ky, kr + 1.5f * d, p); p.color = Snes.YELLOW; c.drawPath(dp, p)
+            }
             if (copyStage == 2 && f == copyFirst) {
                 // the first frame of the stretch being copied
                 p.style = Paint.Style.STROKE; p.strokeWidth = 4 * d; p.color = 0xFF2E86C1.toInt(); c.drawRect(r, p); p.style = Paint.Style.FILL
@@ -459,6 +486,9 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             xf != null -> listOf("Apply", "Reset", "", "", "", "", "Cancel")
             placing != null -> listOf("Place", "Size…", "Shape…", "Fit", "Fill", "Cancel")
             sel != null -> listOf("Remove", "Keep only", "To new layer", "Turn / size", if (selLoop != null) "Tighter" else "", if (selLoop != null) "Looser" else "", "Cancel")
+            tool == Tool.RIG && rigLayer() != null -> listOf(if (rigLayer()!!.rig!!.track.keyAt(frame) != null) "◆ Keyed" else "◇ Key", "Ease…", "Mirror", "Copy pose", "Paste pose", "Reset…", "More…")
+            tool == Tool.RIG -> listOf("Bring in a rig…")
+            tool == Tool.MEASURE -> doc.measure.let { m -> listOf("Set scale…", "Units: ${m.unit}", "+ ─ Guide", "+ │ Guide", if (m.grid) "Grid ✓" else "Grid", if (m.lineUp) "Line-up ✓" else "Line-up", "More…") }
             else -> emptyList()
         }
         if (ctxLabels.isEmpty()) { ctxKeys.forEach { it.setEmpty() }; return }
@@ -466,14 +496,16 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         val bw = (ctx.width() - 6 * d * (shown.size - 1)) / shown.size
         ctxKeys.forEach { it.setEmpty() }
         shown.forEachIndexed { k, i -> ctxKeys[i].set(ctx.left + k * (bw + 6 * d), ctx.top, ctx.left + k * (bw + 6 * d) + bw, ctx.bottom) }
-        for (i in shown) key(c, ctxKeys[i], ctxLabels[i], i == 0, if (placing != null) Snes.GREEN else Snes.RED)
+        val rigOrMeasure = xf == null && placing == null && sel == null && (tool == Tool.RIG || tool == Tool.MEASURE)
+        for (i in shown) key(c, ctxKeys[i], ctxLabels[i], if (rigOrMeasure) ctxLabels[i].startsWith("◆") || ctxLabels[i].endsWith("✓") else i == 0,
+            if (rigOrMeasure) 0xFF2E86C1.toInt() else if (placing != null) Snes.GREEN else Snes.RED)
     }
 
     // =====================================================================================
     // Touch
     // =====================================================================================
 
-    private enum class Mode { NONE, DRAW, GESTURE, UI, SLIDER, PLACE, XF }
+    private enum class Mode { NONE, DRAW, GESTURE, UI, SLIDER, PLACE, XF, RIG, MEASURE }
     private var mode = Mode.NONE
     private var dragBar: RectF? = null
     private var downT = 0L
@@ -495,17 +527,21 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
                 dragBar = if (ctxHit == null) listOf(sizeBar, opBar, smoothBar).firstOrNull { RectF(it.left - 12f, it.top - 16f, it.right + 12f, it.bottom + 16f).contains(x, y) } else null
                 mode = when {
                     ctxHit != null -> { uiTarget = ctxHit; Mode.UI }
-                    dragBar != null -> { setSlider(x); Mode.SLIDER }
+                    dragBar != null -> { if (tool == Tool.RIG) rigLayer()?.let { rigBegin(it) }; setSlider(x); Mode.SLIDER }
                     board.contains(x, y) && xf != null -> { xfDown(x, y); Mode.XF }
                     board.contains(x, y) && tool == Tool.MOVE && placing == null && sel == null -> { startLayerXf(); if (xf != null) { xfDown(x, y); Mode.XF } else Mode.NONE }
                     board.contains(x, y) && placing != null -> { gX = x; gY = y; Mode.PLACE }
+                    board.contains(x, y) && tool == Tool.RIG && sel == null -> { rigDown(x, y); Mode.RIG }
+                    board.contains(x, y) && tool == Tool.MEASURE -> { measureDown(x, y); Mode.MEASURE }
                     board.contains(x, y) -> { startDraw(e); Mode.DRAW }
                     else -> { uiTarget = (listOf(bDone, bUndo, bRedo, bZoom, bLayers, bMore, bColor, delBadge) + tKeys.toList() + toolRects + swatchRects + thumbRects.map { it.first }).firstOrNull { it.contains(x, y) }; Mode.UI }
                 }
                 invalidate()
             }
-            MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2 && mode == Mode.XF) { xfTwoStart(e) } else if (e.pointerCount == 2 && (mode == Mode.DRAW || mode == Mode.NONE || mode == Mode.PLACE)) {
+            MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2 && mode == Mode.XF) { xfTwoStart(e) } else if (e.pointerCount == 2 && (mode == Mode.DRAW || mode == Mode.NONE || mode == Mode.PLACE || mode == Mode.RIG || mode == Mode.MEASURE)) {
                 if (mode == Mode.DRAW) { liveN = 0; moveDx = 0f; moveDy = 0f }
+                if (mode == Mode.RIG) rigCancel()
+                if (mode == Mode.MEASURE) measureCancel()
                 if (mode != Mode.PLACE) mode = Mode.GESTURE
                 gSpan = hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1)); gX = (e.getX(0) + e.getX(1)) / 2; gY = (e.getY(0) + e.getY(1)) / 2
                 invalidate()
@@ -515,6 +551,8 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
                 Mode.SLIDER -> { setSlider(e.x); invalidate() }
                 Mode.PLACE -> { movePlace(e); invalidate() }
                 Mode.XF -> { xfMove(e); invalidate() }
+                Mode.RIG -> { rigMove(e.x, e.y); invalidate() }
+                Mode.MEASURE -> { measureMove(e.x, e.y); invalidate() }
                 Mode.GESTURE -> if (e.pointerCount >= 2) {
                     val span = hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1)); val fx = (e.getX(0) + e.getX(1)) / 2; val fy = (e.getY(0) + e.getY(1)) / 2
                     var f = if (gSpan > 10f) span / gSpan else 1f
@@ -532,6 +570,9 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
                 when (mode) {
                     Mode.DRAW -> if (e.actionMasked == MotionEvent.ACTION_UP) endDraw(e) else { liveN = 0; moveDx = 0f; moveDy = 0f }
                     Mode.UI -> uiTarget?.let { t -> if (t.contains(e.x, e.y)) press(t, SystemClock.uptimeMillis() - downT > 450) }
+                    Mode.RIG -> if (e.actionMasked == MotionEvent.ACTION_UP) rigUp() else rigCancel()
+                    Mode.MEASURE -> if (e.actionMasked == MotionEvent.ACTION_UP) measureUp() else measureCancel()
+                    Mode.SLIDER -> if (tool == Tool.RIG) rigLayer()?.let { rigEnd(it) }
                     else -> {}
                 }
                 mode = Mode.NONE; uiTarget = null; dragBar = null
@@ -547,7 +588,8 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         when (tool) {
             Tool.FILL -> if (r === sizeBar) fillTol = (v * 120).toInt()
             Tool.MAGIC -> if (r === sizeBar) magicTol = (v * 120).toInt().coerceAtLeast(6)
-            Tool.LASSO, Tool.MOVE, Tool.PICK -> {}
+            Tool.LASSO, Tool.MOVE, Tool.PICK, Tool.MEASURE -> {}
+            Tool.RIG -> rigSlider(r, v)
             else -> when (r) { sizeBar -> toolSize[tool] = sizeFrom(v); opBar -> toolOpacity[tool] = v.coerceAtLeast(0.05f); else -> smooth = v }
         }
     }
@@ -562,6 +604,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         val q = toArt(e.x, e.y)
         val l = doc.layers[active]
         if (!l.visible && tool != Tool.PICK) { toast("This layer is hidden: show it in Layers to draw on it"); return }
+        if (l.rig != null && tool != Tool.PICK) { toast("That's a rig layer: pose it with Rig ✥, or pick a drawing layer in Layers to draw"); return }
         liveN = 0; moveDx = 0f; moveDy = 0f
         lastX = q[0]; lastY = q[1]; lastT = e.eventTime; lastPr = pressure(e, 0f)
         when (tool) {
@@ -757,6 +800,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         if (xf != null) return
         val l = doc.layers[active]
         if (!l.visible) { toast("This layer is hidden: show it in Layers first"); return }
+        if (l.rig != null) { toast("A rig moves, turns and sizes with Rig ✥"); tool = Tool.RIG; return }
         // the box hugs what's drawn on the layer
         val b = bmpOf(l); val w = b.width; val h = b.height
         val step = max(1, max(w, h) / 1024)
@@ -940,7 +984,9 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         if (ci >= 0 && !t.isEmpty) {
             if (xf != null) when (ci) { 0 -> applyXf(); 1 -> { xf?.let { it.tx = 0f; it.ty = 0f; it.s = 1f; it.rot = 0f }; invalidate() }; else -> { xf = null; invalidate() } }
             else if (placing != null) when (ci) { 0 -> commitPlace(); 1 -> placeSize(); 2 -> placeShape(); 3 -> { fitPlace(true); invalidate() }; 4 -> { fitPlace(false); invalidate() }; else -> { placing = null; invalidate() } }
-            else when (ci) { 6 -> { sel = null; selLoop = null; invalidate() }; else -> selAction(ci) }
+            else if (sel != null) when (ci) { 6 -> { sel = null; selLoop = null; invalidate() }; else -> selAction(ci) }
+            else if (tool == Tool.RIG) rigCtx(ci)
+            else if (tool == Tool.MEASURE) measureCtx(ci)
             return
         }
         val tk = tKeys.indexOfFirst { it === t }
@@ -957,7 +1003,12 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             delBadge -> deleteFrameAt(frame)
             else -> {
                 val ti = toolRects.indexOf(t)
-                if (ti >= 0) { tool = ti; if (ti != Tool.MOVE) xf = null; if (ti != Tool.LASSO && ti != Tool.MAGIC) { sel = null; selLoop = null }; if (ti == Tool.MOVE) startLayerXf(); return }
+                if (ti >= 0) {
+                    tool = ti; if (ti != Tool.MOVE) xf = null; if (ti != Tool.LASSO && ti != Tool.MAGIC) { sel = null; selLoop = null }
+                    if (ti == Tool.RIG && rigLayer() == null) { val ri = doc.layers.indexOfLast { it.rig != null }; if (ri >= 0) active = ri else rigStart() }
+                    if (ti == Tool.MOVE) startLayerXf()
+                    return
+                }
                 val si = swatchRects.indexOf(t)
                 if (si >= 0) (recent + SWATCHES.toList()).distinct().getOrNull(si)?.let { color = it; if (tool == Tool.ERASER || tool == Tool.PICK) tool = Tool.PEN }
             }
@@ -975,6 +1026,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     private fun moreMenu() {
         val dlg = SnesDialog(a, doc.title)
         dlg.item("Bring in a picture…", Snes.GREEN) { host.pickImage { beginPlace(it) } }
+        dlg.item("Bring in a rig (a character to pose)…", Snes.GREEN) { rigStart() }
         dlg.item("Canvas size and shape…", Snes.YELLOW) { canvasMenu() }
         dlg.item("Paper: ${bgName()}", Snes.PURPLE) { bgMenu() }
         dlg.item(if (timeline) "Hide the animation timeline" else "Animate (frames, onion skin, playback)", Snes.accent(1)) { timeline = !timeline; arrange(width.toFloat(), height.toFloat()); invalidate() }
@@ -1047,14 +1099,15 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     private fun layerMenu(i: Int) {
         val l = doc.layers[i]
         val dlg = SnesDialog(a, l.name)
-        dlg.item("Draw on this layer", Snes.GREEN, i == active) { active = i; invalidate() }
+        if (l.rig != null) dlg.item("Pose this rig (Rig ✥)", Snes.GREEN, i == active) { active = i; tool = Tool.RIG; rigSel = -1; invalidate() }
+        else dlg.item("Draw on this layer", Snes.GREEN, i == active) { active = i; invalidate() }
         dlg.item("Turn and resize this layer", Snes.accent(2)) { active = i; sel = null; selLoop = null; tool = Tool.MOVE; startLayerXf(); invalidate() }
         dlg.item(if (l.visible) "Hide" else "Show", Snes.YELLOW) { l.visible = !l.visible; thumbs.clear(); invalidate() }
         dlg.item("Opacity: ${(l.opacity * 100).toInt()}%", Snes.PURPLE) {
             val steps = listOf(1f, 0.75f, 0.5f, 0.25f)
             SnesDialog.choose(a, "${l.name} opacity", steps.map { "${(it * 100).toInt()}%" }) { k -> l.opacity = steps[k]; thumbs.clear(); invalidate() }
         }
-        dlg.item(if (l.animated) "Make it a still layer (the same on every frame)" else "Animate this layer (its own drawing per frame)", Snes.accent(1)) { toggleAnimated(l) }
+        if (l.rig == null) dlg.item(if (l.animated) "Make it a still layer (the same on every frame)" else "Animate this layer (its own drawing per frame)", Snes.accent(1)) { toggleAnimated(l) }
         dlg.item("Rename", Snes.accent(2)) { SnesDialog.text(a, "Layer name", l.name) { n -> if (n.isNotBlank()) { l.name = n.take(24); invalidate() } } }
         if (i < doc.layers.size - 1) dlg.item("Move up", Snes.accent(3)) { swapLayers(i, i + 1) }
         if (i > 0) dlg.item("Move down", Snes.accent(0)) { swapLayers(i, i - 1) }
@@ -1199,11 +1252,12 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     private fun deleteFrameAt(f: Int) {
         if (doc.frames < 2) { toast("An animation needs at least one frame"); return }
         stopPlay()
+        val rigsBefore = doc.layers.mapNotNull { l -> l.rig?.let { it to it.track.copy() } }
         var removed = doc.deleteFrame(f)
         fun after() { thumbs.clear(); frame = frame.coerceAtMost(doc.frames - 1); for (l in doc.layers) if (l.animated) rebuild(l); onionDirty = true }
         after()
         did(object : Act() {
-            override fun undo() { doc.frames++; for ((l, cel) in removed) l.cels.add(f.coerceAtMost(l.cels.size), cel); frame = f; after() }
+            override fun undo() { doc.frames++; for ((l, cel) in removed) l.cels.add(f.coerceAtMost(l.cels.size), cel); for ((rl, t) in rigsBefore) rl.track = t.copy(); frame = f; after() }
             override fun redo() { removed = doc.deleteFrame(f); after() }
         })
         toast("Frame ${f + 1} deleted (Undo brings it back)")
@@ -1211,7 +1265,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     }
 
     private fun moveFrame(i: Int, j: Int) {
-        fun swap() { for (l in doc.layers) if (l.animated) { l.cel(max(i, j)); java.util.Collections.swap(l.cels, i, j) }; thumbs.clear(); for (l in doc.layers) if (l.animated) rebuild(l); onionDirty = true }
+        fun swap() { for (l in doc.layers) if (l.animated) { l.cel(max(i, j)); java.util.Collections.swap(l.cels, i, j); l.rig?.track?.swapFrames(i, j) }; thumbs.clear(); for (l in doc.layers) if (l.animated) rebuild(l); onionDirty = true }
         swap(); frame = j; for (l in doc.layers) if (l.animated) rebuild(l)
         did(object : Act() { override fun undo() { swap() }; override fun redo() { swap() } })
         invalidate()
@@ -1230,7 +1284,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         fun silhouette(f: Int): Bitmap {
             val out = Bitmap.createBitmap(max(1, (doc.w * s).toInt()), max(1, (doc.h * s).toInt()), Bitmap.Config.ARGB_8888)
             val tmp = Bitmap.createBitmap(out.width, out.height, Bitmap.Config.ARGB_8888); val c = Canvas(out)
-            for (l in doc.layers) if (l.visible && l.animated) { doc.replay(l.cel(f), tmp, s); c.drawBitmap(tmp, 0f, 0f, null) }
+            for (l in doc.layers) if (l.visible && l.animated) { doc.renderLayer(l, f, tmp, s); c.drawBitmap(tmp, 0f, 0f, null) }
             tmp.recycle(); return out
         }
         if (frame > 0) onionPrev = silhouette(frame - 1)
@@ -1327,6 +1381,441 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         return if (uri != null) "Saved to ${app.foxbox.kit.Export.root}/Drawings" else "Couldn't save $name"
     }
 
+    // =====================================================================================
+    // Rigs: posing, turning, sizing and keys (Rig ✥)
+    // =====================================================================================
+
+    /** The bone picked (its sliders show), or −1 for the whole rig. */
+    private var rigSel = -1
+    private var rigBones = true
+    /** Dragging a hand or foot bends the arm or leg to follow (inverse kinematics). */
+    private var rigReach = true
+    private var rigDrag = 0          // 1 aim a bone, 2 reach, 3 move the whole rig
+    private var rigBone = -1
+    private val rigLast = FloatArray(2)
+    private var rigMoved = false
+    private var rigBefore: String? = null
+    private var poseClip: Pose? = null
+
+    private fun rigLayer(): Layer? = doc.layers.getOrNull(active)?.takeIf { it.rig != null }
+    private fun loaded(l: Layer) = l.rig?.let { RigLibrary.load(it.rigId) }
+
+    /** The pose on this frame (a copy to change). */
+    private fun rigPose(l: Layer): Pose { val rl = l.rig!!; return rl.track.keyAt(frame)?.pose?.copy() ?: rl.track.at(frame, rl.base) }
+
+    /** Keeps a changed pose as this frame's key (every change keys the frame) and redraws. */
+    private fun rigPut(l: Layer, p: Pose) { l.rig!!.track.set(frame, p); rebuild(l); thumbs.clear(); onionDirty = true }
+
+    private fun rigBegin(l: Layer) { rigBefore = l.rig!!.track.toJson().toString() }
+    private fun rigEnd(l: Layer) {
+        val before = rigBefore ?: return; rigBefore = null
+        val rl = l.rig ?: return
+        val after = rl.track.toJson().toString()
+        if (before == after) return
+        val n = loaded(l)?.rig?.bones?.size ?: 0
+        fun put(s: String) { rl.track = RigTrack.fromJson(JSONArray(s), n); if (l in doc.layers) rebuild(l); thumbs.clear(); onionDirty = true }
+        did(object : Act() { override fun undo() { put(before) }; override fun redo() { put(after) } })
+    }
+    private fun rigCancel() { val l = rigLayer() ?: return; rigBefore?.let { b -> l.rig!!.track = RigTrack.fromJson(JSONArray(b), loaded(l)?.rig?.bones?.size ?: 0); rebuild(l) }; rigBefore = null; rigDrag = 0 }
+
+    private fun rigDown(x: Float, y: Float) {
+        val l = rigLayer() ?: run { rigStart(); return }
+        val lr = loaded(l) ?: run { toast("This rig's files are missing: bring it in again"); return }
+        val q = toArt(x, y); val ax = q[0]; val ay = q[1]
+        val sv = RigSolver.solve(lr.rig, rigPose(l))
+        rigBegin(l)
+        rigLast[0] = ax; rigLast[1] = ay; rigMoved = false
+        val hit = if (rigBones) RigSolver.hit(sv, ax, ay, 26 * d / scaleNow()) else null
+        if (hit == null) { rigDrag = 3; rigSel = -1; return }
+        val (b, end) = hit
+        rigSel = b
+        val bone = lr.rig.bones[b]
+        // a hand or foot end reaches; a joint swings the bone that leads to it; the hips move it all
+        rigDrag = when { end -> if (rigReach) 2 else 1; bone.parent < 0 -> 3; else -> 1 }
+        rigBone = if (end || bone.parent < 0) b else bone.parent
+    }
+
+    private fun rigMove(x: Float, y: Float) {
+        val l = rigLayer() ?: return; val lr = loaded(l) ?: return
+        val q = toArt(x, y); val ax = q[0]; val ay = q[1]
+        if (!rigMoved && hypot(ax - rigLast[0], ay - rigLast[1]) * scaleNow() < 6 * d) return
+        rigMoved = true
+        val p = rigPose(l)
+        when (rigDrag) {
+            1 -> RigSolver.aim(lr.rig, p, rigBone, ax, ay)
+            2 -> RigSolver.reach(lr.rig, p, rigBone, ax, ay, 2)
+            3 -> { p.x += ax - rigLast[0]; p.y += ay - rigLast[1] }
+        }
+        rigLast[0] = ax; rigLast[1] = ay
+        rigPut(l, p)
+    }
+
+    private fun rigUp() { val l = rigLayer() ?: return; if (!rigMoved) rigBefore = null else rigEnd(l); rigDrag = 0 }
+
+    private fun drawRigOverlay(c: Canvas, k: Float) {
+        if (tool != Tool.RIG || !rigBones || playing) return
+        val l = rigLayer() ?: return; val lr = loaded(l) ?: return
+        val sv = RigSolver.solve(lr.rig, rigPose(l))
+        c.save(); c.translate(doc.ox, doc.oy)
+        val r = 9 * d / k
+        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
+        for (b in lr.rig.bones.indices) {
+            val h = sv.head(b); val t = sv.tail(b)
+            p.strokeWidth = 4 * d / k; p.color = 0x99000000.toInt(); c.drawLine(h[0], h[1], t[0], t[1], p)
+            p.strokeWidth = 2.5f * d / k; p.color = if (b == rigSel) 0xFFFFC107.toInt() else 0xEE4FC3F7.toInt(); c.drawLine(h[0], h[1], t[0], t[1], p)
+        }
+        p.style = Paint.Style.FILL
+        for (b in lr.rig.bones.indices) {
+            val h = sv.head(b); val root = lr.rig.bones[b].parent < 0
+            p.color = Snes.INK
+            if (root) c.drawRect(h[0] - r, h[1] - r, h[0] + r, h[1] + r, p) else c.drawCircle(h[0], h[1], r, p)
+            p.color = when { b == rigSel -> 0xFFFFC107.toInt(); root -> 0xFF6FA84A.toInt(); else -> 0xFF4FC3F7.toInt() }
+            if (root) c.drawRect(h[0] - r * 0.7f, h[1] - r * 0.7f, h[0] + r * 0.7f, h[1] + r * 0.7f, p) else c.drawCircle(h[0], h[1], r * 0.7f, p)
+            if (lr.rig.children(b).isEmpty()) {
+                // the end of a hand, foot or head: a red handle where dragging reaches
+                val t = sv.tail(b)
+                p.color = Snes.INK; c.drawCircle(t[0], t[1], r * 0.85f, p)
+                p.color = if (rigReach) 0xFFD84040.toInt() else 0xFF4FC3F7.toInt(); c.drawCircle(t[0], t[1], r * 0.55f, p)
+            }
+        }
+        c.restore()
+    }
+
+    private fun rigHeightPx(rig: Rig, p: Pose) = RigSolver.heightPx(rig, p)
+    private val rigMaxPx get() = max(doc.w, doc.h) * 3f
+    private fun sizeText(rig: Rig, p: Pose) = doc.measure.text(rigHeightPx(rig, p)) + " tall"
+
+    private fun drawRigPanel(c: Canvas) {
+        val l = rigLayer()
+        if (l == null) { c.drawText("Tap the board to bring in a rig (made from a 3D model in 5IY Builder)", sizeBar.left, sizeBar.top - 8 * d, txt); return }
+        val lr = loaded(l) ?: return
+        val pz = rigPose(l)
+        val j = if (rigSel in lr.rig.bones.indices) pz.joints[rigSel] else null
+        if (j == null) {
+            c.drawText("Turn it round: ${wrapDeg(pz.turn).roundToInt()}°", sizeBar.left, sizeBar.top - 8 * d, txt)
+            slider(c, sizeBar, (wrapDeg(pz.turn) + 180f) / 360f)
+            txt.textSize = 11 * d
+            c.drawText("Tilt (+ seen from above): ${pz.tilt.roundToInt()}°", opBar.left, opBar.top - 6 * d, txt)
+            slider(c, opBar, (pz.tilt + 60f) / 120f)
+            c.drawText("Size: ${sizeText(lr.rig, pz)}", smoothBar.left, smoothBar.top - 6 * d, txt)
+            slider(c, smoothBar, (ln(rigHeightPx(lr.rig, pz) / 16f) / ln(rigMaxPx / 16f)).coerceIn(0f, 1f))
+        } else {
+            val name = lr.rig.bones[rigSel].name
+            c.drawText("$name: turn ${wrapDeg(j.turn).roundToInt()}° · bend ${wrapDeg(j.bend).roundToInt()}°", sizeBar.left, sizeBar.top - 8 * d, txt)
+            slider(c, sizeBar, (wrapDeg(j.turn) + 180f) / 360f)
+            txt.textSize = 11 * d
+            c.drawText("Nod: ${j.nod.roundToInt()}°", opBar.left, opBar.top - 6 * d, txt)
+            slider(c, opBar, (j.nod + 90f) / 180f)
+            c.drawText("Size: ${"%.2f".format(j.size)}× (with what hangs from it)", smoothBar.left, smoothBar.top - 6 * d, txt)
+            slider(c, smoothBar, (ln(j.size / 0.25f) / ln(16f)).coerceIn(0f, 1f))
+        }
+    }
+
+    private fun rigSlider(r: RectF, v: Float) {
+        val l = rigLayer() ?: return; val lr = loaded(l) ?: return
+        val pz = rigPose(l)
+        fun snapped(a: Float, every: Float): Float { val s = (a / every).roundToInt() * every; return if (abs(a - s) < 3f) s else a }
+        if (rigSel in lr.rig.bones.indices) {
+            val j = pz.joints[rigSel]
+            when (r) { sizeBar -> j.turn = snapped(v * 360f - 180f, 15f); opBar -> j.nod = snapped(v * 180f - 90f, 15f); else -> j.size = 0.25f * 16f.pow(v) }
+        } else when (r) {
+            sizeBar -> pz.turn = snapped(v * 360f - 180f, 45f)
+            opBar -> pz.tilt = snapped(v * 120f - 60f, 15f)
+            else -> { val hp = 16f * (rigMaxPx / 16f).pow(v); pz.size = hp / lr.rig.height.coerceAtLeast(0.01f) / (lr.rig.roots.firstOrNull()?.let { pz.joints[it].size } ?: 1f) }
+        }
+        rigPut(l, pz)
+    }
+
+    /** Bring a rig into the drawing: one already in Pocket, or a .5rig file. */
+    private fun rigStart() {
+        val list = RigLibrary.list()
+        val dlg = SnesDialog(a, "Bring in a rig")
+        list.forEachIndexed { i, e -> dlg.item(e.name, Snes.accent(i)) { addRigLayer(e.id) } }
+        dlg.item("From a file (.5rig)…", Snes.GREEN) { host.pickRig { bytes -> runCatching { RigLibrary.import(bytes) }.onSuccess { addRigLayer(it) }.onFailure { toast("Couldn't bring it in: ${it.message}") } } }
+        dlg.item("How do I make a rig?", Snes.YELLOW) {
+            SnesDialog.ask(a, "Rigs", "A rig is a character you can pose and animate without redrawing it. Make one in 5IY Builder: 3D ➜ RIG turns a rigged 3D model " +
+                "(.glb, e.g. from Mixamo, Blender or Sketchfab) into a 2D rig drawn from every angle. Then SEND TO POCKET, or bring the .5rig file in here.", "OK" to null)
+        }
+        if (list.isNotEmpty()) dlg.item("Delete a rig from Pocket…", Snes.RED) {
+            SnesDialog.choose(a, "Delete which rig? (drawings using it lose it)", list.map { it.name }) { i -> RigLibrary.delete(list[i].id); for (l in doc.layers) if (l.rig?.rigId == list[i].id) rebuild(l); invalidate() }
+        }
+        dlg.key("Close", Snes.PURPLE, then = null).show()
+    }
+
+    private fun addRigLayer(id: String) {
+        if (doc.layers.size >= doc.maxLayers) { toast("This drawing has all the layers it can hold: delete one first"); return }
+        val lr = RigLibrary.load(id) ?: run { toast("Couldn't open that rig"); return }
+        val n = lr.rig.bones.size
+        val base = Pose(n)
+        base.x = doc.w / 2f - doc.ox; base.y = doc.h * 0.9f - doc.oy
+        base.size = doc.measure.perMetre ?: (doc.h * 0.6f / lr.rig.height.coerceAtLeast(0.01f))
+        val l = Layer(lr.rig.name, true); l.rig = RigLayer(id, RigTrack(n), base)
+        val at = active + 1
+        doc.layers.add(at, l); active = at; rebuild(l)
+        did(object : Act() {
+            override fun undo() { doc.layers.remove(l); pix.remove(l)?.recycle(); active = active.coerceAtMost(doc.layers.size - 1); thumbs.clear() }
+            override fun redo() { doc.layers.add(at.coerceAtMost(doc.layers.size), l); rebuild(l) }
+        })
+        tool = Tool.RIG; rigSel = -1; thumbs.clear()
+        toast("Drag a joint to pose · the sliders turn, tilt and size it · ◇ Key keeps a pose on a frame" + (if (doc.measure.perMetre != null) " · shown at true scale" else ""))
+        invalidate()
+    }
+
+    private fun rigCtx(i: Int) {
+        val l = rigLayer() ?: run { rigStart(); return }
+        val lr = loaded(l) ?: run { toast("This rig's files are missing: bring it in again"); return }
+        val rl = l.rig!!
+        when (i) {
+            0 -> {
+                rigBegin(l)
+                if (rl.track.keyAt(frame) != null) { rl.track.remove(frame); toast("Frame ${frame + 1} is worked out from the keys around it now") }
+                else { rl.track.set(frame, rigPose(l)); toast("Key on frame ${frame + 1}: frames between keys are filled in for you") }
+                rebuild(l); thumbs.clear(); onionDirty = true; rigEnd(l)
+            }
+            1 -> {
+                val key = rl.track.keys.lastOrNull { it.frame <= frame } ?: run { toast("Key a pose first (◇ Key)"); return }
+                SnesDialog.choose(a, "From frame ${key.frame + 1} to the next key", Ease.NAMES, key.ease) { e -> rigBegin(l); key.ease = e; rebuild(l); thumbs.clear(); onionDirty = true; rigEnd(l); invalidate() }
+            }
+            2 -> { rigBegin(l); rigPut(l, rigPose(l).mirrored(lr.rig)); rigEnd(l); toast("Mirrored: left and right swapped") }
+            3 -> { poseClip = rigPose(l); toast("Pose copied: Paste puts it on any frame") }
+            4 -> poseClip?.let { pc -> rigBegin(l); val pz = rigPose(l); pz.setJoints(pc); rigPut(l, pz); rigEnd(l); toast("Pose pasted") } ?: toast("Copy a pose first")
+            5 -> {
+                val opts = mutableListOf<Pair<String, () -> Unit>>()
+                if (rigSel in lr.rig.bones.indices) opts += "Reset ${lr.rig.bones[rigSel].name}" to { val pz = rigPose(l); pz.joints[rigSel].set(app.foxbox.rig.Joint()); rigPut(l, pz) }
+                opts += "Reset the pose (stand at rest)" to { val pz = rigPose(l); pz.resetJoints(); rigPut(l, pz) }
+                opts += "Face front, no tilt" to { val pz = rigPose(l); pz.turn = 0f; pz.tilt = 0f; rigPut(l, pz) }
+                SnesDialog.choose(a, "Reset", opts.map { it.first }) { k -> rigBegin(l); opts[k].second(); rigEnd(l); invalidate() }
+            }
+            6 -> rigMore(l, lr)
+        }
+        invalidate()
+    }
+
+    private fun rigMore(l: Layer, lr: LoadedRig) {
+        val rl = l.rig!!
+        val dlg = SnesDialog(a, lr.rig.name)
+        dlg.item("Reach with hands and feet (bend the limb to follow): " + if (rigReach) "on" else "off", Snes.accent(0)) { rigReach = !rigReach; invalidate() }
+        dlg.item("Show the bones: " + if (rigBones) "on" else "off", Snes.accent(1)) { rigBones = !rigBones; invalidate() }
+        dlg.item("Outline: ${rl.outline.roundToInt()} px", Snes.accent(2)) {
+            val opts = listOf(0f, 1f, 2f, 3f, 4f, 6f, 8f)
+            SnesDialog.choose(a, "Outline round the body", opts.map { if (it == 0f) "None" else "${it.roundToInt()} px" }) { k -> rl.outline = opts[k]; dirty = true; rebuild(l); thumbs.clear(); invalidate() }
+        }
+        dlg.item("Outline colour: the current colour", Snes.accent(3)) { rl.outlineColor = color; dirty = true; rebuild(l); thumbs.clear(); invalidate() }
+        dlg.item("True scale (from Measure)", Snes.accent(0)) {
+            val pm = doc.measure.perMetre ?: run { toast("Set a scale with Measure first: a ruler along something you know, e.g. 1.8 m"); return@item }
+            rigBegin(l)
+            rl.base.size = pm; for (k in rl.track.keys) k.pose.size = pm
+            rebuild(l); thumbs.clear(); onionDirty = true; rigEnd(l)
+            toast("${lr.rig.name} is ${"%.2f".format(lr.rig.height)} m tall: ${doc.measure.text(lr.rig.height * pm)} on every frame")
+            invalidate()
+        }
+        if (lr.rig.moves.isNotEmpty()) dlg.item("Bring in a move from the model (${lr.rig.moves.size})…", Snes.GREEN) { bringMove(l, lr) }
+        dlg.item("Copy this frame onto a drawing layer (to draw over)", Snes.accent(1)) { bakeFrame(l) }
+        dlg.item("About this rig", Snes.accent(2)) {
+            SnesDialog.ask(a, lr.rig.name, "${lr.rig.bones.size} bones · drawn from ${lr.rig.views.size} angles · ${"%.2f".format(lr.rig.height)} m tall · ${lr.rig.style} look" +
+                (if (lr.rig.moves.isNotEmpty()) "\nMoves: " + lr.rig.moves.joinToString { it.name } else "") +
+                (if (lr.rig.credit.isNotBlank()) "\n\nModel: ${lr.rig.credit}\nKeep this credit with anything you make from it." else ""), "OK" to null)
+        }
+        dlg.item("Bring in another rig…", Snes.YELLOW) { rigStart() }
+        dlg.key("Close", Snes.PURPLE, then = null).show()
+    }
+
+    /** A move the 3D model came with, laid down as keys from this frame on (frames are added if needed). */
+    private fun bringMove(l: Layer, lr: LoadedRig) {
+        val moves = lr.rig.moves
+        SnesDialog.choose(a, "Bring in a move, from frame ${frame + 1}", moves.map { "${it.name} (${"%.1f".format(it.frames.size / it.fps)} s)" }) { i ->
+            val mv = moves[i]; val rl = l.rig ?: return@choose
+            val n = max(1, (mv.frames.size * doc.fps / mv.fps).roundToInt())
+            val before = rl.track.toJson().toString(); val framesBefore = doc.frames; val at = frame
+            val start = rigPose(l)
+            fun put() {
+                while (doc.frames < at + n) doc.insertFrame(doc.frames, null)
+                for (k in 0 until n) {
+                    val src = mv.frames[min(mv.frames.size - 1, (k * mv.fps / doc.fps).toInt())]
+                    val pz = start.copy(); pz.setJoints(src)
+                    rl.track.set(at + k, pz, Ease.LINEAR)
+                }
+                thumbs.clear(); onionDirty = true; rebuild(l)
+            }
+            put()
+            val after = rl.track.toJson().toString(); val bones = lr.rig.bones.size
+            did(object : Act() {
+                override fun undo() { while (doc.frames > framesBefore) doc.deleteFrame(doc.frames - 1); rl.track = RigTrack.fromJson(JSONArray(before), bones); frame = frame.coerceAtMost(doc.frames - 1); for (x in doc.layers) if (x.animated) rebuild(x); thumbs.clear(); onionDirty = true }
+                override fun redo() { while (doc.frames < at + n) doc.insertFrame(doc.frames, null); rl.track = RigTrack.fromJson(JSONArray(after), bones); for (x in doc.layers) if (x.animated) rebuild(x); thumbs.clear(); onionDirty = true }
+            })
+            if (!timeline) { timeline = true; arrange(width.toFloat(), height.toFloat()) }
+            toast("${mv.name}: $n frames from frame ${at + 1} (at ${doc.fps} fps). Change any of them: they're keys")
+            invalidate()
+        }
+    }
+
+    /** This frame of the rig, copied as a picture onto a drawing layer above it, to draw details over. */
+    private fun bakeFrame(l: Layer) {
+        if (doc.layers.size >= doc.maxLayers) { toast("This drawing has all the layers it can hold: delete one first"); return }
+        val b = Bitmap.createBitmap(doc.w, doc.h, Bitmap.Config.ARGB_8888)
+        doc.renderLayer(l, frame, b)
+        val id = ArtDoc.newId(); doc.saveBitmap(id, b)
+        val nl = Layer("${l.name} drawing", true)
+        nl.cel(frame) += Op.Image(id, -doc.ox, -doc.oy, doc.w.toFloat(), doc.h.toFloat())
+        val at = doc.layers.indexOf(l) + 1
+        doc.layers.add(at, nl); rebuild(nl)
+        did(object : Act() {
+            override fun undo() { doc.layers.remove(nl); pix.remove(nl)?.recycle(); active = active.coerceAtMost(doc.layers.size - 1); thumbs.clear() }
+            override fun redo() { doc.layers.add(at.coerceAtMost(doc.layers.size), nl); rebuild(nl) }
+        })
+        toast("Frame ${frame + 1} copied onto \"${nl.name}\": pick it in Layers to draw over it")
+        invalidate()
+    }
+
+    // =====================================================================================
+    // Measuring (rulers, scale, guides, grid, line-up)
+    // =====================================================================================
+    private var mDrag = 0            // 1 a new ruler, 2 an end of one, 3 a level guide, 4 an upright guide
+    private var mIdx = -1; private var mEnd = 1
+    private var safeAreas = false
+
+    private fun measureDown(x: Float, y: Float) {
+        val q = toArt(x, y); val ax = q[0]; val ay = q[1]; val m = doc.measure
+        val rr = 24 * d / scaleNow()
+        for ((i, r) in m.rulers.withIndex()) for (e in 0..1) if (hypot(r[e * 2] - ax, r[e * 2 + 1] - ay) < rr) { mDrag = 2; mIdx = i; mEnd = e; return }
+        m.hGuides.indexOfFirst { abs(it - ay) < rr * 0.6f }.takeIf { it >= 0 }?.let { mDrag = 3; mIdx = it; return }
+        m.vGuides.indexOfFirst { abs(it - ax) < rr * 0.6f }.takeIf { it >= 0 }?.let { mDrag = 4; mIdx = it; return }
+        if (m.rulers.size >= 6) m.rulers.removeAt(0)
+        m.rulers += floatArrayOf(ax, ay, ax, ay); mDrag = 1; mIdx = m.rulers.size - 1; mEnd = 1
+    }
+
+    private fun measureMove(x: Float, y: Float) {
+        val q = toArt(x, y); var ax = q[0]; var ay = q[1]; val m = doc.measure
+        when (mDrag) {
+            1, 2 -> {
+                val r = m.rulers.getOrNull(mIdx) ?: return; val o = 1 - mEnd
+                // level, upright and 45° snap into place when close
+                val ang = deg(atan2(ay - r[o * 2 + 1], ax - r[o * 2])); val sn = (ang / 45f).roundToInt() * 45f
+                if (abs(ang - sn) < 3f) { val len = hypot(ax - r[o * 2], ay - r[o * 2 + 1]); ax = r[o * 2] + len * cos(rad(sn)); ay = r[o * 2 + 1] + len * sin(rad(sn)) }
+                r[mEnd * 2] = ax; r[mEnd * 2 + 1] = ay
+            }
+            3 -> m.hGuides[mIdx] = ay
+            4 -> m.vGuides[mIdx] = ax
+        }
+        dirty = true
+    }
+
+    private fun measureUp() {
+        val m = doc.measure
+        when (mDrag) {
+            1 -> m.rulers.getOrNull(mIdx)?.let { r -> if (hypot(r[2] - r[0], r[3] - r[1]) * scaleNow() < 8 * d) m.rulers.removeAt(mIdx) }
+            3 -> m.hGuides.getOrNull(mIdx)?.let { g -> if (g + doc.oy < 0 || g + doc.oy > doc.h) { m.hGuides.removeAt(mIdx); toast("Guide taken away") } }
+            4 -> m.vGuides.getOrNull(mIdx)?.let { g -> if (g + doc.ox < 0 || g + doc.ox > doc.w) { m.vGuides.removeAt(mIdx); toast("Guide taken away") } }
+        }
+        mDrag = 0
+    }
+    private fun measureCancel() { if (mDrag == 1 && mIdx in doc.measure.rulers.indices) doc.measure.rulers.removeAt(mIdx); mDrag = 0 }
+
+    private val mText = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Px.body; textAlign = Paint.Align.CENTER }
+
+    private fun drawMeasure(c: Canvas, k: Float) {
+        val m = doc.measure
+        val on = tool == Tool.MEASURE
+        if (!on && m.rulers.isEmpty() && m.hGuides.isEmpty() && m.vGuides.isEmpty() && !m.grid && !m.lineUp) return
+        c.save(); c.translate(doc.ox, doc.oy)
+        val l = -doc.ox; val t = -doc.oy; val r = doc.w - doc.ox; val b = doc.h - doc.oy
+        p.style = Paint.Style.STROKE
+        // the grid, one unit a square (doubled or halved to stay readable)
+        if (m.grid) {
+            var step = if (m.hasScale) m.perUnit else 100f
+            while (step * k < 12 * d) step *= 2f
+            while (step * k > 120 * d) step /= 2f
+            p.strokeWidth = 1f / k; p.color = 0x404FC3F7
+            var x = l; while (x <= r) { c.drawLine(x, t, x, b, p); x += step }
+            var y = b; while (y >= t) { c.drawLine(l, y, r, y, p); y -= step }
+        }
+        // line-up: level lines across the whole picture from each ruler's ends (heights to match)
+        if (m.lineUp) { p.strokeWidth = 1.5f / k; p.color = 0x88E8742C.toInt(); for (q in m.rulers) { c.drawLine(l, q[1], r, q[1], p); c.drawLine(l, q[3], r, q[3], p) } }
+        // guides
+        dash.color = 0xCCD04FC3.toInt(); dash.strokeWidth = 2f / k
+        for (g in m.hGuides) c.drawLine(l, g, r, g, dash)
+        for (g in m.vGuides) c.drawLine(g, t, g, b, dash)
+        // rulers: the line, ticks every unit, and the length and angle
+        mText.textSize = 12 * d / k
+        for ((i, q) in m.rulers.withIndex()) {
+            val dx = q[2] - q[0]; val dy = q[3] - q[1]; val len = hypot(dx, dy)
+            if (len < 0.5f) continue
+            val ux = dx / len; val uy = dy / len
+            val faint = !on && i != m.rulers.size - 1
+            p.strokeWidth = 4f / k; p.color = 0xAA000000.toInt(); c.drawLine(q[0], q[1], q[2], q[3], p)
+            p.strokeWidth = 2f / k; p.color = if (faint) 0x9926C6DA.toInt() else 0xFF26C6DA.toInt(); c.drawLine(q[0], q[1], q[2], q[3], p)
+            val tick = 8 * d / k
+            for (e in 0..1) c.drawLine(q[e * 2] - uy * tick, q[e * 2 + 1] + ux * tick, q[e * 2] + uy * tick, q[e * 2 + 1] - ux * tick, p)
+            if (m.hasScale && m.perUnit * k >= 8 * d) {
+                var s = m.perUnit; var n = 1
+                while (s < len) { val h = if (n % 10 == 0) tick else tick * 0.5f; c.drawLine(q[0] + ux * s - uy * h, q[1] + uy * s + ux * h, q[0] + ux * s + uy * h, q[1] + uy * s - ux * h, p); s += m.perUnit; n++ }
+            }
+            if (!faint || on) {
+                val ang = -deg(atan2(dy, dx))
+                val label = "${m.text(len)} · ${ang.roundToInt()}°"
+                val mx = (q[0] + q[2]) / 2; val my = (q[1] + q[3]) / 2 - 10 * d / k
+                val tw = mText.measureText(label) / 2 + 6 * d / k
+                p.style = Paint.Style.FILL; p.color = 0xDD10202A.toInt(); c.drawRoundRect(mx - tw, my - 14 * d / k, mx + tw, my + 5 * d / k, 4 * d / k, 4 * d / k, p); p.style = Paint.Style.STROKE
+                mText.color = 0xFFE0FAFF.toInt(); c.drawText(label, mx, my, mText)
+            }
+            if (on) { p.style = Paint.Style.FILL; p.color = 0xFF26C6DA.toInt(); for (e in 0..1) c.drawCircle(q[e * 2], q[e * 2 + 1], 6 * d / k, p); p.style = Paint.Style.STROKE }
+        }
+        p.style = Paint.Style.FILL
+        c.restore()
+    }
+
+    private fun drawMeasurePanel(c: Canvas) {
+        val m = doc.measure
+        c.drawText("Drag to measure · drag an end to adjust", sizeBar.left, sizeBar.top - 8 * d, txt)
+        txt.textSize = 11 * d
+        val last = m.rulers.lastOrNull()
+        c.drawText(if (last != null) "Last: ${m.text(hypot(last[2] - last[0], last[3] - last[1]))}" else "No rulers yet", opBar.left, opBar.top - 6 * d, txt)
+        c.drawText(if (m.hasScale) "Scale: 1 ${m.unit} = ${"%.1f".format(m.perUnit)} px" else "No scale yet: draw a ruler, then Set scale", smoothBar.left, smoothBar.top - 6 * d, txt)
+    }
+
+    private fun unitName(u: String) = when (u) { "px" -> "Pixels (no scale)"; "m" -> "Metres"; "cm" -> "Centimetres"; "ft" -> "Feet"; "in" -> "Inches"; "tiles" -> "Tiles (game tiles)"; else -> "Heads (how many heads tall)" }
+
+    private fun measureCtx(i: Int) {
+        val m = doc.measure
+        when (i) {
+            0 -> setScale()
+            1 -> SnesDialog.choose(a, "Measure in", Measure.UNITS.map { unitName(it) }, Measure.UNITS.indexOf(m.unit)) { k ->
+                m.setUnit(Measure.UNITS[k]); dirty = true
+                if (!m.hasScale && m.unit != "px") toast("Now set the scale: drag a ruler along something you know, then Set scale")
+                invalidate()
+            }
+            2 -> { m.hGuides += toArt(board.centerX(), board.centerY())[1]; dirty = true; toast("A level guide: drag it to place it, off the picture to take it away") }
+            3 -> { m.vGuides += toArt(board.centerX(), board.centerY())[0]; dirty = true; toast("An upright guide: drag it to place it, off the picture to take it away") }
+            4 -> { m.grid = !m.grid; dirty = true }
+            5 -> { m.lineUp = !m.lineUp; dirty = true; if (m.lineUp && m.rulers.isEmpty()) toast("Line-up draws level lines across from each ruler's ends: drag a ruler up a character to compare heights") }
+            6 -> {
+                val dlg = SnesDialog(a, "Measure")
+                dlg.item("Safe areas (action 93%, titles 90%): " + if (safeAreas) "on" else "off", Snes.accent(0)) { safeAreas = !safeAreas; invalidate() }
+                dlg.item("Clear the rulers", Snes.RED) { m.rulers.clear(); dirty = true; invalidate() }
+                dlg.item("Clear the guides", Snes.RED) { m.hGuides.clear(); m.vGuides.clear(); dirty = true; invalidate() }
+                if (m.hasScale) dlg.item("Use this scale in new drawings", Snes.GREEN) { prefs.edit().putString("scale", "${m.perUnit} ${m.unit}").apply(); toast("New drawings start at 1 ${m.unit} = ${"%.1f".format(m.perUnit)} px") }
+                if (prefs.contains("scale")) dlg.item("New drawings start with no scale", Snes.YELLOW) { prefs.edit().remove("scale").apply() }
+                dlg.key("Close", Snes.PURPLE, then = null).show()
+            }
+        }
+        invalidate()
+    }
+
+    private val prefs get() = a.getSharedPreferences("art", Activity.MODE_PRIVATE)
+
+    private fun setScale() {
+        val m = doc.measure
+        val r = m.rulers.lastOrNull() ?: run { toast("First drag a ruler along something you know the size of: a character's height, a door, one tile"); return }
+        val len = hypot(r[2] - r[0], r[3] - r[1])
+        SnesDialog.text(a, "That ruler is ${len.roundToInt()} px. How long is it really? (1.8 m, 6 ft, 1 tile, 1 head…)", "") { s ->
+            val (v, u) = Measure.parse(s, if (m.unit == "px") "m" else m.unit) ?: run { toast("Type a number and a unit, like 1.8 m or 16 tiles"); return@text }
+            if (u == "px") { toast("Give it in a real unit (m, cm, ft, in, tiles or heads)"); return@text }
+            m.unit = u; m.perUnit = len / v; dirty = true
+            toast("Scale set: 1 $u = ${"%.1f".format(m.perUnit)} px" + (if (doc.layers.any { it.rig != null } && m.perMetre != null) ". Rig ✥ › More › True scale sizes rigs to it" else ""))
+            invalidate()
+        }
+    }
+
     // ---- saving and closing
     /** Saves the drawing and the picture shown on the notebook page. */
     fun saveNow(): Bitmap {
@@ -1353,6 +1842,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             xf != null -> { xf = null; invalidate() }
             placing != null -> { placing = null; invalidate() }
             sel != null -> { sel = null; selLoop = null; invalidate() }
+            tool == Tool.RIG && rigSel >= 0 -> { rigSel = -1; invalidate() }
             else -> finish()
         }
     }

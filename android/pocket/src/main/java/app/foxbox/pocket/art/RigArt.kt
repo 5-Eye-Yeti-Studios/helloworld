@@ -1,0 +1,205 @@
+package app.foxbox.pocket.art
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.util.LruCache
+import app.foxbox.rig.Pose
+import app.foxbox.rig.Rig
+import app.foxbox.rig.RigSolver
+import app.foxbox.rig.RigTrack
+import org.json.JSONObject
+import java.io.File
+import java.util.zip.ZipInputStream
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * The rigs Pocket knows: each one unpacked from its .5rig into its own folder (rig.json and the
+ * pictures of its pieces), shared by every drawing.
+ */
+object RigLibrary {
+    private lateinit var root: File
+    fun init(filesDir: File) { root = File(filesDir, "rigs").apply { mkdirs() } }
+
+    class Entry(val id: String, val name: String)
+    fun list(): List<Entry> = (root.listFiles() ?: emptyArray()).filter { File(it, "rig.json").exists() }.mapNotNull { d ->
+        runCatching { Entry(d.name, JSONObject(File(d, "rig.json").readText()).optString("name", d.name)) }.getOrNull()
+    }.sortedBy { it.name.lowercase() }
+
+    /** Unpacks a .5rig; returns its id. */
+    fun import(bytes: ByteArray): String {
+        var json: String? = null
+        val files = HashMap<String, ByteArray>()
+        ZipInputStream(bytes.inputStream()).use { z ->
+            while (true) {
+                val e = z.nextEntry ?: break
+                if (e.isDirectory) continue
+                val n = e.name
+                // only the rig's own kinds of file, and nothing that climbs out of its folder
+                if (n.contains("..") || n.startsWith("/")) continue
+                val b = z.readBytes()
+                if (n == "rig.json") json = String(b) else if (n.endsWith(".png")) files[n] = b
+            }
+        }
+        val rig = Rig.fromJson(JSONObject(json ?: throw IllegalArgumentException("that isn't a 5IY rig (.5rig)")))
+        val id = rig.name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "rig" } + "_" + ArtDoc.newId().take(6)
+        val dir = File(root, id); dir.mkdirs()
+        File(dir, "rig.json").writeText(json!!)
+        for ((n, b) in files) File(dir, n).apply { parentFile?.mkdirs() }.writeBytes(b)
+        return id
+    }
+
+    @Synchronized fun delete(id: String) { File(root, id).deleteRecursively(); loaded.remove(id) }
+
+    private val loaded = HashMap<String, LoadedRig>()
+    @Synchronized fun load(id: String): LoadedRig? = loaded[id] ?: runCatching {
+        val dir = File(root, id)
+        LoadedRig(id, Rig.fromJson(JSONObject(File(dir, "rig.json").readText())), dir)
+    }.getOrNull()?.also { loaded[id] = it }
+
+    /** Pictures of pieces, shared by every rig, kept within memory's means. */
+    internal val pictures = object : LruCache<String, Bitmap>(48 * 1024 * 1024) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount }
+}
+
+/** A rig ready to draw: its description and where its pictures are. */
+class LoadedRig(val id: String, val rig: Rig, private val dir: File) {
+    fun picture(file: String): Bitmap? {
+        val key = "$id/$file"
+        return RigLibrary.pictures.get(key) ?: BitmapFactory.decodeFile(File(dir, file).path)?.also { RigLibrary.pictures.put(key, it) }
+    }
+
+    private val bp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val mtx = Matrix()
+
+    /** Draws the rig in a pose onto a canvas already set to art space. */
+    fun draw(c: Canvas, pose: Pose) {
+        for (d in RigSolver.layout(RigSolver.solve(rig, pose))) {
+            val pic = picture(rig.bones[d.bone].images[d.view]?.file ?: continue) ?: continue
+            mtx.setValues(floatArrayOf(d.m[0], d.m[1], d.m[2], d.m[3], d.m[4], d.m[5], 0f, 0f, 1f))
+            c.drawBitmap(pic, mtx, bp)
+        }
+    }
+}
+
+/**
+ * A layer that holds a rig instead of drawing: the rig, its keyed poses, the pose it has before
+ * any key, and the outline drawn round the whole body.
+ */
+class RigLayer(val rigId: String, var track: RigTrack, var base: Pose) {
+    var outline = 3f
+    var outlineColor = 0xFF1A1420.toInt()
+
+    fun toJson(): JSONObject = JSONObject().put("id", rigId).put("track", track.toJson()).put("base", base.toJson())
+        .put("outline", outline.toDouble()).put("oc", outlineColor)
+
+    companion object {
+        fun fromJson(o: JSONObject): RigLayer? {
+            val id = o.optString("id").ifEmpty { return null }
+            val n = RigLibrary.load(id)?.rig?.bones?.size ?: 0
+            return RigLayer(id, RigTrack.fromJson(o.optJSONArray("track"), n), o.optJSONObject("base")?.let { Pose.fromJson(it, n) } ?: Pose(n)).apply {
+                outline = o.optDouble("outline", 3.0).toFloat(); outlineColor = o.optInt("oc", 0xFF1A1420.toInt())
+            }
+        }
+
+        private val ink = Paint(Paint.FILTER_BITMAP_FLAG)
+
+        /** Draws a rig layer's frame into `bmp` (full canvas size × scale), outline and all. */
+        fun render(doc: ArtDoc, rl: RigLayer, frame: Int, bmp: Bitmap, scale: Float) {
+            bmp.eraseColor(0)
+            val lr = RigLibrary.load(rl.rigId) ?: return
+            val pose = rl.track.at(frame, rl.base)
+            val c = Canvas(bmp)
+            c.scale(scale, scale); c.translate(doc.ox, doc.oy)
+            lr.draw(c, pose)
+            if (rl.outline > 0f) {
+                // the outline: the body's shape in the outline colour, nudged out all round, under the body
+                val copy = bmp.copy(Bitmap.Config.ARGB_8888, false)
+                bmp.eraseColor(0)
+                val cc = Canvas(bmp)
+                ink.colorFilter = PorterDuffColorFilter(rl.outlineColor or 0xFF000000.toInt(), PorterDuff.Mode.SRC_IN)
+                val r = rl.outline * scale
+                val n = if (r < 2.5f) 8 else 16
+                for (k in 0 until n) { val a = k * 2 * Math.PI / n; cc.drawBitmap(copy, (cos(a) * r).toFloat(), (sin(a) * r).toFloat(), ink) }
+                cc.drawBitmap(copy, 0f, 0f, null)
+                copy.recycle()
+            }
+        }
+    }
+}
+
+/**
+ * Measuring, as animators do to keep everything at the same scale: rulers (length and angle),
+ * a scale (so many pixels to a metre, a tile or a head), guides, a grid in those units, and
+ * line-up lines (height lines across the whole picture from each ruler's ends).
+ */
+class Measure {
+    var unit = "px"
+    /** Pixels per one `unit` (0 until a scale is set). */
+    var perUnit = 0f
+    val rulers = ArrayList<FloatArray>()     // x1, y1, x2, y2 in art space
+    val hGuides = ArrayList<Float>()
+    val vGuides = ArrayList<Float>()
+    var grid = false
+    var lineUp = false
+
+    val hasScale get() = perUnit > 0f && unit != "px"
+    /** Pixels per metre, if the unit is a length. */
+    val perMetre: Float? get() = METRES[unit]?.let { m -> if (hasScale) perUnit / m else null }
+
+    fun text(px: Float): String {
+        val base = "${px.toInt()} px"
+        if (!hasScale) return base
+        val v = px / perUnit
+        val num = if (v >= 100) "%.0f".format(v) else if (v >= 10) "%.1f".format(v) else "%.2f".format(v)
+        return "$num $unit · $base"
+    }
+
+    /** A new unit; lengths convert (metres ↔ feet), counted units (tiles, heads) need a new scale. */
+    fun setUnit(u: String) {
+        val from = METRES[unit]; val to = METRES[u]
+        perUnit = if (u != "px" && hasScale && from != null && to != null) perUnit * to / from else 0f
+        unit = u
+    }
+
+    fun toJson(): JSONObject = JSONObject().put("unit", unit).put("per", perUnit.toDouble()).put("grid", grid).put("lineUp", lineUp)
+        .put("rulers", org.json.JSONArray().also { a -> rulers.forEach { r -> a.put(org.json.JSONArray().also { q -> r.forEach { q.put(it.toDouble()) } }) } })
+        .put("h", org.json.JSONArray().also { a -> hGuides.forEach { a.put(it.toDouble()) } }).put("v", org.json.JSONArray().also { a -> vGuides.forEach { a.put(it.toDouble()) } })
+
+    fun load(o: JSONObject?) {
+        o ?: return
+        unit = o.optString("unit", "px"); perUnit = o.optDouble("per", 0.0).toFloat(); grid = o.optBoolean("grid"); lineUp = o.optBoolean("lineUp")
+        rulers.clear(); hGuides.clear(); vGuides.clear()
+        o.optJSONArray("rulers")?.let { a -> for (i in 0 until a.length()) a.getJSONArray(i).let { r -> if (r.length() >= 4) rulers += FloatArray(4) { r.getDouble(it).toFloat() } } }
+        o.optJSONArray("h")?.let { a -> for (i in 0 until a.length()) hGuides += a.getDouble(i).toFloat() }
+        o.optJSONArray("v")?.let { a -> for (i in 0 until a.length()) vGuides += a.getDouble(i).toFloat() }
+    }
+
+    companion object {
+        val UNITS = listOf("px", "m", "cm", "ft", "in", "tiles", "heads")
+        /** How many metres one of each length unit is. */
+        val METRES = mapOf("m" to 1f, "cm" to 0.01f, "ft" to 0.3048f, "in" to 0.0254f)
+        /** "1.8 m", "16 tiles", "2.5 heads", "6 ft" → (value, unit). */
+        fun parse(s: String, fallback: String): Pair<Float, String>? {
+            val m = Regex("([0-9]+(?:[.,][0-9]+)?)\\s*([a-zA-Z']*)").find(s.trim()) ?: return null
+            val v = m.groupValues[1].replace(',', '.').toFloatOrNull()?.takeIf { it > 0f } ?: return null
+            val w = m.groupValues[2].lowercase()
+            val u = when {
+                w.isEmpty() -> fallback
+                w.startsWith("cm") || w.startsWith("cent") -> "cm"
+                w == "m" || w.startsWith("met") -> "m"
+                w.startsWith("f") || w == "'" -> "ft"
+                w.startsWith("in") || w == "\"" -> "in"
+                w.startsWith("t") -> "tiles"
+                w.startsWith("h") -> "heads"
+                w.startsWith("p") -> "px"
+                else -> return null
+            }
+            return v to u
+        }
+    }
+}

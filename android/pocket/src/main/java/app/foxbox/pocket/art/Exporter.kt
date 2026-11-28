@@ -28,7 +28,7 @@ object Exporter {
         val p = Paint(Paint.FILTER_BITMAP_FLAG)
         for (l in doc.layers) {
             if (!l.visible) continue
-            doc.replay(l.cel(f), tmp, scale)
+            doc.renderLayer(l, f, tmp, scale)
             p.alpha = (l.opacity * 255).toInt(); c.drawBitmap(tmp, 0f, 0f, p)
         }
         tmp.recycle()
