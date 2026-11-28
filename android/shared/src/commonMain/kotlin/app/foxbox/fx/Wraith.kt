@@ -1,6 +1,7 @@
 package app.foxbox.fx
 
 import app.foxbox.audio.Fmt
+import app.foxbox.audio.Math
 import app.foxbox.audio.Params
 import app.foxbox.audio.PitchShifter
 import app.foxbox.audio.SR
@@ -244,7 +245,7 @@ class Wraith {
         val k = stepCount++
         for (b in 0 until nb) spotT[b] = 0f
         // past the top (or bottom) of the range, fold back by an octave of the scale, not round to the other end
-        val perOct = Integer.bitCount(lastMask and 0xFFF).let { if (it == 0 || it == 12) 12 else it }
+        val perOct = (lastMask and 0xFFF).countOneBits().let { if (it == 0 || it == 12) 12 else it }
         fun lite(b: Int) { var x = b; while (x >= nb) x -= perOct; while (x < 0) x += perOct; spotT[x.coerceIn(0, nb - 1)] = 1f }
         when (motion.index) {
             1 -> lite(anchor + k % sp)
