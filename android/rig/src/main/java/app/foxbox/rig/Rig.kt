@@ -28,6 +28,13 @@ class Rig(
     val credit: String = "",
     /** The look the pieces were drawn in (e.g. "cel", "smooth", "pixel"). */
     val style: String = "cel",
+    /** Poses kept with the rig (made in the Builder or the animator), by name. */
+    val poses: List<NamedPose> = emptyList(),
+    /**
+     * Which Builder made it: 1 rigid pieces, 2 skins, 3 skins with clean cuts and an underlay at
+     * every joint. Older rigs still work; making them again gives cleaner joints.
+     */
+    val maker: Int = MAKER,
 ) {
     /** The pieces' skin meshes (from mesh.bin beside rig.json), if the rig has them. */
     var mesh: RigMesh? = null
@@ -43,19 +50,37 @@ class Rig(
     fun children(i: Int) = bones.indices.filter { bones[it].parent == i }
     val roots get() = bones.indices.filter { bones[it].parent < 0 }
 
-    fun toJson(): JSONObject = JSONObject().put("format", "5iy-rig").put("v", 1).put("name", name).put("ppm", ppm.toDouble())
+    fun toJson(): JSONObject = JSONObject().put("format", "5iy-rig").put("v", 1).put("maker", maker).put("name", name).put("ppm", ppm.toDouble())
         .put("ground", vj(ground)).put("height", height.toDouble()).put("credit", credit).put("style", style)
         .put("views", JSONArray().also { a -> views.forEach { a.put(JSONArray().put(it.turn.toDouble()).put(it.tilt.toDouble())) } })
         .put("bones", JSONArray().also { a -> bones.forEach { b ->
             a.put(JSONObject().put("name", b.name).put("parent", b.parent).put("head", vj(b.head)).put("tail", vj(b.tail)).put("center", vj(b.center))
-                .put("images", JSONArray().also { ia -> b.images.forEach { im ->
-                    ia.put(if (im == null) JSONObject() else JSONObject().put("f", im.file).put("w", im.w).put("h", im.h).put("ax", im.ax.toDouble()).put("ay", im.ay.toDouble())
-                        .also { o -> im.mesh?.let { m -> o.put("m", JSONArray().also { a -> m.forEach { a.put(it) } }) } })
-                } }))
+                .put("images", imagesJson(b.images))
+                .also { o -> if (b.patch.any { it != null }) o.put("patch", imagesJson(b.patch)) }
+                .also { o -> if (b.hull.isNotEmpty()) o.put("hull", JSONArray().also { a -> b.hull.forEach { v -> a.put(r4(v.x)).put(r4(v.y)).put(r4(v.z)) } }) })
         } })
         .put("moves", JSONArray().also { a -> moves.forEach { a.put(it.toJson()) } })
+        .put("poses", JSONArray().also { a -> poses.forEach { a.put(it.toJson()) } })
+
+    /** The same rig with other moves and kept poses (its pictures and skins are shared). */
+    fun with(moves: List<RigMove> = this.moves, poses: List<NamedPose> = this.poses): Rig =
+        Rig(name, bones, views, ppm, ground, height, moves, credit, style, poses, maker).also { it.mesh = mesh }
 
     companion object {
+        /** What this version of the Builder makes (see [maker]). */
+        const val MAKER = 3
+
+        private fun imagesJson(list: List<PartImage?>) = JSONArray().also { ia -> list.forEach { im ->
+            ia.put(if (im == null) JSONObject() else JSONObject().put("f", im.file).put("w", im.w).put("h", im.h).put("ax", im.ax.toDouble()).put("ay", im.ay.toDouble())
+                .also { o -> im.mesh?.let { m -> o.put("m", JSONArray().also { a -> m.forEach { a.put(it) } }) } })
+        } }
+        private fun jsonImages(ia: JSONArray?, n: Int): List<PartImage?> = if (ia == null) emptyList() else (0 until n).map { k ->
+            val im = if (k < ia.length()) ia.optJSONObject(k) else null
+            if (im == null || !im.has("f")) null else PartImage(im.getString("f"), im.getInt("w"), im.getInt("h"), im.getDouble("ax").toFloat(), im.getDouble("ay").toFloat(),
+                im.optJSONArray("m")?.let { a -> if (a.length() >= 4) IntArray(4) { a.getInt(it) } else null })
+        }
+
+        private fun r4(v: Float) = kotlin.math.round(v * 10000.0) / 10000.0
         fun vj(v: V3) = JSONArray().put(v.x.toDouble()).put(v.y.toDouble()).put(v.z.toDouble())
         fun jv(a: JSONArray?) = if (a == null || a.length() < 3) V3.ZERO else V3(a.getDouble(0).toFloat(), a.getDouble(1).toFloat(), a.getDouble(2).toFloat())
 
@@ -66,17 +91,17 @@ class Rig(
             val ba = o.getJSONArray("bones")
             val bones = (0 until ba.length()).map { i ->
                 val b = ba.getJSONObject(i)
-                val ia = b.optJSONArray("images") ?: JSONArray()
                 RigBone(b.getString("name"), b.optInt("parent", -1), jv(b.optJSONArray("head")), jv(b.optJSONArray("tail")), jv(b.optJSONArray("center")),
-                    (0 until views.size).map { k ->
-                        val im = if (k < ia.length()) ia.getJSONObject(k) else null
-                        if (im == null || !im.has("f")) null else PartImage(im.getString("f"), im.getInt("w"), im.getInt("h"), im.getDouble("ax").toFloat(), im.getDouble("ay").toFloat(),
-                            im.optJSONArray("m")?.let { a -> if (a.length() >= 4) IntArray(4) { a.getInt(it) } else null })
-                    })
+                    jsonImages(b.optJSONArray("images") ?: JSONArray(), views.size), jsonImages(b.optJSONArray("patch"), views.size),
+                    b.optJSONArray("hull")?.let { a -> (0 until a.length() / 3).map { k -> V3(a.getDouble(k * 3).toFloat(), a.getDouble(k * 3 + 1).toFloat(), a.getDouble(k * 3 + 2).toFloat()) } } ?: emptyList())
             }
             val ma = o.optJSONArray("moves") ?: JSONArray()
+            val pa = o.optJSONArray("poses") ?: JSONArray()
             return Rig(o.optString("name", "Rig"), bones, views, o.getDouble("ppm").toFloat(), jv(o.optJSONArray("ground")), o.optDouble("height", 1.7).toFloat(),
-                (0 until ma.length()).map { RigMove.fromJson(ma.getJSONObject(it), bones.size) }, o.optString("credit", ""), o.optString("style", "cel"))
+                (0 until ma.length()).map { RigMove.fromJson(ma.getJSONObject(it), bones.size) }, o.optString("credit", ""), o.optString("style", "cel"),
+                (0 until pa.length()).mapNotNull { pa.optJSONObject(it)?.let { NamedPose.fromJson(it, bones.size) } },
+                // a rig from before skins has no mesh.bin; one from before underlays has no "maker"
+                o.optInt("maker", 2))
         }
 
         /** LeftArm → RightArm, arm.L → arm.R, hand_l → hand_r, l_foot → r_foot; null if it isn't a sided name. */
@@ -130,13 +155,26 @@ class RigMesh(val v: FloatArray, val idx: ShortArray) {
 
 /**
  * A bone: its joint (head) and end (tail) at rest, the middle of its piece of the body, and that
- * piece's picture from each view (null where nothing of it shows).
+ * piece's picture from each view (null where nothing of it shows). `patch` is the underlay at its
+ * joint: the body either side of the joint drawn as one, laid under both pieces so a bend never
+ * shows a gap between them (empty for a root, or a rig made before underlays). `hull` is a few
+ * points on its piece's surface at rest (its farthest in every direction), so the body's lowest
+ * point is known in any pose and a pose can be stood on the ground.
  */
-class RigBone(val name: String, val parent: Int, val head: V3, val tail: V3, val center: V3, val images: List<PartImage?>) {
+class RigBone(val name: String, val parent: Int, val head: V3, val tail: V3, val center: V3, val images: List<PartImage?>,
+              val patch: List<PartImage?> = emptyList(), val hull: List<V3> = emptyList()) {
     val length get() = (tail - head).length()
 }
 
-/** A move that came with the 3D model: one pose per frame at `fps`. */
+/** A pose kept with a rig under a name ("Wave", "Sit"…): the joints and the hips' lift only. */
+class NamedPose(val name: String, val pose: Pose) {
+    fun toJson(): JSONObject = JSONObject().put("name", name).put("pose", pose.toJson())
+    companion object {
+        fun fromJson(o: JSONObject, bones: Int): NamedPose? = o.optJSONObject("pose")?.let { NamedPose(o.optString("name", "Pose"), Pose.fromJson(it, bones)) }
+    }
+}
+
+/** A move: one pose per frame at `fps` (from the 3D model, or made in the Builder or the animator). */
 class RigMove(val name: String, val fps: Float, val frames: List<Pose>) {
     fun toJson(): JSONObject = JSONObject().put("name", name).put("fps", fps.toDouble()).put("frames", JSONArray().also { a -> frames.forEach { a.put(it.toJson()) } })
     companion object {

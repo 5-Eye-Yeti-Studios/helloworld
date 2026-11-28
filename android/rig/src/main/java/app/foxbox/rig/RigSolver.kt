@@ -25,8 +25,9 @@ class Solved(val rig: Rig, val pose: Pose) {
  * One piece to draw: bone, which view's picture, the picture-pixels → art-pixels matrix, and depth.
  * `pts` (when the rig has skins) are its mesh's vertices in art pixels: draw the picture over the
  * mesh (u, v from the rig's [RigMesh]) rather than through the matrix, so joints stay joined.
+ * `under` marks a joint's underlay (drawn just beneath the two pieces it joins).
  */
-class RigDraw(val bone: Int, val view: Int, val m: FloatArray, val depth: Float, val img: PartImage, val pts: FloatArray? = null)
+class RigDraw(val bone: Int, val view: Int, val m: FloatArray, val depth: Float, val img: PartImage, val pts: FloatArray? = null, val under: Boolean = false)
 
 /**
  * Working out and changing a rig's pose. Everything here is plain arithmetic, shared by the
@@ -65,27 +66,41 @@ object RigSolver {
      * camera now sees that bone, and the matrix that turns and squashes it into place.
      */
     fun layout(sv: Solved): List<RigDraw> {
-        val rig = sv.rig; val pose = sv.pose
-        val out = ArrayList<RigDraw>(rig.bones.size)
+        val rig = sv.rig; val pose = sv.pose; val n = rig.bones.size
+        val out = ArrayList<RigDraw>(n * 2)
         val aff = if (rig.mesh != null) artAffine(sv) else null
-        for (b in rig.bones.indices) {
-            val bone = rig.bones[b]
-            val q = sv.view * sv.r[b]!!
-            // the direction towards the camera, in the bone's rest space
-            val d = V3(q[2, 0], q[2, 1], q[2, 2])
+        // the direction towards the camera, in each bone's rest space
+        val dirs = Array(n) { b -> val q = sv.view * sv.r[b]!!; V3(q[2, 0], q[2, 1], q[2, 2]) }
+        val depths = FloatArray(n) { Float.NaN }
+        fun nearest(list: List<PartImage?>, d: V3): Int {
             var best = -1; var bd = -2f
-            for (k in rig.views.indices) { if (bone.images[k] == null) continue; val dd = d.dot(rig.viewDirs[k]); if (dd > bd) { bd = dd; best = k } }
-            if (best < 0) continue
-            val img = bone.images[best]!!
+            for (k in rig.views.indices) { if (list.getOrNull(k) == null) continue; val dd = d.dot(rig.viewDirs[k]); if (dd > bd) { bd = dd; best = k } }
+            return best
+        }
+        fun place(b: Int, k: Int, img: PartImage, depth: Float, under: Boolean): RigDraw {
             // what's left over once that view's turn is taken out: mostly a turn in the picture's plane
-            val res = q * rig.viewMats[best].t()
+            val res = sv.view * sv.r[b]!! * rig.viewMats[k].t()
             val g = pose.size * sv.s[b] / rig.ppm
             val c = sv.view * (sv.p[b]!! - rig.ground)
             val m0 = g * res[0, 0]; val m1 = -g * res[0, 1]; val m3 = -g * res[1, 0]; val m4 = g * res[1, 1]
             val hx = pose.x + c.x * pose.size; val hy = pose.y - c.y * pose.size
             val m = floatArrayOf(m0, m1, hx - m0 * img.ax - m1 * img.ay, m3, m4, hy - m3 * img.ax - m4 * img.ay)
-            val depth = (sv.view * (sv.posed(b, bone.center) - rig.ground)).z
-            out += RigDraw(b, best, m, depth, img, aff?.let { meshPoints(sv, img, it) })
+            return RigDraw(b, k, m, depth, img, aff?.let { meshPoints(sv, img, it) }, under)
+        }
+        for (b in 0 until n) {
+            val bone = rig.bones[b]
+            val best = nearest(bone.images, dirs[b]); if (best < 0) continue
+            depths[b] = (sv.view * (sv.posed(b, bone.center) - rig.ground)).z
+            out += place(b, best, bone.images[best]!!, depths[b], false)
+        }
+        // each joint's underlay, just beneath the two pieces it joins (skinned rigs only: it bends with them)
+        if (aff != null) for (b in 0 until n) {
+            val bone = rig.bones[b]; val p = bone.parent
+            if (p < 0 || bone.patch.isEmpty()) continue
+            val k = nearest(bone.patch, (dirs[b] + dirs[p]).normal()); if (k < 0) continue
+            val dp = depths[p]; val db = depths[b]
+            val under = when { dp.isNaN() && db.isNaN() -> continue; dp.isNaN() -> db; db.isNaN() -> dp; else -> minOf(dp, db) }
+            out += place(b, k, bone.patch[k]!!, under - 1e-4f, true)
         }
         out.sortBy { it.depth }
         return out

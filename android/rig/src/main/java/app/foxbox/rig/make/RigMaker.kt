@@ -24,10 +24,14 @@ import kotlin.math.sqrt
  *  1. reads the skeleton and keeps the bones that matter for posing (fingers, eyes and the
  *     like ride along with their hand or head, so there are no more than about 30 to handle);
  *  2. gives every triangle of the body to the bone that holds it most, with a little overlap
- *     at elbows, knees and the neck so bending never opens a gap;
+ *     at elbows, knees and the neck;
  *  3. draws each bone's piece on its own, from every angle (turned round, and from above and
- *     below), in a cel-shaded, smooth or pixel look, with an outline;
- *  4. turns the model's own animations (walk, run…) into poses the animator can use.
+ *     below), in a cel-shaded, smooth or pixel look. Lines go only where the body really has an
+ *     edge, never where a piece was cut from its neighbour;
+ *  4. gives each piece a skin (a mesh whose points follow the bones as the model's own skin
+ *     does), so pieces bend at the joints, and draws an underlay for every joint: the body either
+ *     side of it as one piece, laid under both, so a bend never shows a gap;
+ *  5. turns the model's own animations (walk, run…) into poses the animator can use.
  * Nothing here needs a phone: it's plain arithmetic, so the same code is tested on a computer.
  */
 class RigMaker(private val g: Gltf, private val decode: (ByteArray) -> Img?) {
@@ -46,8 +50,10 @@ class RigMaker(private val g: Gltf, private val decode: (ByteArray) -> Img?) {
         var maxBones: Int = 32,
         var moves: Boolean = true,
         var fps: Float = 24f,
-        /** A little shared body at the joints, so bending never opens a gap. */
+        /** A little shared body at the joints. */
         var overlap: Boolean = true,
+        /** An underlay at every joint (the body either side drawn as one, under both pieces). */
+        var underlays: Boolean = true,
         /** How tall the character really is, in metres (0 = work it out: models made in centimetres are brought down). */
         var realHeight: Float = 0f,
     )
@@ -182,6 +188,24 @@ class RigMaker(private val g: Gltf, private val decode: (ByteArray) -> Img?) {
             else { var sx = 0.0; var sy = 0.0; var sz = 0.0; var n = 0; for (t in parts[i]) for (k in 0 until 3) { val v = tri[t * 3 + k]; sx += vx[v]; sy += vy[v]; sz += vz[v]; n++ }; V3((sx / n).toFloat(), (sy / n).toFloat(), (sz / n).toFloat()) }
         }
 
+        // ---- how big the pictures are
+        val pixel = o.style == "pixel"
+        val hPx = if (pixel) min(o.heightPx, 256) else o.heightPx
+        val ppm = hPx / height
+        val cell = max(6, hPx / 30)
+
+        // ---- each joint's underlay: the body close to the joint, from both bones' pieces
+        val patchTris = Array(bonesNodes.size) { b -> if (o.underlays) underlay(b, parents, parts, heads, tails, ppm) else emptyList() }
+
+        // ---- what lies just beyond each piece over the body's surface (for clean cuts and steady skins)
+        progress(0.08f, "Finding the joints…")
+        val surface = Surface()
+        val reach = cell * 2.5f / ppm
+        class Piece(val bone: Int, val tris: List<Int>, val band: IntArray, val under: Boolean)
+        val pieces = ArrayList<Piece>()
+        for (b in bonesNodes.indices) if (parts[b].isNotEmpty()) pieces += Piece(b, parts[b], surface.band(parts[b], reach), false)
+        for (b in bonesNodes.indices) if (patchTris[b].isNotEmpty()) pieces += Piece(b, patchTris[b], surface.band(patchTris[b], reach), true)
+
         // ---- textures
         progress(0.1f, "Loading the model's pictures…")
         val textures = HashMap<Int, Img?>()
@@ -191,14 +215,12 @@ class RigMaker(private val g: Gltf, private val decode: (ByteArray) -> Img?) {
         // ---- draw every piece from every angle
         val views = ArrayList<RigView>()
         for (tilt in o.tilts) for (k in 0 until o.turns) views += RigView(k * 360f / o.turns, tilt)
-        val pixel = o.style == "pixel"
-        val hPx = if (pixel) min(o.heightPx, 256) else o.heightPx
-        val ppm = hPx / height
         val ss = if (pixel) 1 else 2
         val pad = o.outline + 2
         val files = LinkedHashMap<String, ByteArray>()
         val drawn = HashMap<String, Img>()
         val images = Array(bonesNodes.size) { arrayOfNulls<PartImage>(views.size) }
+        val patches = Array(bonesNodes.size) { arrayOfNulls<PartImage>(views.size) }
         val cx = FloatArray(nv); val cy = FloatArray(nv); val cz = FloatArray(nv)
         val cnx = FloatArray(nv); val cny = FloatArray(nv); val cnz = FloatArray(nv)
         for ((vi, view) in views.withIndex()) {
@@ -208,22 +230,23 @@ class RigMaker(private val g: Gltf, private val decode: (ByteArray) -> Img?) {
                 val p = c * V3(vx[i], vy[i], vz[i]); cx[i] = p.x; cy[i] = p.y; cz[i] = p.z
                 val n = c * V3(nx[i], ny[i], nz[i]); cnx[i] = n.x; cny[i] = n.y; cnz[i] = n.z
             }
-            for (b in bonesNodes.indices) {
-                if (parts[b].isEmpty()) continue
+            for (pc in pieces) {
+                val b = pc.bone
                 var x0 = Float.MAX_VALUE; var y0 = Float.MAX_VALUE; var x1 = -Float.MAX_VALUE; var y1 = -Float.MAX_VALUE
-                for (t in parts[b]) for (k in 0 until 3) { val v = tri[t * 3 + k]; x0 = min(x0, cx[v]); x1 = max(x1, cx[v]); y0 = min(y0, cy[v]); y1 = max(y1, cy[v]) }
+                for (t in pc.tris) for (k in 0 until 3) { val v = tri[t * 3 + k]; x0 = min(x0, cx[v]); x1 = max(x1, cx[v]); y0 = min(y0, cy[v]); y1 = max(y1, cy[v]) }
                 val w = ceil((x1 - x0) * ppm).toInt() + pad * 2; val h = ceil((y1 - y0) * ppm).toInt() + pad * 2
                 if (w <= pad * 2 || h <= pad * 2 || w > 4096 || h > 4096) continue
                 val hd = c * heads[b]
-                val (img, mesh) = drawPart(parts[b], w, h, ss, x0, y1, ppm, pad, cx, cy, cz, cnx, cny, cnz, textures, o, b, c, hd.z, hPx)
+                val (img, mesh) = drawPart(pc.tris, pc.band, !pc.under, w, h, ss, x0, y1, ppm, pad, cx, cy, cz, cnx, cny, cnz, textures, o, b, c, hd.z, cell)
                 if (img.px.none { (it ushr 24) != 0 }) continue
-                val file = "parts/b${b}_v$vi.png"
+                val file = if (pc.under) "parts/j${b}_v$vi.png" else "parts/b${b}_v$vi.png"
                 files[file] = Png.encode(img); drawn[file] = img
-                images[b][vi] = PartImage(file, w, h, (hd.x - x0) * ppm + pad, (y1 - hd.y) * ppm + pad, mesh)
+                (if (pc.under) patches else images)[b][vi] = PartImage(file, w, h, (hd.x - x0) * ppm + pad, (y1 - hd.y) * ppm + pad, mesh)
             }
         }
         val names = bonesNodes.map { g.nodes[it].name.substringAfterLast(':').ifBlank { "bone" } }
-        val bones = bonesNodes.indices.map { RigBone(names[it], parents[it], heads[it], tails[it], centers[it], images[it].toList()) }
+        val bones = bonesNodes.indices.map { RigBone(names[it], parents[it], heads[it], tails[it], centers[it], images[it].toList(),
+            if (patches[it].any { p -> p != null }) patches[it].toList() else emptyList(), hull(parts[it])) }
         val skin = RigMesh(meshV.toFloatArray(), meshI.toShortArray())
         var rig = Rig(o.name, bones, views, ppm, ground, height, emptyList(), g.credit, o.style).also { it.mesh = skin }
 
@@ -231,7 +254,7 @@ class RigMaker(private val g: Gltf, private val decode: (ByteArray) -> Img?) {
         if (o.moves && g.anims.isNotEmpty()) {
             progress(0.92f, "Bringing in the model's moves…")
             val moves = g.anims.take(16).mapNotNull { a -> runCatching { move(a, o.fps, rig, bonesNodes, rest) }.getOrNull() }
-            if (moves.isNotEmpty()) rig = Rig(rig.name, rig.bones, rig.views, rig.ppm, rig.ground, rig.height, moves, rig.credit, rig.style).also { it.mesh = skin }
+            if (moves.isNotEmpty()) rig = rig.with(moves = moves)
             if (g.anims.size > 16) notes += "Only the first 16 of the model's ${g.anims.size} moves were brought in."
         }
         progress(0.97f, "Making a preview…")
@@ -336,51 +359,38 @@ class RigMaker(private val g: Gltf, private val decode: (ByteArray) -> Img?) {
     // ---------------------------------------------------------------- drawing one piece from one angle
     private val light = V3(-0.45f, 0.65f, 0.6f).normal()
 
-    private fun drawPart(tris: List<Int>, w: Int, h: Int, ss: Int, x0: Float, y1: Float, ppm: Float, pad: Int,
+    private fun drawPart(tris: List<Int>, band: IntArray, ink: Boolean, w: Int, h: Int, ss: Int, x0: Float, y1: Float, ppm: Float, pad: Int,
                          cx: FloatArray, cy: FloatArray, cz: FloatArray, cnx: FloatArray, cny: FloatArray, cnz: FloatArray,
-                         textures: Map<Int, Img?>, o: Options, bone: Int, cam: M3, headZ: Float, hPx: Int): Pair<Img, IntArray?> {
+                         textures: Map<Int, Img?>, o: Options, bone: Int, cam: M3, headZ: Float, cell: Int): Pair<Img, IntArray?> {
         val W = w * ss; val H = h * ss
-        val color = IntArray(W * H); val zb = FloatArray(W * H) { -Float.MAX_VALUE }
-        // which triangle covers each sample, and where in it (for the skin's weights and depth)
-        val triAt = IntArray(W * H) { -1 }; val bw0 = FloatArray(W * H); val bw1 = FloatArray(W * H)
-        val k = ppm * ss
+        val k = ppm * ss; val off = pad * ss.toFloat()
+        val buf = Samples(W * H)
+        val color = IntArray(W * H)
         for (t in tris) {
             val a = tri[t * 3]; val b = tri[t * 3 + 1]; val c = tri[t * 3 + 2]
-            val ax = (cx[a] - x0) * k + pad * ss; val ay = (y1 - cy[a]) * k + pad * ss
-            val bx = (cx[b] - x0) * k + pad * ss; val by = (y1 - cy[b]) * k + pad * ss
-            val qx = (cx[c] - x0) * k + pad * ss; val qy = (y1 - cy[c]) * k + pad * ss
-            val area = (bx - ax) * (qy - ay) - (qx - ax) * (by - ay)
-            if (kotlin.math.abs(area) < 1e-9f) continue
-            val minx = max(0, floor(min(ax, min(bx, qx))).toInt()); val maxx = min(W - 1, ceil(max(ax, max(bx, qx))).toInt())
-            val miny = max(0, floor(min(ay, min(by, qy))).toInt()); val maxy = min(H - 1, ceil(max(ay, max(by, qy))).toInt())
             val tex = textures[vtex[a]]
-            for (y in miny..maxy) {
-                val py = y + 0.5f
-                for (x in minx..maxx) {
-                    val px = x + 0.5f
-                    val w0 = ((bx - px) * (qy - py) - (qx - px) * (by - py)) / area
-                    val w1 = ((qx - px) * (ay - py) - (ax - px) * (qy - py)) / area
-                    val w2 = 1f - w0 - w1
-                    if (w0 < -1e-4f || w1 < -1e-4f || w2 < -1e-4f) continue
-                    val z = w0 * cz[a] + w1 * cz[b] + w2 * cz[c]
-                    val i = y * W + x
-                    if (z <= zb[i]) continue
-                    // colour: material × vertex colour × picture
-                    var base = lerpColor(vc[a], vc[b], vc[c], w0, w1, w2)
-                    if (tex != null) {
-                        val u = w0 * tu[a] + w1 * tu[b] + w2 * tu[c]; val v = w0 * tv[a] + w1 * tv[b] + w2 * tv[c]
-                        base = mulColor(base, sampleTex(tex, u, v))
-                    }
-                    val alpha = (base ushr 24) and 255
-                    if (triMask[t] && alpha < triCut[t] * 255) continue
-                    if (alpha < 8) continue
-                    zb[i] = z; triAt[i] = t; bw0[i] = w0; bw1[i] = w1
-                    var n = V3(w0 * cnx[a] + w1 * cnx[b] + w2 * cnx[c], w0 * cny[a] + w1 * cny[b] + w2 * cny[c], w0 * cnz[a] + w1 * cnz[b] + w2 * cnz[c]).normal()
-                    if (n.z < 0f) n = n * -1f            // the inside of a thin surface faces us too
-                    color[i] = shade(base or (255 shl 24), n, o.style)
+            scan(t, W, H, k, x0, y1, off, cx, cy, cz) { i, w0, w1, w2, z ->
+                if (z <= buf.z[i]) return@scan
+                // colour: material × vertex colour × picture
+                var base = lerpColor(vc[a], vc[b], vc[c], w0, w1, w2)
+                if (tex != null) {
+                    val u = w0 * tu[a] + w1 * tu[b] + w2 * tu[c]; val v = w0 * tv[a] + w1 * tv[b] + w2 * tv[c]
+                    base = mulColor(base, sampleTex(tex, u, v))
                 }
+                val alpha = (base ushr 24) and 255
+                if (triMask[t] && alpha < triCut[t] * 255) return@scan
+                if (alpha < 8) return@scan
+                buf.put(i, t, w0, w1, z)
+                var n = V3(w0 * cnx[a] + w1 * cnx[b] + w2 * cnx[c], w0 * cny[a] + w1 * cny[b] + w2 * cny[c], w0 * cnz[a] + w1 * cnz[b] + w2 * cnz[c]).normal()
+                if (n.z < 0f) n = n * -1f            // the inside of a thin surface faces us too
+                color[i] = shade(base or (255 shl 24), n, o.style)
             }
         }
+        // the body just beyond the piece: never drawn, but it says where the piece was cut (no line there)
+        // and where the skin's points that hang past the cut really are on the body
+        val near = Samples(W * H)
+        for (t in band) scan(t, W, H, k, x0, y1, off, cx, cy, cz) { i, w0, w1, _, z -> if (z > near.z[i]) near.put(i, t, w0, w1, z) }
+
         // down to size (averaging the extra samples smooths the edges)
         val out = Img(w, h)
         if (ss == 1) System.arraycopy(color, 0, out.px, 0, color.size)
@@ -390,20 +400,61 @@ class RigMaker(private val g: Gltf, private val decode: (ByteArray) -> Img?) {
             out.px[y * w + x] = if (a == 0) 0 else ((a / (ss * ss)) shl 24) or ((r / a) shl 16) or ((gg / a) shl 8) or (b / a)
         }
         if (o.style == "pixel") posterize(out)
-        if (o.outline > 0) outline(out, o.outline, o.style == "pixel")
-        return out to skinMesh(out, ss, W, H, x0, y1, ppm, pad, zb, triAt, bw0, bw1, bone, cam, headZ, hPx)
+        // an underlay sits a pixel inside the body's edge, so it fills gaps without ever showing past the pieces
+        if (!ink) shrink(out)
+        if (ink && o.outline > 0) {
+            // depth per picture pixel: the piece's, and the body's just beyond it
+            val zp = FloatArray(w * h) { NONE }; val zn = FloatArray(w * h) { NONE }
+            for (y in 0 until H) for (x in 0 until W) {
+                val i = y * W + x; val q = (y / ss) * w + x / ss
+                if (buf.t[i] >= 0 && buf.z[i] > zp[q]) zp[q] = buf.z[i]
+                if (near.t[i] >= 0 && near.z[i] > zn[q]) zn[q] = near.z[i]
+            }
+            outline(out, o.outline, o.style == "pixel", zp, zn, 6f / ppm)
+        }
+        return out to skinMesh(out, ss, W, H, x0, y1, ppm, pad, buf, near, bone, cam, headZ, cell)
+    }
+
+    /** Per sample: the nearest triangle drawn there, where in it, and its depth. */
+    private class Samples(n: Int) {
+        val t = IntArray(n) { -1 }; val w0 = FloatArray(n); val w1 = FloatArray(n); val z = FloatArray(n) { NONE }
+        fun put(i: Int, tt: Int, a: Float, b: Float, zz: Float) { t[i] = tt; w0[i] = a; w1[i] = b; z[i] = zz }
+    }
+
+    /** Every sample triangle t covers in a W × H picture (scale k, left x0, top y1, margin off): sample, barycentrics, depth. */
+    private inline fun scan(t: Int, W: Int, H: Int, k: Float, x0: Float, y1: Float, off: Float, cx: FloatArray, cy: FloatArray, cz: FloatArray,
+                            f: (i: Int, w0: Float, w1: Float, w2: Float, z: Float) -> Unit) {
+        val a = tri[t * 3]; val b = tri[t * 3 + 1]; val c = tri[t * 3 + 2]
+        val ax = (cx[a] - x0) * k + off; val ay = (y1 - cy[a]) * k + off
+        val bx = (cx[b] - x0) * k + off; val by = (y1 - cy[b]) * k + off
+        val qx = (cx[c] - x0) * k + off; val qy = (y1 - cy[c]) * k + off
+        val area = (bx - ax) * (qy - ay) - (qx - ax) * (by - ay)
+        if (kotlin.math.abs(area) < 1e-9f) return
+        val minx = max(0, floor(min(ax, min(bx, qx))).toInt()); val maxx = min(W - 1, ceil(max(ax, max(bx, qx))).toInt())
+        val miny = max(0, floor(min(ay, min(by, qy))).toInt()); val maxy = min(H - 1, ceil(max(ay, max(by, qy))).toInt())
+        for (y in miny..maxy) {
+            val py = y + 0.5f
+            for (x in minx..maxx) {
+                val px = x + 0.5f
+                val w0 = ((bx - px) * (qy - py) - (qx - px) * (by - py)) / area
+                val w1 = ((qx - px) * (ay - py) - (ax - px) * (qy - py)) / area
+                val w2 = 1f - w0 - w1
+                if (w0 < -1e-4f || w1 < -1e-4f || w2 < -1e-4f) continue
+                f(y * W + x, w0, w1, w2, w0 * cz[a] + w1 * cz[b] + w2 * cz[c])
+            }
+        }
     }
 
     /**
      * The piece's skin: a grid over the picture (only where there's something to draw), each point knowing
-     * where it is on the 3D body at rest (from the depth just drawn) and which bones hold it (from the
-     * triangle under it). Points near a joint are held by both bones, so the piece bends there instead of
-     * coming apart.
+     * where it is on the 3D body at rest and which bones hold it. Both come from the body's own surface
+     * at that point, the piece's or (past its cut) its neighbour's, so the two pieces either side of a
+     * cut agree on how it moves, and bend together instead of coming apart.
      */
     private fun skinMesh(img: Img, ss: Int, W: Int, H: Int, x0: Float, y1: Float, ppm: Float, pad: Int,
-                         zb: FloatArray, triAt: IntArray, bw0: FloatArray, bw1: FloatArray, bone: Int, cam: M3, headZ: Float, hPx: Int): IntArray? {
+                         own: Samples, near: Samples, bone: Int, cam: M3, headZ: Float, cell: Int): IntArray? {
         val w = img.w; val h = img.h
-        var cs = max(6, hPx / 30)
+        var cs = cell
         while ((w / cs + 2) * (h / cs + 2) > 30000) cs *= 2
         val cols = (w + cs - 1) / cs; val rows = (h + cs - 1) / cs
         val vid = IntArray((cols + 1) * (rows + 1)) { -1 }
@@ -413,53 +464,54 @@ class RigMaker(private val g: Gltf, private val decode: (ByteArray) -> Img?) {
         var n = 0
         fun gx(i: Int) = min(i * cs, w)
         fun gy(j: Int) = min(j * cs, h)
-        // the nearest sample with a triangle under it (searching outwards)
-        fun near(px: Int, py: Int): Int {
-            val sx = (px * ss).coerceIn(0, W - 1); val sy = (py * ss).coerceIn(0, H - 1)
-            val far = cs * ss * 2
+        // the body's surface at a sample: the piece's own, else what lies just past it
+        fun src(si: Int): Samples? = if (own.t[si] >= 0) own else if (near.t[si] >= 0) near else null
+        // the nearest sample with body under it (searching outwards)
+        fun nearest(sx0: Int, sy0: Int, far: Int): Int {
+            val sx = sx0.coerceIn(0, W - 1); val sy = sy0.coerceIn(0, H - 1)
             for (r in 0..far) {
                 for (dy in -r..r) for (dx in -r..r) {
                     if (r > 0 && kotlin.math.abs(dx) != r && kotlin.math.abs(dy) != r) continue
                     val x = sx + dx; val y = sy + dy
                     if (x < 0 || y < 0 || x >= W || y >= H) continue
                     val i = y * W + x
-                    if (triAt[i] >= 0) return i
+                    if (src(i) != null) return i
                 }
             }
             return -1
         }
         fun vertex(i: Int, j: Int): Int {
-            val k = j * (cols + 1) + i
-            if (vid[k] >= 0) return vid[k]
+            val key = j * (cols + 1) + i
+            if (vid[key] >= 0) return vid[key]
             val px = gx(i); val py = gy(j)
-            // weights and depth: averaged over the body under the cells round this point (smooth across a
-            // joint, and steady at the piece's edges); the nearest body if there's none that close
-            val wb = HashMap<Int, Float>()
-            var zs = 0f; var zn = 0
-            fun take(si: Int) {
-                val t = triAt[si]; val b0 = bw0[si]; val b1 = bw1[si]; val bary = floatArrayOf(b0, b1, 1f - b0 - b1)
-                for (c in 0 until 3) { val v = tri[t * 3 + c]; for (q in 0 until 4) { val wt = vw[v * 4 + q] * bary[c]; if (wt > 0f) wb[vkb[v * 4 + q]] = (wb[vkb[v * 4 + q]] ?: 0f) + wt } }
-                zs += zb[si]; zn++
-            }
-            val rad = cs * ss; val step = max(1, ss)
             val sx0 = px * ss; val sy0 = py * ss
+            // weights: the skin's own, a little smoothed over the surface round this point
+            val wb = HashMap<Int, Float>()
+            fun take(si: Int) {
+                val s = src(si) ?: return
+                val t = s.t[si]; val b0 = s.w0[si]; val b1 = s.w1[si]; val bary = floatArrayOf(b0, b1, 1f - b0 - b1)
+                for (c in 0 until 3) { val v = tri[t * 3 + c]; for (q in 0 until 4) { val wt = vw[v * 4 + q] * bary[c]; if (wt > 0f) wb[vkb[v * 4 + q]] = (wb[vkb[v * 4 + q]] ?: 0f) + wt } }
+            }
+            val rad = max(ss, cs * ss / 3)
             var yy = max(0, sy0 - rad)
             while (yy <= min(H - 1, sy0 + rad)) {
                 var xx = max(0, sx0 - rad)
-                while (xx <= min(W - 1, sx0 + rad)) { val si = yy * W + xx; if (triAt[si] >= 0) take(si); xx += step }
-                yy += step
+                while (xx <= min(W - 1, sx0 + rad)) { take(yy * W + xx); xx += ss }
+                yy += ss
             }
-            if (zn == 0) { val s = near(px, py); if (s >= 0) take(s) }
+            // depth: the surface right at this point (or the nearest surface)
+            val at = nearest(sx0, sy0, cs * ss * 2)
+            if (wb.isEmpty() && at >= 0) take(at)
+            val z = if (at >= 0) src(at)!!.z[at] else headZ
             val cx = x0 + (px - pad) / ppm; val cy = y1 - (py - pad) / ppm
-            val z = if (zn > 0) zs / zn else headZ
             val rest = camT * V3(cx, cy, z)
             if (wb.isEmpty()) wb[bone] = 1f
             val top = wb.entries.sortedByDescending { it.value }.take(2)
             val sum = top.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(1e-6f)
             meshV += px.toFloat(); meshV += py.toFloat(); meshV += rest.x; meshV += rest.y; meshV += rest.z
             for (q in 0 until 2) { val e = top.getOrNull(q); meshV += (e?.key ?: bone).toFloat(); meshV += (e?.value ?: 0f) / sum }
-            vid[k] = n++
-            return vid[k]
+            vid[key] = n++
+            return vid[key]
         }
         for (j in 0 until rows) for (i in 0 until cols) {
             // only cells with something in them
@@ -474,6 +526,108 @@ class RigMaker(private val g: Gltf, private val decode: (ByteArray) -> Img?) {
         return intArrayOf(start, n, idxStart, meshI.size - idxStart)
     }
 
+    /**
+     * The triangles near bone b's joint, from its piece and its parent's: drawn together as one picture
+     * (no cut between them), they're the underlay that fills any gap a bend opens between the two pieces.
+     */
+    private fun underlay(b: Int, parents: IntArray, parts: Array<ArrayList<Int>>, heads: Array<V3>, tails: Array<V3>, ppm: Float): List<Int> {
+        val p = parents[b]
+        if (p < 0 || parts[b].isEmpty() || parts[p].isEmpty()) return emptyList()
+        val axis = (tails[b] - heads[b]).normal()
+        val lenB = (tails[b] - heads[b]).length(); val lenP = (heads[b] - heads[p]).length()
+        // how thick the limb is by its joint
+        val lats = ArrayList<Float>()
+        for (t in parts[b]) for (k in 0 until 3) {
+            val v = tri[t * 3 + k]; val d = V3(vx[v], vy[v], vz[v]) - heads[b]; val s = d.dot(axis)
+            if (s > -0.05f * lenB && s < 0.5f * lenB) lats += (d - axis * s).length()
+        }
+        if (lats.isEmpty()) return emptyList()
+        lats.sort()
+        val thick = lats[min(lats.size - 1, (lats.size * 0.85f).toInt())]
+        val along = max(0.3f * min(lenB, max(lenP, 1e-3f)), 4f / ppm)
+        val across = 1.4f * thick + 3f / ppm
+        val out = LinkedHashSet<Int>()
+        for (t in parts[p] + parts[b]) {
+            for (k in 0 until 3) {
+                val v = tri[t * 3 + k]; val d = V3(vx[v], vy[v], vz[v]) - heads[b]; val s = d.dot(axis); val lat = (d - axis * s).length()
+                if (lat < across && kotlin.math.abs(s) < along) { out += t; break }
+                // or where the model's own skin really blends the two bones, close by
+                if (lat < across * 1.3f && kotlin.math.abs(s) < along * 2.5f) {
+                    var wb = 0f; var wp = 0f
+                    for (q in 0 until 4) { val kb = vkb[v * 4 + q]; val wt = vw[v * 4 + q]; if (kb == b) wb += wt else if (kb == p) wp += wt }
+                    if (min(wb, wp) >= 0.2f) { out += t; break }
+                }
+            }
+        }
+        return out.toList()
+    }
+
+    /** A piece's farthest surface points in 14 directions (the axes and the corners between them). */
+    private fun hull(tris: List<Int>): List<V3> {
+        if (tris.isEmpty()) return emptyList()
+        val dirs = ArrayList<V3>()
+        for (x in -1..1) for (y in -1..1) for (z in -1..1) { val n = kotlin.math.abs(x) + kotlin.math.abs(y) + kotlin.math.abs(z); if (n == 1 || n == 3) dirs += V3(x.toFloat(), y.toFloat(), z.toFloat()) }
+        val best = IntArray(dirs.size) { -1 }; val far = FloatArray(dirs.size) { -Float.MAX_VALUE }
+        for (t in tris) for (k in 0 until 3) {
+            val v = tri[t * 3 + k]
+            for ((i, d) in dirs.withIndex()) { val e = vx[v] * d.x + vy[v] * d.y + vz[v] * d.z; if (e > far[i]) { far[i] = e; best[i] = v } }
+        }
+        return best.filter { it >= 0 }.distinct().map { V3(vx[it], vy[it], vz[it]) }
+    }
+
+    /** The body's surface as one connected whole (vertices in the same place joined, as seams in a model's pictures split them). */
+    private inner class Surface {
+        private val pos = IntArray(nv)
+        private val px: FloatArray; private val py: FloatArray; private val pz: FloatArray
+        private val triStart: IntArray; private val triList: IntArray
+        private val dist: FloatArray
+        private val inPiece = BooleanArray(nt)
+        init {
+            val map = HashMap<Long, Int>(nv * 2)
+            val xs = ArrayList<Float>(); val ys = ArrayList<Float>(); val zs = ArrayList<Float>()
+            for (i in 0 until nv) {
+                val key = (Math.round(vx[i] * 1e4).toLong() and 0x1FFFFFL shl 42) or (Math.round(vy[i] * 1e4).toLong() and 0x1FFFFFL shl 21) or (Math.round(vz[i] * 1e4).toLong() and 0x1FFFFFL)
+                pos[i] = map.getOrPut(key) { xs += vx[i]; ys += vy[i]; zs += vz[i]; map.size }
+            }
+            val np = map.size
+            px = xs.toFloatArray(); py = ys.toFloatArray(); pz = zs.toFloatArray()
+            val cnt = IntArray(np + 1)
+            for (t in 0 until nt) for (k in 0 until 3) cnt[pos[tri[t * 3 + k]] + 1]++
+            for (i in 0 until np) cnt[i + 1] += cnt[i]
+            triStart = cnt
+            val fill = cnt.copyOf(); triList = IntArray(nt * 3)
+            for (t in 0 until nt) for (k in 0 until 3) { val q = pos[tri[t * 3 + k]]; triList[fill[q]++] = t }
+            dist = FloatArray(np) { Float.MAX_VALUE }
+        }
+
+        /** The triangles not in `piece` that lie within `reach` metres of it, measured over the surface. */
+        fun band(piece: List<Int>, reach: Float): IntArray {
+            for (t in piece) inPiece[t] = true
+            val touched = ArrayList<Int>()
+            val queue = java.util.PriorityQueue<Long>()
+            for (t in piece) for (k in 0 until 3) { val q = pos[tri[t * 3 + k]]; if (dist[q] != 0f) { if (dist[q] == Float.MAX_VALUE) touched += q; dist[q] = 0f; queue.add(q.toLong()) } }
+            while (queue.isNotEmpty()) {
+                val e = queue.poll()
+                val u = (e and 0xFFFFFFFFL).toInt(); val du = Float.fromBits((e ushr 32).toInt())
+                if (du > dist[u]) continue
+                for (q in triStart[u] until triStart[u + 1]) {
+                    val t = triList[q]
+                    for (k in 0 until 3) {
+                        val v = pos[tri[t * 3 + k]]; if (v == u) continue
+                        val dx = px[v] - px[u]; val dy = py[v] - py[u]; val dz = pz[v] - pz[u]
+                        val d = du + sqrt(dx * dx + dy * dy + dz * dz)
+                        if (d <= reach && d < dist[v]) { if (dist[v] == Float.MAX_VALUE) touched += v; dist[v] = d; queue.add((d.toRawBits().toLong() shl 32) or v.toLong()) }
+                    }
+                }
+            }
+            val out = LinkedHashSet<Int>()
+            for (q in touched) for (r in triStart[q] until triStart[q + 1]) { val t = triList[r]; if (!inPiece[t]) out += t }
+            for (q in touched) dist[q] = Float.MAX_VALUE
+            for (t in piece) inPiece[t] = false
+            return out.toIntArray()
+        }
+    }
+
     private fun shade(c: Int, n: V3, style: String): Int {
         val d = n.dot(light)
         val f = when (style) {
@@ -485,6 +639,21 @@ class RigMaker(private val g: Gltf, private val decode: (ByteArray) -> Img?) {
         return (c and 0xFF000000.toInt()) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
+    /** Takes a pixel off every edge (each pixel's cover becomes the least of its neighbours'). */
+    private fun shrink(img: Img) {
+        val src = img.px.copyOf()
+        for (y in 0 until img.h) for (x in 0 until img.w) {
+            val i = y * img.w + x
+            if ((src[i] ushr 24) == 0) continue
+            var a = (src[i] ushr 24) and 255
+            for (dy in -1..1) for (dx in -1..1) {
+                val xx = x + dx; val yy = y + dy
+                a = if (xx < 0 || yy < 0 || xx >= img.w || yy >= img.h) 0 else min(a, (src[yy * img.w + xx] ushr 24) and 255)
+            }
+            img.px[i] = if (a == 0) 0 else (src[i] and 0xFFFFFF) or (a shl 24)
+        }
+    }
+
     private fun posterize(img: Img) {
         for (i in img.px.indices) {
             val c = img.px[i]; val a = (c ushr 24) and 255
@@ -494,21 +663,27 @@ class RigMaker(private val g: Gltf, private val decode: (ByteArray) -> Img?) {
         }
     }
 
-    /** An outline round the piece: a darker shade of the colour beside it (ink-like, as in the game's art). */
-    private fun outline(img: Img, r: Int, hard: Boolean) {
+    /**
+     * An outline round the piece: a darker shade of the colour beside it (ink-like, as in the game's art),
+     * only where the body really has an edge. Where the piece was cut from its neighbour (the body
+     * carries on just past it, `nearZ`, at about the same depth) there's no line, so joints don't show a crack.
+     */
+    private fun outline(img: Img, r: Int, hard: Boolean, ownZ: FloatArray, nearZ: FloatArray, same: Float) {
         val src = img.px.copyOf()
         for (y in 0 until img.h) for (x in 0 until img.w) {
             val i = y * img.w + x
             if ((src[i] ushr 24) >= 200) continue
-            var best = 0; var ba = 0
+            var best = 0; var ba = 0; var bz = NONE
             for (dy in -r..r) for (dx in -r..r) {
                 if (dx * dx + dy * dy > r * r + r) continue
                 val xx = x + dx; val yy = y + dy
                 if (xx < 0 || yy < 0 || xx >= img.w || yy >= img.h) continue
-                val c = src[yy * img.w + xx]; val a = (c ushr 24) and 255
-                if (a > ba) { ba = a; best = c }
+                val j = yy * img.w + xx
+                val c = src[j]; val a = (c ushr 24) and 255
+                if (a > ba) { ba = a; best = c; bz = ownZ[j] }
             }
             if (ba < 96) continue
+            if (nearZ[i] != NONE && nearZ[i] >= bz - same) continue
             fun dk(s: Int) = (((best shr s) and 255) * 0.25f).toInt() + 10
             val ink = (255 shl 24) or (dk(16) shl 16) or (dk(8) shl 8) or dk(0)
             // a pixel look keeps hard lines; otherwise the lines between pieces are soft, and the
@@ -575,6 +750,8 @@ class RigMaker(private val g: Gltf, private val decode: (ByteArray) -> Img?) {
     }
 
     companion object {
+        private const val NONE = -Float.MAX_VALUE
+
         /** Draws a posed rig onto a picture (for previews and tests). */
         fun renderInto(dst: Img, rig: Rig, pose: Pose, image: (String) -> Img?) {
             val sv = RigSolver.solve(rig, pose)

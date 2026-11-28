@@ -33,8 +33,9 @@ object RigLibrary {
 
     /** The wooden mannequin that comes with Pocket (drawn the first time it's wanted, in a second or two). */
     const val MANNEQUIN = "mannequin_builtin"
-    /** Made with a skin (mesh.bin): one carved before skins existed is carved again. */
-    val hasMannequin get() = File(File(root, MANNEQUIN), "mesh.bin").exists()
+    /** Made by this version's Builder (skins, clean cuts and joint underlays): an older carving is carved again. */
+    val hasMannequin get() = File(File(root, MANNEQUIN), "mesh.bin").exists() &&
+        runCatching { JSONObject(File(File(root, MANNEQUIN), "rig.json").readText()).optInt("maker", 2) >= Rig.MAKER }.getOrDefault(false)
     fun mannequin(): String {
         if (!hasMannequin) {
             synchronized(this) { File(root, MANNEQUIN).deleteRecursively(); loaded.remove(MANNEQUIN) }
@@ -43,7 +44,10 @@ object RigLibrary {
         return MANNEQUIN
     }
 
-    /** Unpacks a .5rig; returns its id. */
+    /**
+     * Unpacks a .5rig; returns its id. The same rig sent again (same name and bones, e.g. with new
+     * poses kept in the Builder) replaces the copy here, so drawings that use it carry on.
+     */
     fun import(bytes: ByteArray, fixedId: String? = null): String {
         var json: String? = null
         val files = HashMap<String, ByteArray>()
@@ -59,14 +63,27 @@ object RigLibrary {
             }
         }
         val rig = Rig.fromJson(JSONObject(json ?: throw IllegalArgumentException("that isn't a 5IY rig (.5rig)")))
-        val id = fixedId ?: (rig.name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "rig" } + "_" + ArtDoc.newId().take(6))
-        val dir = File(root, id); dir.mkdirs()
+        val same = if (fixedId == null) list().firstOrNull { e -> e.name == rig.name && e.id != MANNEQUIN && load(e.id)?.rig?.bones?.map { it.name } == rig.bones.map { it.name } }?.id else null
+        val id = fixedId ?: same ?: (rig.name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "rig" } + "_" + ArtDoc.newId().take(6))
+        val dir = File(root, id)
+        if (same != null) synchronized(this) { dir.deleteRecursively(); loaded.remove(id); skinsDrop(id) }
+        dir.mkdirs()
         File(dir, "rig.json").writeText(json!!)
         for ((n, b) in files) File(dir, n).apply { parentFile?.mkdirs() }.writeBytes(b)
         return id
     }
 
-    @Synchronized fun delete(id: String) { File(root, id).deleteRecursively(); loaded.remove(id) }
+    @Synchronized fun delete(id: String) { File(root, id).deleteRecursively(); loaded.remove(id); skinsDrop(id) }
+
+    /** Keeps a changed rig (new kept poses or moves): its rig.json is written again; pictures and skins stay. */
+    @Synchronized fun update(id: String, rig: Rig): LoadedRig? {
+        val dir = File(root, id); if (!dir.exists()) return null
+        File(dir, "rig.json").writeText(rig.toJson().toString())
+        return LoadedRig(id, rig, dir).also { loaded[id] = it }
+    }
+
+    /** Pictures cached for a rig whose files have changed are forgotten. */
+    private fun skinsDrop(id: String) { pictures.snapshot().keys.filter { it.startsWith("$id/") }.forEach { pictures.remove(it) } }
 
     private val loaded = HashMap<String, LoadedRig>()
     @Synchronized fun load(id: String): LoadedRig? = loaded[id] ?: runCatching {

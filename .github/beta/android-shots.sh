@@ -54,8 +54,8 @@ adb shell am start -W -n app.fiveiy.pocket/app.foxbox.pocket.PocketActivity > /d
 size=$(adb shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*')
 PW=$(adb exec-out screencap -p | python3 -c "import sys,struct; d=sys.stdin.buffer.read(); print(struct.unpack('>I', d[16:20])[0])")
 adb shell input tap $(( PW - $(dp 4) - $(dp 100) + $(dp 24) )) $RY; shot 21-pocket-radio 4
-# the drawing board: a posed rig (the built-in mannequin), a deeply bent one with its resize / rotate box, and the measuring tools
-for d in rig rigbox measure; do
+# the drawing board: a posed rig (the built-in mannequin), a deeply bent one with its resize / rotate box, the poses & moves screen, and the measuring tools
+for d in rig rigbox rigmoves measure; do
   adb shell am force-stop app.fiveiy.pocket
   adb shell am start -W -n app.fiveiy.pocket/app.foxbox.pocket.PocketActivity --es demo $d > /dev/null; shot 22-pocket-$d 14
 done

@@ -486,7 +486,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             xf != null -> listOf("Apply", "Reset", "", "", "", "", "Cancel")
             placing != null -> listOf("Place", "Size…", "Shape…", "Fit", "Fill", "Cancel")
             sel != null -> listOf("Remove", "Keep only", "To new layer", "Turn / size", if (selLoop != null) "Tighter" else "", if (selLoop != null) "Looser" else "", "Cancel")
-            tool == Tool.RIG && rigLayer() != null -> listOf(if (rigLayer()!!.rig!!.track.keyAt(frame) != null) "◆ Keyed" else "◇ Key", "Ease…", "Mirror", "Pose…", "Reset…", "Delete", "More…")
+            tool == Tool.RIG && rigLayer() != null -> listOf(if (rigLayer()!!.rig!!.track.keyAt(frame) != null) "◆ Keyed" else "◇ Key", "Ease…", "Mirror", "Poses…", "Reset…", "Delete", "More…")
             tool == Tool.RIG -> listOf("Bring in a rig…")
             tool == Tool.MEASURE -> doc.measure.let { m -> listOf("Set scale…", "Units: ${m.unit}", "+ ─ Guide", "+ │ Guide", if (m.grid) "Grid ✓" else "Grid", if (m.lineUp) "Line-up ✓" else "Line-up", "More…") }
             else -> emptyList()
@@ -1655,6 +1655,8 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
                 lr.rig.bones.forEachIndexed { i, b -> when (b.name) { "LeftUpperArm" -> pz.joints[i].bend = 50f; "RightForeArm" -> pz.joints[i].bend = -40f; "Head" -> pz.joints[i].turn = 25f } }
                 rigPut(l, pz); rigSel = lr.rig.bone("Head"); invalidate()
             }
+            // the poses & moves screen, showing a walk
+            "rigmoves" -> bringMannequin { rigLayer()?.let { l -> rigLibrary(l, 1, "walk") } }
             // deep bends (to show the joints stay closed) and the resize / rotate box, nothing picked
             "rigbox" -> bringMannequin {
                 val l = rigLayer() ?: return@bringMannequin; val lr = loaded(l) ?: return@bringMannequin
@@ -1720,9 +1722,16 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
                 SnesDialog.choose(a, "From frame ${key.frame + 1} to the next key", Ease.NAMES, key.ease) { e -> rigBegin(l); key.ease = e; rebuild(l); thumbs.clear(); onionDirty = true; rigEnd(l); invalidate() }
             }
             2 -> { rigBegin(l); rigPut(l, rigPose(l).mirrored(lr.rig)); rigEnd(l); toast("Mirrored: left and right swapped") }
-            3 -> SnesDialog.choose(a, "Pose", listOf("Copy this pose", if (poseClip != null) "Paste the copied pose here" else "Paste (copy a pose first)")) { k ->
-                if (k == 0) { poseClip = rigPose(l); toast("Pose copied: Paste puts it on any frame") }
-                else poseClip?.let { pc -> rigBegin(l); val pz = rigPose(l); pz.setJoints(pc); rigPut(l, pz); rigEnd(l); toast("Pose pasted"); invalidate() } ?: toast("Copy a pose first")
+            3 -> {
+                val kept = lr.rig.poses.size + lr.rig.moves.size
+                SnesDialog.choose(a, "Poses", listOf("Standard poses (with sliders)…", "Standard moves: walk, run, jump… (with sliders)…",
+                    "Kept with this rig ($kept)…", "Copy this pose", if (poseClip != null) "Paste the copied pose here" else "Paste (copy a pose first)")) { k ->
+                    when (k) {
+                        0, 1, 2 -> rigLibrary(l, k)
+                        3 -> { poseClip = rigPose(l); toast("Pose copied: Paste puts it on any frame") }
+                        else -> poseClip?.let { pc -> rigBegin(l); val pz = rigPose(l); pz.setJoints(pc); rigPut(l, pz); rigEnd(l); toast("Pose pasted"); invalidate() } ?: toast("Copy a pose first")
+                    }
+                }
             }
             5 -> deleteRig(l)
             4 -> {
@@ -1756,7 +1765,8 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             toast("${lr.rig.name} is ${"%.2f".format(lr.rig.height)} m tall: ${doc.measure.text(lr.rig.height * pm)} on every frame")
             invalidate()
         }
-        if (lr.rig.moves.isNotEmpty()) dlg.item("Bring in a move from the model (${lr.rig.moves.size})…", Snes.GREEN) { bringMove(l, lr) }
+        dlg.item("Bring in a move: walk, run, jump… (with sliders)…", Snes.GREEN) { rigLibrary(l, 1) }
+        if (lr.rig.moves.isNotEmpty() || lr.rig.poses.isNotEmpty()) dlg.item("Poses and moves kept with this rig (${lr.rig.poses.size + lr.rig.moves.size})…", Snes.GREEN) { rigLibrary(l, 2) }
         dlg.item("Copy this frame onto a drawing layer (to draw over)", Snes.accent(1)) { bakeFrame(l) }
         dlg.item("About this rig", Snes.accent(2)) {
             SnesDialog.ask(a, lr.rig.name, "${lr.rig.bones.size} bones · drawn from ${lr.rig.views.size} angles · ${"%.2f".format(lr.rig.height)} m tall · ${lr.rig.style} look" +
@@ -1787,33 +1797,37 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             })
     }
 
-    /** A move the 3D model came with, laid down as keys from this frame on (frames are added if needed). */
-    private fun bringMove(l: Layer, lr: LoadedRig) {
-        val moves = lr.rig.moves
-        SnesDialog.choose(a, "Bring in a move, from frame ${frame + 1}", moves.map { "${it.name} (${"%.1f".format(it.frames.size / it.fps)} s)" }) { i ->
-            val mv = moves[i]; val rl = l.rig ?: return@choose
-            val n = max(1, (mv.frames.size * doc.fps / mv.fps).roundToInt())
-            val before = rl.track.toJson().toString(); val framesBefore = doc.frames; val at = frame
-            val start = rigPose(l)
-            fun put() {
-                while (doc.frames < at + n) doc.insertFrame(doc.frames, null)
-                for (k in 0 until n) {
-                    val src = mv.frames[min(mv.frames.size - 1, (k * mv.fps / doc.fps).toInt())]
-                    val pz = start.copy(); pz.setJoints(src)
-                    rl.track.set(at + k, pz, Ease.LINEAR)
-                }
-                thumbs.clear(); onionDirty = true; rebuild(l)
-            }
-            put()
-            val after = rl.track.toJson().toString(); val bones = lr.rig.bones.size
-            did(object : Act() {
-                override fun undo() { while (doc.frames > framesBefore) doc.deleteFrame(doc.frames - 1); rl.track = RigTrack.fromJson(JSONArray(before), bones); frame = frame.coerceAtMost(doc.frames - 1); for (x in doc.layers) if (x.animated) rebuild(x); thumbs.clear(); onionDirty = true }
-                override fun redo() { while (doc.frames < at + n) doc.insertFrame(doc.frames, null); rl.track = RigTrack.fromJson(JSONArray(after), bones); for (x in doc.layers) if (x.animated) rebuild(x); thumbs.clear(); onionDirty = true }
-            })
-            if (!timeline) { timeline = true; arrange(width.toFloat(), height.toFloat()) }
-            toast("${mv.name}: $n frames from frame ${at + 1} (at ${doc.fps} fps). Change any of them: they're keys")
-            invalidate()
+    /**
+     * Poses & moves: the standard ones with their sliders (tab 0 poses, 1 moves) and the ones kept with
+     * the rig (2). A pose goes on this frame; a move is laid down as keys from this frame on.
+     */
+    private fun rigLibrary(l: Layer, tab: Int, select: String? = null) {
+        val rl = l.rig ?: return
+        RigPicker.show(a, rl.rigId, rigPose(l), doc.fps, tab, select) { pk ->
+            if (!pk.move) {
+                rigBegin(l); val pz = rigPose(l); pz.setJoints(pk.frames[0]); rigPut(l, pz); rigEnd(l)
+                toast("${pk.name} on frame ${frame + 1}: drag any joint to change it"); invalidate()
+            } else layFrames(l, pk.name, pk.frames)
         }
+    }
+
+    /** A move (one pose per frame, at the drawing's rate) laid down as keys from this frame on; frames are added if needed. */
+    private fun layFrames(l: Layer, name: String, frames: List<Pose>) {
+        val rl = l.rig ?: return
+        val n = frames.size
+        val before = rl.track.toJson().toString(); val framesBefore = doc.frames; val at = frame
+        val start = rigPose(l)
+        while (doc.frames < at + n) doc.insertFrame(doc.frames, null)
+        for (k in 0 until n) { val pz = start.copy(); pz.setJoints(frames[k]); rl.track.set(at + k, pz, Ease.LINEAR) }
+        thumbs.clear(); onionDirty = true; rebuild(l)
+        val after = rl.track.toJson().toString(); val bones = start.joints.size
+        did(object : Act() {
+            override fun undo() { while (doc.frames > framesBefore) doc.deleteFrame(doc.frames - 1); rl.track = RigTrack.fromJson(JSONArray(before), bones); frame = frame.coerceAtMost(doc.frames - 1); for (x in doc.layers) if (x.animated) rebuild(x); thumbs.clear(); onionDirty = true }
+            override fun redo() { while (doc.frames < at + n) doc.insertFrame(doc.frames, null); rl.track = RigTrack.fromJson(JSONArray(after), bones); for (x in doc.layers) if (x.animated) rebuild(x); thumbs.clear(); onionDirty = true }
+        })
+        if (!timeline) { timeline = true; arrange(width.toFloat(), height.toFloat()) }
+        toast("$name: $n frames from frame ${at + 1} (at ${doc.fps} fps). Change any of them: they're keys")
+        invalidate()
     }
 
     /** This frame of the rig, copied as a picture onto a drawing layer above it, to draw details over. */
