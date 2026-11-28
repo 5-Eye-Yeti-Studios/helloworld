@@ -136,7 +136,9 @@ class Wraith {
     val bandLit = BooleanArray(MAX_BANDS)
     val bandCount get() = bands
 
+    private var lastMask = 0xFFF
     private fun layout(mask: Int) {
+        lastMask = if (mask and 0xFFF == 0) 0xFFF else mask
         val lo = low.value.toInt(); val hi = max(lo + 1, high.value.toInt())
         val q = 6f + focus.value * focus.value * 70f
         val sig = (mask.toLong() shl 40) or (lo.toLong() shl 28) or (hi.toLong() shl 16) or (q * 10).toLong()
@@ -224,6 +226,7 @@ class Wraith {
     // texture
     private val driftPh = FloatArray(MAX_BANDS) { it * 0.618f }
     private var drifted = false
+    private var makeUp = 1f
     private val grainBuf = FloatArray(SR + 4); private var gw = 0
     private val gPos = DoubleArray(4); private val gLen = IntArray(4) { 1 }; private val gAge = IntArray(4) { it * 1000 }; private val gRate = FloatArray(4) { 1f }
 
@@ -240,7 +243,9 @@ class Wraith {
         val sp = span.value.toInt().coerceIn(2, 8)
         val k = stepCount++
         for (b in 0 until nb) spotT[b] = 0f
-        fun lite(b: Int) { spotT[Math.floorMod(b, nb)] = 1f }
+        // past the top (or bottom) of the range, fold back by an octave of the scale, not round to the other end
+        val perOct = Integer.bitCount(lastMask and 0xFFF).let { if (it == 0 || it == 12) 12 else it }
+        fun lite(b: Int) { var x = b; while (x >= nb) x -= perOct; while (x < 0) x += perOct; spotT[x.coerceIn(0, nb - 1)] = 1f }
         when (motion.index) {
             1 -> lite(anchor + k % sp)
             2 -> lite(anchor + sp - 1 - k % sp)
@@ -326,6 +331,10 @@ class Wraith {
                 }
                 var top = 1e-5f
                 for (b in 0 until nb) if (heard[b] > top) top = heard[b]
+                var sumW = 0f
+                for (b in 0 until nb) sumW += spotW[b]
+                val mk = if (nb > 0) sqrt(nb / sumW.coerceAtLeast(0.5f)).coerceIn(1f, 4f) else 1f
+                makeUp += (mk - makeUp) * 0.05f
                 for (b in 0 until nb) {
                     val tgt = 1f - depth * (1f - spotT[b])
                     spotW[b] = tgt + (spotW[b] - tgt) * glideK
@@ -375,7 +384,7 @@ class Wraith {
 
             // ---- colour (never goes back into the loop)
             // the range's edges are shaped outside the loop (inside, their phase would detune it)
-            var c = edgeHi.run(edgeLo.run(y, 1), 0) * 1.6f
+            var c = edgeHi.run(edgeLo.run(y, 1), 0) * 1.6f * makeUp
             if (pType > 0) {
                 val sh = when (pType) {
                     1 -> shiftA.process(c, 2f, 0.06f)
@@ -418,7 +427,7 @@ class Wraith {
                 c = c * (1f - gAmt * 0.7f) + g * 0.6f * gAmt
             }
             gw++; if (gw >= grainBuf.size) gw = 0
-            val wide = side * wd * 0.9f
+            val wide = side * wd * 0.9f * makeUp
             var cl = c + wide; var cr = c - wide
             if (rType > 0) {
                 val ph = ((tk / 96.0 / rBeats) % 1.0).toFloat()
