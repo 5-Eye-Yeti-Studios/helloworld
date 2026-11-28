@@ -41,7 +41,8 @@ This is a checklist, not legal advice: have an IP lawyer look over the items mar
 
 4. **Store listing vs. in-app purchases.** The Play listing says "In-app purchases: No", but the main app has a store framework with add-ons (Lantern block, Winter look, Field Recordings pack).
    - Before selling any add-on, wire it through Google Play Billing (and StoreKit on iOS) and update the listing.
-   - Until then, keep the store hidden.
+   - Today they show as "coming soon" and take no payment, which the store allows. Keep it that way
+     until billing is in.
 
 5. **Privacy policy (required).** The apps use the microphone (Noodler, tuner, recording), the internet (radio, jam, the handwriting model) and Bluetooth (MIDI).
    - Write a short policy saying:

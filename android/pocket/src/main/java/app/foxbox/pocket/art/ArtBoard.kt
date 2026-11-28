@@ -1494,28 +1494,33 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     private val rigMaxPx get() = max(doc.w, doc.h) * 3f
     private fun sizeText(rig: Rig, p: Pose) = doc.measure.text(rigHeightPx(rig, p)) + " tall"
 
+    /** A label above a slider, shrunk if need be to fit its width. */
+    private fun label(c: Canvas, text: String, bar: RectF, size: Float, above: Float) {
+        txt.textSize = size
+        while (txt.measureText(text) > bar.width() && txt.textSize > 7 * d) txt.textSize -= 0.5f * d
+        c.drawText(text, bar.left, bar.top - above, txt)
+    }
+
     private fun drawRigPanel(c: Canvas) {
         val l = rigLayer()
-        if (l == null) { c.drawText("Tap the board to bring in a rig (made from a 3D model in 5IY Builder)", sizeBar.left, sizeBar.top - 8 * d, txt); return }
+        if (l == null) { label(c, "Tap the board to bring in a rig", sizeBar, 12 * d, 8 * d); return }
         val lr = loaded(l) ?: return
         val pz = rigPose(l)
         val j = if (rigSel in lr.rig.bones.indices) pz.joints[rigSel] else null
         if (j == null) {
-            c.drawText("Turn it round: ${wrapDeg(pz.turn).roundToInt()}°", sizeBar.left, sizeBar.top - 8 * d, txt)
+            label(c, "Turn round: ${wrapDeg(pz.turn).roundToInt()}°", sizeBar, 12 * d, 8 * d)
             slider(c, sizeBar, (wrapDeg(pz.turn) + 180f) / 360f)
-            txt.textSize = 11 * d
-            c.drawText("Tilt (+ seen from above): ${pz.tilt.roundToInt()}°", opBar.left, opBar.top - 6 * d, txt)
+            label(c, "Tilt (+ from above): ${pz.tilt.roundToInt()}°", opBar, 11 * d, 6 * d)
             slider(c, opBar, (pz.tilt + 60f) / 120f)
-            c.drawText("Size: ${sizeText(lr.rig, pz)}", smoothBar.left, smoothBar.top - 6 * d, txt)
+            label(c, "Size: ${sizeText(lr.rig, pz)}", smoothBar, 11 * d, 6 * d)
             slider(c, smoothBar, (ln(rigHeightPx(lr.rig, pz) / 16f) / ln(rigMaxPx / 16f)).coerceIn(0f, 1f))
         } else {
             val name = lr.rig.bones[rigSel].name
-            c.drawText("$name: turn ${wrapDeg(j.turn).roundToInt()}° · bend ${wrapDeg(j.bend).roundToInt()}°", sizeBar.left, sizeBar.top - 8 * d, txt)
+            label(c, "$name: turn ${wrapDeg(j.turn).roundToInt()}° · bend ${wrapDeg(j.bend).roundToInt()}°", sizeBar, 12 * d, 8 * d)
             slider(c, sizeBar, (wrapDeg(j.turn) + 180f) / 360f)
-            txt.textSize = 11 * d
-            c.drawText("Nod: ${j.nod.roundToInt()}°", opBar.left, opBar.top - 6 * d, txt)
+            label(c, "$name: nod ${j.nod.roundToInt()}°", opBar, 11 * d, 6 * d)
             slider(c, opBar, (j.nod + 90f) / 180f)
-            c.drawText("Size: ${"%.2f".format(j.size)}× (with what hangs from it)", smoothBar.left, smoothBar.top - 6 * d, txt)
+            label(c, "$name size: ${"%.2f".format(j.size)}×", smoothBar, 11 * d, 6 * d)
             slider(c, smoothBar, (ln(j.size / 0.25f) / ln(16f)).coerceIn(0f, 1f))
         }
     }
@@ -1811,11 +1816,10 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
 
     private fun drawMeasurePanel(c: Canvas) {
         val m = doc.measure
-        c.drawText("Drag to measure · drag an end to adjust", sizeBar.left, sizeBar.top - 8 * d, txt)
-        txt.textSize = 11 * d
+        label(c, "Drag to measure, drag an end to adjust", sizeBar, 12 * d, 8 * d)
         val last = m.rulers.lastOrNull()
-        c.drawText(if (last != null) "Last: ${m.text(hypot(last[2] - last[0], last[3] - last[1]))}" else "No rulers yet", opBar.left, opBar.top - 6 * d, txt)
-        c.drawText(if (m.hasScale) "Scale: 1 ${m.unit} = ${"%.1f".format(m.perUnit)} px" else "No scale yet: draw a ruler, then Set scale", smoothBar.left, smoothBar.top - 6 * d, txt)
+        label(c, if (last != null) "Last: ${m.text(hypot(last[2] - last[0], last[3] - last[1]))}" else "No rulers yet", opBar, 11 * d, 6 * d)
+        label(c, if (m.hasScale) "Scale: 1 ${m.unit} = ${"%.1f".format(m.perUnit)} px" else "No scale yet: a ruler, then Set scale", smoothBar, 11 * d, 6 * d)
     }
 
     private fun unitName(u: String) = when (u) { "px" -> "Pixels (no scale)"; "m" -> "Metres"; "cm" -> "Centimetres"; "ft" -> "Feet"; "in" -> "Inches"; "tiles" -> "Tiles (game tiles)"; else -> "Heads (how many heads tall)" }
