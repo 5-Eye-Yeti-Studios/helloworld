@@ -343,7 +343,7 @@ object ClipField {
             hits += Hit(b.id, if (b.wave != null) K_TAKE else K_CLIP, s.x, s.y, s.x + s.w, s.y + s.h)
             centres[b.id] = floatArrayOf(s.x + s.w / 2, s.y + s.h / 2)
         }
-        if (m.clips.isEmpty()) label(c, "Record clips in the studio, or arm a track and ● Rec", (mixL + mixW + w) / 2, (fieldTop + fieldBottom) / 2, txt, WHITE, w - mixW - pad * 4, shadow = true)
+        if (m.clips.isEmpty()) label(c, "Record clips in Studio View, or arm a track and ● Rec", (mixL + mixW + w) / 2, (fieldTop + fieldBottom) / 2, txt, WHITE, w - mixW - pad * 4, shadow = true)
 
         // ---- daisy chains, routed from wherever things lie now
         for ((k, chain) in m.chains.withIndex()) tracer(c, (listOf(chain.first) + chain.second).mapNotNull { centres[it] }, CHAIN[k % 3], Px.u * 0.8f, time)
@@ -480,7 +480,7 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
             t.audioRec == Transport.Rec.RECORDING -> "Recording: tap ● Rec to stop"
             Studio.sceneQueued -> "Next scene in ${Math.ceil(maxOf(0.0, (t.queuedAt - t.tick) / Ticks.PPQ)).toInt()} beats"
             t.playing -> "${t.bar + 1}.${t.beat + 1}  ·  ${p.bpm.toInt()} BPM"
-            boxes.isEmpty() -> "Record clips in the studio, or arm a track and ● Rec"
+            boxes.isEmpty() -> "Record clips in Studio View, or arm a track and ● Rec"
             else -> "Tap clips to queue them, then ▶ Play"
         }
         val q = poem.takeIf { System.currentTimeMillis() - poemAt < 20_000 }
