@@ -1403,13 +1403,22 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     /** The pose on this frame (a copy to change). */
     private fun rigPose(l: Layer): Pose { val rl = l.rig!!; return rl.track.keyAt(frame)?.pose?.copy() ?: rl.track.at(frame, rl.base) }
 
-    /** Keeps a changed pose as this frame's key (every change keys the frame) and redraws. */
-    private fun rigPut(l: Layer, p: Pose) { l.rig!!.track.set(frame, p); rebuild(l); thumbs.clear(); onionDirty = true }
+    /**
+     * Keeps a changed pose as this frame's key (every change keys the frame) and redraws it. While a finger is
+     * still moving only this frame is redrawn; the in-betweens, thumbnails and onion skins follow when it lifts.
+     */
+    private fun rigPut(l: Layer, p: Pose) {
+        l.rig!!.track.set(frame, p)
+        val dragging = rigBefore != null && (mode == Mode.RIG || mode == Mode.SLIDER)
+        doc.renderLayer(l, frame, bmpOf(l), fast = dragging); thumbs.remove(frame)
+        if (!dragging) { thumbs.clear(); onionDirty = true }
+    }
 
     private fun rigBegin(l: Layer) { rigBefore = l.rig!!.track.toJson().toString() }
     private fun rigEnd(l: Layer) {
         val before = rigBefore ?: return; rigBefore = null
         val rl = l.rig ?: return
+        rebuild(l); thumbs.clear(); onionDirty = true
         val after = rl.track.toJson().toString()
         if (before == after) return
         val n = loaded(l)?.rig?.bones?.size ?: 0
@@ -1600,7 +1609,11 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         when (i) {
             0 -> {
                 rigBegin(l)
-                if (rl.track.keyAt(frame) != null) { rl.track.remove(frame); toast("Frame ${frame + 1} is worked out from the keys around it now") }
+                if (rl.track.keyAt(frame) != null) {
+                    // the last key going: the rig keeps that pose rather than jumping back to where it started
+                    if (rl.track.keys.size == 1) rl.base = rl.track.keys[0].pose.copy()
+                    rl.track.remove(frame); toast("Frame ${frame + 1} is worked out from the keys around it now")
+                }
                 else { rl.track.set(frame, rigPose(l)); toast("Key on frame ${frame + 1}: frames between keys are filled in for you") }
                 rebuild(l); thumbs.clear(); onionDirty = true; rigEnd(l)
             }

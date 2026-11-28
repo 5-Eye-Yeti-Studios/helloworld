@@ -113,8 +113,11 @@ class RigLayer(val rigId: String, var track: RigTrack, var base: Pose) {
             }
         }
 
-        /** Draws a rig layer's frame into `bmp` (full canvas size × scale), outline and all. */
-        fun render(doc: ArtDoc, rl: RigLayer, frame: Int, bmp: Bitmap, scale: Float) {
+        /** A spare picture per thread for the outline pass, so drawing a frame doesn't make a new one each time. */
+        private val spare = ThreadLocal<Bitmap?>()
+
+        /** Draws a rig layer's frame into `bmp` (full canvas size × scale), outline and all; `fast` while dragging. */
+        fun render(doc: ArtDoc, rl: RigLayer, frame: Int, bmp: Bitmap, scale: Float, fast: Boolean = false) {
             bmp.eraseColor(0)
             val lr = RigLibrary.load(rl.rigId) ?: return
             val pose = rl.track.at(frame, rl.base)
@@ -123,16 +126,17 @@ class RigLayer(val rigId: String, var track: RigTrack, var base: Pose) {
             lr.draw(c, pose)
             if (rl.outline > 0f) {
                 // the outline: the body's shape in the outline colour, nudged out all round, under the body
-                val copy = bmp.copy(Bitmap.Config.ARGB_8888, false)
+                val copy = spare.get()?.takeIf { it.width == bmp.width && it.height == bmp.height && !it.isRecycled }
+                    ?: Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888).also { spare.get()?.recycle(); spare.set(it) }
+                copy.eraseColor(0); Canvas(copy).drawBitmap(bmp, 0f, 0f, null)
                 bmp.eraseColor(0)
                 val cc = Canvas(bmp)
                 val ink = Paint(Paint.FILTER_BITMAP_FLAG)
                 ink.colorFilter = PorterDuffColorFilter(rl.outlineColor or 0xFF000000.toInt(), PorterDuff.Mode.SRC_IN)
                 val r = rl.outline * scale
-                val n = if (r < 2.5f) 8 else 16
+                val n = if (r < 2.5f || fast) 8 else 16
                 for (k in 0 until n) { val a = k * 2 * Math.PI / n; cc.drawBitmap(copy, (cos(a) * r).toFloat(), (sin(a) * r).toFloat(), ink) }
                 cc.drawBitmap(copy, 0f, 0f, null)
-                copy.recycle()
             }
         }
     }

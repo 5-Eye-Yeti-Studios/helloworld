@@ -125,9 +125,9 @@ class ArtDoc(val dir: File) {
     private val r = RectF(); private val ri = Rect()
 
     /** One layer's picture on a frame: its drawing, or its rig in that frame's pose. */
-    fun renderLayer(l: Layer, frame: Int, bmp: Bitmap, scale: Float = 1f) {
+    fun renderLayer(l: Layer, frame: Int, bmp: Bitmap, scale: Float = 1f, fast: Boolean = false) {
         val rl = l.rig
-        if (rl != null) RigLayer.render(this, rl, frame, bmp, scale) else replay(l.cel(frame), bmp, scale)
+        if (rl != null) RigLayer.render(this, rl, frame, bmp, scale, fast) else replay(l.cel(frame), bmp, scale)
     }
 
     /** Rebuild a cel: `bmp` is the canvas (w × h, or scaled by `scale` for previews). */

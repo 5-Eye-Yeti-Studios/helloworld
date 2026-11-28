@@ -1,0 +1,141 @@
+# Rigs and animation: 5IY Builder → 5IY Pocket → the game
+
+A character made once in 3D can be posed, turned and animated as 2D art on a phone, then used
+in the game. This page covers the whole path, the tools, and the file format.
+
+## The idea
+
+A **2D rig** is a character cut into pieces: one per bone (upper arm, forearm, head, and so on).
+Each piece is drawn ahead of time from many angles: turned all the way round, and seen from a
+little above and below.
+
+When you pose it, each bone turns in 3D. When it's drawn, each piece uses its picture from the
+nearest angle and is rotated and squashed to match exactly. So the figure can:
+
+- turn round and tilt, like Live2D's head-turn parameters but for the whole body;
+- bend at every joint;
+- grow or shrink at any joint;
+
+while staying flat, hand-drawn-looking 2D art that's light enough for a phone and a game.
+
+## 1. Make a rig: 5IY Builder › 3D ➜ RIG
+
+- **Bring in a model.** Put a rigged 3D model in the world folder's `models/` folder, or pick one
+  anywhere on the phone.
+  - Format: glTF 2.0 (`.glb` is easiest). This is what Blender, Mixamo, Sketchfab, VRoid and most
+    3D tools export.
+  - Turn Draco compression off.
+- **No model?** Pick **the wooden mannequin**, which comes with the apps.
+- **Choose the options:**
+  - **Look:** cel-shaded (the game's style), smooth, or pixel art.
+  - **Angles:** 8 turns × 3 tilts; 16 turns for smoother turning; or 5 tilts for more up and down.
+  - **Detail:** 256, 512 or 1024 px tall.
+  - **Real height:** worked out automatically (models made in centimetres are brought down to
+    metres), or typed in.
+  - **Moves:** whether to bring in the model's own animations (walk, run…).
+- **What the Builder does:**
+  - Keeps the bones that matter, about 30 at most; fingers, eyes and so on ride with the hand or
+    head.
+  - Gives each triangle to the bone that holds it, with a little overlap at the joints so bending
+    never opens a gap.
+  - Draws every piece from every angle, with soft lines between pieces.
+  - Turns the model's animations into poses.
+- **Result:** a `.5rig` file in `rigs/`. Look at it turned and tilted, play its moves, then
+  **SEND TO POCKET**.
+
+Tested with the Khronos sample models (a textured walking man, an animated fox and a plain test
+figure) and the mannequin. Each took 1–7 s on a computer; a phone will be slower.
+
+## 2. Animate it: 5IY Pocket › a drawing › Rig ✥
+
+Bring the rig into any drawing: **Rig ✥ › Bring in a rig**, or ☰ › Bring in a rig. It goes on
+its own layer, above and below your drawn layers.
+
+| Do this | To |
+|---|---|
+| Drag a blue joint | Swing the bone that leads to it (an elbow swings the upper arm) |
+| Drag a red end (hand, foot, head) | Reach: the arm or leg bends to follow (inverse kinematics; can be turned off) |
+| Drag the green square (hips), or anywhere off the bones | Move the whole figure |
+| Sliders, nothing picked | **Turn it round** (snaps to 45°), **Tilt** (+ from above), **Size** (shown in px and in your scale's units) |
+| Sliders, a joint picked | That joint's **turn**, **nod** and **size** (everything below it grows with it) |
+| ◇ Key / ◆ Keyed | Keep this frame's pose as a key, or turn it back into an in-between |
+| Ease… | How it moves to the next key: smooth, even, speed up, slow down, or hold then jump |
+| Mirror | Swap left and right (LeftArm ↔ RightArm, arm.L ↔ arm.R, _l ↔ _r…) |
+| Copy pose / Paste pose | Put a pose on any frame |
+| Reset… | Reset a joint, the whole pose, or face front |
+| More › Bring in a move | Lay one of the model's animations onto the timeline from this frame, as keys you can change |
+| More › True scale | Size the figure from the drawing's scale (e.g. 1 m = 230 px), on every frame |
+| More › Outline | The ink line round the whole body: thickness and colour |
+| More › Copy this frame onto a drawing layer | Draw details over a posed frame |
+
+**Every change keys the frame you're on.** Frames between keys are worked out for you (the
+in-betweens), eased as you chose. Onion skins, playback and every export work with rigs: GIF,
+MP4, WebM, PNG sequence and sprite sheet. Keys show as yellow diamonds on the timeline.
+
+## 3. Measure: 5IY Pocket › Measure
+
+- **Rulers:** drag to measure; drag an end to adjust. Each ruler shows its length and angle, and
+  snaps level, upright or to 45° when close.
+- **Set scale:** draw a ruler along something you know, then type its real size: "1.8 m",
+  "6 ft", "16 tiles" or "1 head". After that every ruler, the grid and rig sizes read in that unit.
+- **Units:** pixels, metres, centimetres, feet, inches, game tiles, or heads (the animator's
+  "so many heads tall"). Lengths convert between each other.
+- **Guides:** level and upright lines. Drag them to place them; drag one off the picture to take
+  it away.
+- **Grid:** one unit to a square.
+- **Line-up:** level lines across the whole picture from every ruler's ends, to keep characters
+  the same height across scenes. This is the model-sheet "line-up" that studios hand to every
+  animator.
+- **Safe areas:** action-safe 93%, title-safe 90%.
+- **Use this scale in new drawings:** every drawing starts at the same scale.
+
+Measurements are only for looking: they're never drawn into the picture or the exports.
+
+## 4. The `.5rig` format (for the game and anything else)
+
+A zip containing:
+
+- `rig.json`:
+  - the skeleton: each bone's name, parent, and joint / end / middle points in metres (y up,
+    facing +z);
+  - the angles each piece was drawn from (`views`);
+  - for each bone and view, the picture's file, size and where the joint sits in it;
+  - picture pixels per metre, height, the ground point, the look and the model's credit;
+  - the model's moves, one pose per frame.
+- `parts/b<bone>_v<view>.png`: the pictures.
+- `preview.png`: the turnaround.
+
+A pose is, per joint, `turn`, `nod`, `bend` (degrees) and `size`, plus where the figure stands
+(`x`, `y`), its `turn`, `tilt`, `size` (px per metre) and `lift` (hips moved, metres).
+
+The maths lives in `android/shared/.../rig/` (pure Kotlin, also built for iOS), so the game can
+draw rigs exactly as Pocket does:
+
+- `RigSolver.solve(rig, pose)` works out the bones.
+- `RigSolver.layout(...)` gives each piece's picture and its 2D matrix, back to front.
+- `RigTrack.at(frame)` plays keyed animation.
+- `RigMove` plays the model's moves.
+
+## What other tools have, and what's here
+
+Researched against Spine, DragonBones, Moho, Rive, Live2D and Toon Boom Harmony.
+
+| Standard feature | Here |
+|---|---|
+| Bones, parent/child, forward kinematics | Yes |
+| Inverse kinematics (reach) | Yes: two-bone reach on hands, feet and head |
+| Keyframes with easing, auto-key, in-betweens | Yes (smooth, linear, ease in, ease out, stepped) |
+| Onion skin / ghosting | Yes |
+| Mirror / flip pose, copy/paste pose | Yes |
+| Head and body turns (Live2D Angle X/Y) | Yes, from real 3D, for every joint |
+| Per-bone scale | Yes |
+| Import animation (mocap / model moves) | Yes, from glTF animations |
+| Field guide, rulers, scale, guides, grid, line-up | Yes |
+| Export video, GIF, PNG sequence, sprite sheet | Yes |
+| Mesh deformation (bending art smoothly) | Not yet |
+| Skins / swapping a piece's drawing (hands, mouths) | Not yet: next for lip-sync and expressions |
+| Draw-order keys | Not yet (order follows depth automatically) |
+| Physics / follow-through (tails, hair, capes) | Not yet: planned as a "Wobble" on chosen bones |
+| Pins (keep a foot planted) | Not yet |
+| Events and state machines (for game logic) | For the game's next phase: "when walking, loop Walk; when hit, play Hurt" |
+| Graph editor for curves | No: the five eases cover most needs on a phone |
