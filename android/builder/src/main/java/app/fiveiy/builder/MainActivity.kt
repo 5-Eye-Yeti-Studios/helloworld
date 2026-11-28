@@ -431,7 +431,7 @@ class MainActivity : Activity() {
 
     private fun worldMenu() {
         val l = lib ?: return
-        val opts = arrayOf("New world", "Open a world…", "Rename this world", "Start the game in this room", "Problems (${l.problems.size})", "Put back missing starter files", "Use a different folder", "Help")
+        val opts = arrayOf("New world", "Open a world…", "Rename this world", "Start the game in this room", "Problems (${l.problems.size})", "Put back missing starter files", "Use a different folder", "Help", "Open-source licences")
         AlertDialog.Builder(this).setTitle(world?.name ?: "World").setItems(opts) { _, i ->
             when (i) {
                 0 -> ask("Name of the new world", "World ${listWorlds().size + 1}") { s -> saveNow(); val w = World(s).starter(); setWorld(w, fileFor(s)); saveNow() }
@@ -442,6 +442,7 @@ class MainActivity : Activity() {
                 5 -> io.execute { val n = runCatching { ws?.installStarter() ?: 0 }.getOrDefault(0); main.post { toast(if (n == 0) "Nothing was missing" else "Put back $n files"); lib?.rescan() } }
                 6 -> pickFolder()
                 7 -> help()
+                8 -> AlertDialog.Builder(this).setTitle("Open-source licences").setMessage(runCatching { assets.open("licenses/NOTICES.txt").bufferedReader().readText() }.getOrDefault("")).setPositiveButton("OK", null).show()
             }
         }.show()
     }

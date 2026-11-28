@@ -1,0 +1,9 @@
+5IY Builder is original work. It is built with the Kotlin standard library (JetBrains s.r.o.,
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0).
+
+It reads glTF 2.0 models (a royalty-free standard of the Khronos Group). 3D models you turn
+into rigs belong to their makers: keep their credits and follow their licences. The rig keeps
+the credit a model carries.
+
+The starter sprites, sounds and music in the starter kit are original to 5IY and yours to use
+in your worlds.

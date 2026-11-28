@@ -1780,7 +1780,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         when (i) {
             0 -> setScale()
             1 -> SnesDialog.choose(a, "Measure in", Measure.UNITS.map { unitName(it) }, Measure.UNITS.indexOf(m.unit)) { k ->
-                m.setUnit(Measure.UNITS[k]); dirty = true
+                m.changeUnit(Measure.UNITS[k]); dirty = true
                 if (!m.hasScale && m.unit != "px") toast("Now set the scale: drag a ruler along something you know, then Set scale")
                 invalidate()
             }

@@ -411,8 +411,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         d.show()
     }
 
-    override fun mainMenu() = choose("Menu", listOf("File…", "Audio settings…", "MIDI…", "Tuner", "Jam over the internet…")) { i ->
-        when (i) { 0 -> fileMenu(); 1 -> audioSettings(); 2 -> midiMenu(); 3 -> showTuner(2); 4 -> app.foxbox.jam.JamPanel.show(this) }
+    override fun mainMenu() = choose("Menu", listOf("File…", "Audio settings…", "MIDI…", "Tuner", "Jam over the internet…", "Open-source licences")) { i ->
+        when (i) { 0 -> fileMenu(); 1 -> audioSettings(); 2 -> midiMenu(); 3 -> showTuner(2); 4 -> app.foxbox.jam.JamPanel.show(this); 5 -> app.foxbox.ui.Licences.show(this) }
     }
 
     override fun showTuner(source: Int) = app.foxbox.ui.Tuner.show(this, source)

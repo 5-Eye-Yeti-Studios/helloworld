@@ -160,7 +160,7 @@ class Measure {
     }
 
     /** A new unit; lengths convert (metres ↔ feet), counted units (tiles, heads) need a new scale. */
-    fun setUnit(u: String) {
+    fun changeUnit(u: String) {
         val from = METRES[unit]; val to = METRES[u]
         perUnit = if (u != "px" && hasScale && from != null && to != null) perUnit * to / from else 0f
         unit = u

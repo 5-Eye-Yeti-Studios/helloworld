@@ -64,6 +64,7 @@ class PocketActivity : Activity(), RadioHost {
         nb.extraMenu = { d ->
             d.item("Insert a picture on this page…", app.foxbox.ui.Snes.GREEN) { insertPicture() }
             d.item("New drawing board…", app.foxbox.ui.Snes.YELLOW) { newBoard() }
+            d.item("Open-source licences", app.foxbox.ui.Snes.PURPLE) { app.foxbox.ui.Licences.show(this) }
         }
         root.addView(nb, 0, FrameLayout.LayoutParams(-1, -1))
     }

@@ -9,6 +9,9 @@
  *
  * Everything is set up when a capture is loaded; processing touches only the
  * buffers made then, so it is safe on the audio thread.
+ *
+ * The architectures and the fast tanh follow Neural Amp Modeler (NeuralAmpModelerCore),
+ * Copyright (c) 2022 Steven Atkinson, MIT License (see assets/licenses/NOTICES.txt).
  */
 #include <jni.h>
 #include <math.h>
