@@ -38,10 +38,6 @@ AMP MODELLING (5 Eye Yeti)
   The bundled amp captures are by members of the NAM community, GNU GPL v3: see the amp
   credits in 5 Eye Yeti (Audio track › amp › Credits) and amps/COPYING.txt.
 
-3D MODELS AND RIGS
-  5IY Builder reads glTF 2.0 (a royalty-free standard of the Khronos Group). Models you
-  turn into rigs belong to their makers: keep their credits and follow their licences.
-
 INTERNET RADIO
   Stations are run by their broadcasters; the station search uses the community
   Radio Browser directory (radio-browser.info). Recording from a station is for your own

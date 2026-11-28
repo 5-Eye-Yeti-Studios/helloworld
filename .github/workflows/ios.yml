@@ -4,14 +4,8 @@
 # Developer account (see ios/README.md).
 name: iOS app
 
+# Not built on every push while the iOS apps are on hold: run it by hand (Actions › iOS app › Run workflow).
 on:
-  push:
-    paths:
-      - "ios/**"
-      - "android/shared/**"
-      - "android/build.gradle.kts"
-      - "android/settings.gradle.kts"
-      - ".github/workflows/ios.yml"
   workflow_dispatch:
     inputs:
       simulators:

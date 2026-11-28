@@ -24,7 +24,7 @@ This is a checklist, not legal advice: have an IP lawyer look over the items mar
 
 1. **Amp captures are GPL v3** (5 Eye Yeti). *Medium risk.*
    - **Android:** bundling them as separate data files beside a closed-source app is generally accepted. Keep COPYING.txt and the credits shipped, and offer the files on request.
-   - **iOS:** GPL v3 conflicts with the App Store's terms (the same problem that removed VLC from the store in 2011). Don't ship these captures in the iOS app. Instead do one of these:
+   - **iOS (when there is an iOS version; on hold for now):** GPL v3 conflicts with the App Store's terms (the same problem that removed VLC from the store in 2011). Don't ship these captures in the iOS app. Instead do one of these:
      1. Get written permission (a different licence) from each capture's author.
      2. Make your own captures of amps you own; captures of an amp's sound are yours.
      3. Ship without bundled captures and let users import their own `.nam` files.

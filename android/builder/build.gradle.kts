@@ -41,6 +41,6 @@ android {
 }
 
 dependencies {
-    // the 2D rig format and maths, shared with 5IY Pocket and the game
-    implementation(project(":shared"))
+    // the 2D rig format and the 3D → 2D rig maker, shared with 5IY Pocket
+    implementation(project(":rig"))
 }

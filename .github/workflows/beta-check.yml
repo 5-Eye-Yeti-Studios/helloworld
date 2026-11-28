@@ -12,6 +12,7 @@ on:
       - "android/pocket/**"
       - "android/kids/**"
       - "android/shared/**"
+      - "android/rig/**"
       - ".github/beta/**"
       - ".github/workflows/beta-check.yml"
 

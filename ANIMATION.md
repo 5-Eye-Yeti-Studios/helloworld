@@ -108,8 +108,9 @@ A zip containing:
 A pose is, per joint, `turn`, `nod`, `bend` (degrees) and `size`, plus where the figure stands
 (`x`, `y`), its `turn`, `tilt`, `size` (px per metre) and `lift` (hips moved, metres).
 
-The maths lives in `android/shared/.../rig/` (pure Kotlin, also built for iOS), so the game can
-draw rigs exactly as Pocket does:
+All of it lives in its own module, `android/rig/` (used by Pocket and the Builder only; the
+music app doesn't include it). The game can use the same module to draw rigs exactly as Pocket
+does:
 
 - `RigSolver.solve(rig, pose)` works out the bones.
 - `RigSolver.layout(...)` gives each piece's picture and its 2D matrix, back to front.

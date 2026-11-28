@@ -15,6 +15,7 @@ dependencyResolutionManagement {
 rootProject.name = "FoxBox"
 include(":app")
 include(":shared")
+include(":rig")
 include(":builder")
 include(":kit")
 include(":game")

@@ -1,7 +1,7 @@
 package app.foxbox.rig
 
-import app.foxbox.json.JSONArray
-import app.foxbox.json.JSONObject
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * A 2D rig made from a rigged 3D model (by the 5IY Builder): a skeleton of bones with their

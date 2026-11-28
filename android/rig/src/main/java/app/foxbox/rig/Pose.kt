@@ -1,7 +1,7 @@
 package app.foxbox.rig
 
-import app.foxbox.json.JSONArray
-import app.foxbox.json.JSONObject
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.exp
 import kotlin.math.ln
 
