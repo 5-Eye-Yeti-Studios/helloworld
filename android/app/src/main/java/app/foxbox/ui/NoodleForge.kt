@@ -228,7 +228,7 @@ class NoodleForge(private val a: Activity) {
             val titleEnd = Px.dp(68f) + title.measureText("NOODLE FORGE") + Px.dp(12f)
             val right = w - Px.dp(60f)
             var names = listOf("1 Beat", "2 Idea", "3 Scale")
-            fun widths() = names.map { small.measureText(it) + Px.dp(28f) }
+            fun widths() = names.map { small.measureText(it) + Px.dp(36f) }
             if (widths().sum() > right - titleEnd) names = listOf("Beat", "Idea", "Scale")
             while (widths().sum() > right - titleEnd && small.textSize > Px.dp(8f)) small.textSize -= Px.dp(0.5f)
             val ws = widths()
