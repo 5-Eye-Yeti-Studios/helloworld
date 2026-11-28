@@ -67,7 +67,8 @@ object RigPicker {
         private var framesFps = 24f
         private var t0 = System.nanoTime()
         private var paused = false
-        private var turn = look.turn; private var tilt = look.tilt
+        // the drawing's own angle, or three-quarters round when it faces straight on (arms and legs show better)
+        private var turn = if (abs(look.turn) < 10f) 30f else look.turn; private var tilt = look.tilt
         private var stopped = false
 
         private fun entries(): List<Entry> = when (tab) {

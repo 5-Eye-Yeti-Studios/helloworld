@@ -1657,6 +1657,15 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             }
             // the poses & moves screen, showing a walk
             "rigmoves" -> bringMannequin { rigLayer()?.let { l -> rigLibrary(l, 1, "walk") } }
+            // a standard walk laid on the timeline (what Use does), shown part way through, turned to the side
+            "rigwalk" -> bringMannequin {
+                val l = rigLayer() ?: return@bringMannequin; val lr = loaded(l) ?: return@bringMannequin
+                val t = app.foxbox.rig.RigMoves.byId("walk") ?: return@bringMannequin
+                val v = app.foxbox.rig.Values(t)
+                rigBegin(l); val pz = rigPose(l); pz.turn = 80f; rigPut(l, pz); rigEnd(l)
+                layFrames(l, t.name, app.foxbox.rig.RigMoves.frames(lr.rig, app.foxbox.rig.Body(lr.rig), v, doc.fps.toFloat()))
+                frame = 5; rigSel = -1; onionDirty = true; invalidate()
+            }
             // deep bends (to show the joints stay closed) and the resize / rotate box, nothing picked
             "rigbox" -> bringMannequin {
                 val l = rigLayer() ?: return@bringMannequin; val lr = loaded(l) ?: return@bringMannequin

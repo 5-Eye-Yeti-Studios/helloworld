@@ -124,13 +124,13 @@ class SnesItem(c: Context, var text: String, private val lamp: Int, private val 
     }
 }
 
-/** A dialog button: a coloured key on the grey plate. */
+/** A dialog button: a coloured key on the grey plate (`tall` pixels high; 0 is the usual 42 dp). */
 @SuppressLint("ViewConstructor")
-class SnesKey(c: Context, var text: String, private val color: Int) : PixelView(c) {
+class SnesKey(c: Context, var text: String, private val color: Int, private val tall: Int = 0) : PixelView(c) {
     var onClick: (() -> Unit)? = null
     private var pressed = false
     private val tp = Px.text(14f, Snes.INK)
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(resolveSize((tp.measureText(text) + Px.dp(30f)).toInt(), w), Px.dp(42))
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(resolveSize((tp.measureText(text) + Px.dp(30f)).toInt(), w), if (tall > 0) tall else Px.dp(42))
     override fun paint(c: Canvas) {
         with(Snes) {
             val w = width.toFloat(); val h = height.toFloat()
@@ -205,9 +205,13 @@ class SnesDialog(private val a: Activity, title: String, private val wide: Float
     /** Take up the whole screen, with a small ✕ in the title bar to close it whenever. */
     fun fullScreen(onClose: () -> Unit = {}): SnesDialog {
         full = true
-        val x = SnesKey(a, "✕", Snes.RED).apply { onClick = { dialog.dismiss(); onClose() } }
-        val row = LinearLayout(a).apply { gravity = Gravity.END; addView(x, LinearLayout.LayoutParams(Px.dp(36), Px.dp(24))) }
-        frame.addView(row, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Px.dp(24)).apply { topMargin = -Px.dp(27) })
+        // the ✕ sits over the frame's title bar (laid over it, so nothing in the frame can hide it)
+        val x = SnesKey(a, "✕", Snes.RED, Px.dp(22)).apply { onClick = { dialog.dismiss(); onClose() } }
+        (frame.parent as? ViewGroup)?.removeView(frame)
+        val box = FrameLayout(a)
+        box.addView(frame, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        box.addView(x, FrameLayout.LayoutParams(Px.dp(40), Px.dp(22), Gravity.TOP or Gravity.END).apply { topMargin = Px.dp(7); rightMargin = Px.dp(10) })
+        dialog.setContentView(box)
         return this
     }
 
