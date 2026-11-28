@@ -40,6 +40,7 @@ for st in ready count idea working result done fail; do
   shot 08-forge-$st 6
 done
 start --es screen noodler; shot 09-noodler-settings 6
+adb shell input swipe $(( W / 2 )) $(( H * 3 / 4 )) $(( W / 2 )) $(( H / 4 )) 300; shot 09b-noodler-settings-more 3
 start --es screen studio --es page gusts; sleep 5; adb shell input tap $RX $RY; shot 06-radio 4
 adb shell input keyevent KEYCODE_BACK; sleep 1
 # the menu (top bar, just left of the radio/notebook keys)

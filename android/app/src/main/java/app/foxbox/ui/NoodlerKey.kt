@@ -19,7 +19,7 @@ import app.foxbox.seq.Theory
 @SuppressLint("ViewConstructor")
 class NoodlerKey(c: Context, private val onTap: () -> Unit, private val onHold: () -> Unit) : View(c) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val g = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Px.head; textAlign = Paint.Align.CENTER }
+    private val g = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Px.head; fontFeatureSettings = Px.NO_LIGATURES; textAlign = Paint.Align.CENTER }
     private val r = RectF()
     private var pressed = false
     private var held = false

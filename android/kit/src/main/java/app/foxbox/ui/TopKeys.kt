@@ -20,7 +20,7 @@ class TopKeys(c: Context, private val onRadio: () -> Unit, private val onNoteboo
     var radioRec = false; set(v) { field = v; invalidate() }
 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val g = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Px.head; textAlign = Paint.Align.CENTER }
+    private val g = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Px.head; fontFeatureSettings = Px.NO_LIGATURES; textAlign = Paint.Align.CENTER }
     private val radio = RectF(); private val note = RectF()
     private var down: RectF? = null
 

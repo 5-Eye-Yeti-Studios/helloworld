@@ -84,7 +84,8 @@ class SnesFrame(c: Context, private val title: String, private val accent: Int =
                 c.fill(u * 3, barH, width - u * 3, barH + u, accent)
                 c.lamps(u * 6, (u * 3 + barH) / 2, Px.dp(7f))
                 tp.textSize = Px.dp(10f)
-                c.drawText(fitText(title, width - Px.dp(70f), tp, 7f), Px.dp(58f), (u * 3 + barH) / 2 - (tp.descent() + tp.ascent()) / 2, tp)
+                val tx = u * 6 + Px.dp(7f) * 1.6f * 3 + Px.dp(7f) + Px.dp(8f)
+                c.drawText(fitText(title, width - tx - Px.dp(12f), tp, 7f), tx, (u * 3 + barH) / 2 - (tp.descent() + tp.ascent()) / 2, tp)
             }
         }
     }
@@ -179,7 +180,7 @@ class SnesDialog(private val a: Activity, title: String, private val wide: Float
 
     fun message(text: String): SnesDialog {
         val tv = msgView ?: TextView(a).apply {
-            typeface = Px.body; setTextColor(Snes.INK); textSize = 15f
+            typeface = Px.body; setTextColor(Snes.INK); textSize = 15f; fontFeatureSettings = Px.NO_LIGATURES
             setPadding(Px.dp(6), Px.dp(4), Px.dp(6), Px.dp(8))
         }.also { msgView = it; body.addView(it, 0) }
         tv.text = text
@@ -244,7 +245,7 @@ class SnesDialog(private val a: Activity, title: String, private val wide: Float
         fun text(a: Activity, title: String, initial: String, numeric: Boolean = false, done: (String) -> Unit): SnesDialog {
             val input = EditText(a).apply {
                 setText(initial); setSelection(initial.length)
-                typeface = Px.body; textSize = 18f; setTextColor(Snes.INK)
+                typeface = Px.body; textSize = 18f; setTextColor(Snes.INK); fontFeatureSettings = Px.NO_LIGATURES
                 setBackgroundColor(Snes.HI); setPadding(Px.dp(10), Px.dp(8), Px.dp(10), Px.dp(8))
                 inputType = if (numeric) InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
             }

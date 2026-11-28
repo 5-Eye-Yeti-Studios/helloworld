@@ -87,7 +87,9 @@ object Px {
     fun dp(v: Int) = (v * density).toInt()
 
     fun text(size: Float, color: Int = Pal.BROWN_D, headFont: Boolean = false, align: Paint.Align = Paint.Align.CENTER) =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = if (headFont) head else body; textSize = dp(size); this.color = color; textAlign = align }
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = if (headFont) head else body; textSize = dp(size); this.color = color; textAlign = align; fontFeatureSettings = NO_LIGATURES }
+    /** The pixel fonts draw the fi / fl ligatures wrong, so text never uses them. */
+    const val NO_LIGATURES = "'liga' 0, 'clig' 0"
 }
 
 /** A pixel-art sprite built from strings of palette letters ('.' = transparent). */

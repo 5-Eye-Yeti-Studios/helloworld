@@ -56,8 +56,8 @@ object RadioPanel {
 @SuppressLint("ViewConstructor")
 class RadioView(private val a: Activity, private val host: RadioHost, private val dialog: Dialog) : View(a) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val head = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Px.head; textAlign = Paint.Align.CENTER }
-    private val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Px.body }
+    private val head = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Px.head; fontFeatureSettings = Px.NO_LIGATURES; textAlign = Paint.Align.CENTER }
+    private val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Px.body; fontFeatureSettings = Px.NO_LIGATURES }
     private val box = RectF(); private val dial = RectF(); private val grille = RectF(); private val knob = RectF(); private val wheel = RectF()
     private val keys = Array(6) { RectF() }
     private val keyNames = arrayOf("◀◀", "PLAY", "▶▶", "● REC", "+ ADD", "− DEL")

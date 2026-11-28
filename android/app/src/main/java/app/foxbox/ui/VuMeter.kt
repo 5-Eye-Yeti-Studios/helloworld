@@ -20,7 +20,7 @@ import kotlin.math.log10
 @SuppressLint("ViewConstructor")
 class VuMeter(c: Context, private val blockId: String) : View(c) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Px.head; textAlign = Paint.Align.CENTER }
+    private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Px.head; fontFeatureSettings = Px.NO_LIGATURES; textAlign = Paint.Align.CENTER }
     private val win = RectF(); private val bezel = RectF()
     private var shown = 0f; private var last = SystemClock.uptimeMillis(); private var peakUntil = 0L
     private var faceShader: Shader? = null

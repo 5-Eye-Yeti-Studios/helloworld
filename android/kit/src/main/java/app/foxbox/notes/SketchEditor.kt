@@ -92,7 +92,7 @@ class SketchEditor(private val a: Activity, private val sketch: Notes.Sketch, pr
 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bmpP = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Px.body; color = Snes.INK; textAlign = Paint.Align.CENTER }
+    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Px.body; fontFeatureSettings = Px.NO_LIGATURES; color = Snes.INK; textAlign = Paint.Align.CENTER }
     private val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val clear = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
 

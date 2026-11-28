@@ -223,19 +223,28 @@ class NoodleForge(private val a: Activity) {
             title.textSize = Px.dp(14f)
             c.drawText("NOODLE FORGE", Px.dp(68f), bh / 2 - (title.descent() + title.ascent()) / 2, title)
             val at = when (st) { St.READY -> 0; St.COUNT -> 1; St.IDEA, St.WORKING -> 2; St.RESULT, St.FAIL -> 3; St.DONE -> 4 }
-            val names = listOf("1 Beat", "2 Idea", "3 Scale")
-            val pw = Px.dp(76f); var px = w - Px.dp(64f) - pw * 3
+            // the step tabs, sized to their words, ending clear of the ✕
+            small.textSize = Px.dp(11f)
+            val titleEnd = Px.dp(68f) + title.measureText("NOODLE FORGE") + Px.dp(12f)
+            val right = w - Px.dp(60f)
+            var names = listOf("1 Beat", "2 Idea", "3 Scale")
+            fun widths() = names.map { small.measureText(it) + Px.dp(28f) }
+            if (widths().sum() > right - titleEnd) names = listOf("Beat", "Idea", "Scale")
+            while (widths().sum() > right - titleEnd && small.textSize > Px.dp(8f)) small.textSize -= Px.dp(0.5f)
+            val ws = widths()
+            var px = right - ws.sum()
             for ((i, nm) in names.withIndex()) {
+                val pw = ws[i]
                 val done = at > i + 1; val now = at == i + 1
                 c.plate(px, Px.dp(9f), px + pw - Px.dp(6f), bh - Px.dp(7f), if (now) HI else FACE)
                 val lx = px + Px.dp(8f); val ly = (Px.dp(9f) + bh - Px.dp(7f)) / 2
                 c.fill(lx, ly - Px.dp(4f), lx + Px.dp(8f), ly + Px.dp(4f), INK)
                 c.fill(lx + u, ly - Px.dp(4f) + u, lx + Px.dp(8f) - u, ly + Px.dp(4f) - u, if (done) GREEN else if (now) YELLOW else SHADE)
-                small.textSize = Px.dp(11f); small.color = if (now || done) INK else DEEP; small.textAlign = Paint.Align.LEFT
+                small.color = if (now || done) INK else DEEP; small.textAlign = Paint.Align.LEFT
                 c.drawText(nm, lx + Px.dp(13f), ly - (small.descent() + small.ascent()) / 2, small)
                 px += pw
             }
-            small.textAlign = Paint.Align.CENTER; small.color = INK
+            small.textAlign = Paint.Align.CENTER; small.color = INK; small.textSize = Px.dp(12f)
 
             val top = bh + Px.dp(14f); val bottom = h - keysH - Px.dp(6f)
             val since = (System.nanoTime() - stSince) / 1e9f
@@ -249,15 +258,16 @@ class NoodleForge(private val a: Activity) {
                 St.WORKING -> working(c, w, top, bottom)
                 St.RESULT -> resultPanel(c, w, top, bottom)
                 St.FAIL -> {
-                    c.textCentered("That one didn't take.", w / 2, top + Px.dp(30f), head)
+                    headline(c, "That one didn't take.", w / 2, top + Px.dp(30f), w - Px.dp(40f))
                     wrap(c, failWhy, w / 2, top + Px.dp(64f), minOf(w - Px.dp(64f), Px.dp(560f)), body, Px.dp(22f))
                 }
                 St.DONE -> {
-                    c.textCentered("Your song is set up.", w / 2, top + Px.dp(30f), head)
+                    headline(c, "Your song is set up.", w / 2, top + Px.dp(30f), w - Px.dp(40f))
                     if (doneText.size >= 3) {
-                        window(c, w / 2 - Px.dp(170f), top + Px.dp(56f), w / 2 + Px.dp(170f), top + Px.dp(116f))
-                        lcd.textSize = Px.dp(28f)
-                        c.textCentered(doneText[0] + "  ·  " + doneText[1], w / 2, top + Px.dp(86f), lcd)
+                        val ww = minOf(w - Px.dp(80f), Px.dp(480f))
+                        window(c, w / 2 - ww / 2, top + Px.dp(56f), w / 2 + ww / 2, top + Px.dp(116f))
+                        lcd.textSize = Px.dp(28f); lcd.color = YELLOW
+                        textFitLcd(c, doneText[0] + "  ·  " + doneText[1], w / 2, top + Px.dp(86f), ww - Px.dp(24f))
                         wrap(c, doneText[2], w / 2, top + Px.dp(150f), minOf(w - Px.dp(64f), Px.dp(560f)), body, Px.dp(22f))
                     }
                 }
@@ -267,7 +277,7 @@ class NoodleForge(private val a: Activity) {
         /** The careful listen-back: a bar that fills, so it's clear the app is working, not stuck. */
         private fun working(c: Canvas, w: Float, top: Float, bottom: Float) { with(Snes) {
             val cy = (top + bottom) / 2
-            c.textCentered("Listening back to your idea carefully…", w / 2, cy - Px.dp(40f), head)
+            headline(c, "Listening back to your idea carefully…", w / 2, cy - Px.dp(40f), w - Px.dp(40f))
             val bw = minOf(Px.dp(360f), w * 0.6f); val l = (w - bw) / 2
             c.fill(l, cy - Px.dp(10f), l + bw, cy + Px.dp(10f), INK)
             val p = Noodler.workProgress.coerceIn(0f, 1f)
@@ -279,6 +289,14 @@ class NoodleForge(private val a: Activity) {
             body.color = INK
         } }
 
+        /** A headline, shrunk if need be to fit across the screen. */
+        private fun headline(c: Canvas, s: String, cx: Float, cy: Float, maxW: Float) {
+            head.textSize = Px.dp(16f)
+            while (head.measureText(s) > maxW && head.textSize > Px.dp(9f)) head.textSize -= Px.dp(0.5f)
+            c.textCentered(s, cx, cy, head)
+            head.textSize = Px.dp(16f)
+        }
+
         /** A dark backlit window, like the knobs' value windows. */
         private fun window(c: Canvas, l: Float, t: Float, r: Float, b: Float) {
             c.fill(l, t, r, b, Snes.INK)
@@ -286,7 +304,7 @@ class NoodleForge(private val a: Activity) {
         }
 
         private fun ready(c: Canvas, w: Float, top: Float, bottom: Float) { with(Snes) {
-            c.textCentered("Set up your song from a quick idea", w / 2, top + Px.dp(22f), head)
+            headline(c, "Set up your song from a quick idea", w / 2, top + Px.dp(22f), w - Px.dp(40f))
             val steps = listOf("Knock or tap\n4 steady beats", "Sing or play\nyour idea", "Pick the scale\nand keep it")
             val gap = Px.dp(14f)
             val bw = minOf(Px.dp(200f), (w - Px.dp(64f) - gap * 2) / 3f)
@@ -305,7 +323,7 @@ class NoodleForge(private val a: Activity) {
         } }
 
         private fun count(c: Canvas, w: Float, top: Float, bottom: Float, since: Float) { with(Snes) {
-            c.textCentered("Knock or tap 4 steady beats", w / 2, top + Px.dp(22f), head)
+            headline(c, "Knock or tap 4 steady beats", w / 2, top + Px.dp(22f), w - Px.dp(40f))
             val lit = Noodler.beatsLit
             val sz = minOf(Px.dp(72f), (bottom - top - Px.dp(130f)).coerceAtLeast(Px.dp(40f))); val gap = Px.dp(18f)
             val l0 = (w - sz * 4 - gap * 3) / 2; val t = top + Px.dp(44f)
@@ -320,12 +338,12 @@ class NoodleForge(private val a: Activity) {
             }
             small.color = INK
             val hint = Noodler.countHint.ifEmpty { quietHint(since) }
-            if (hint.isNotEmpty()) { body.color = PURPLE_D; c.textCentered(hint, w / 2, t + sz + Px.dp(28f), body); body.color = INK }
+            if (hint.isNotEmpty()) { body.color = PURPLE_D; c.textFit(hint, w / 2, t + sz + Px.dp(28f), w - Px.dp(40f), body); body.color = INK }
             meter(c, w, bottom)
         } }
 
         private fun idea(c: Canvas, w: Float, top: Float, bottom: Float, since: Float) { with(Snes) {
-            c.textCentered("Now sing or play your idea, then tap Done", w / 2, top + Px.dp(22f), head)
+            headline(c, "Now sing or play your idea, then tap Done", w / 2, top + Px.dp(22f), w - Px.dp(40f))
             val t = top + Px.dp(42f)
             // the tempo the knocks set, and the note heard right now
             window(c, Px.dp(24f), t, Px.dp(150f), t + Px.dp(66f))
@@ -346,7 +364,7 @@ class NoodleForge(private val a: Activity) {
             }
             if (trail.isEmpty()) { small.color = DEEP; c.textCentered("Notes you sing or play show up here", w / 2, ty + Px.dp(14f), small); small.color = INK }
             val hint = quietHint(since)
-            if (hint.isNotEmpty()) { body.color = PURPLE_D; c.textCentered(hint, w / 2, ty + Px.dp(50f), body); body.color = INK }
+            if (hint.isNotEmpty()) { body.color = PURPLE_D; c.textFit(hint, w / 2, ty + Px.dp(50f), w - Px.dp(40f), body); body.color = INK }
             meter(c, w, bottom)
         } }
 

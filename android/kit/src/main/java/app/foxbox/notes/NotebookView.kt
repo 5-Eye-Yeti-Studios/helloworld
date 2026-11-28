@@ -50,7 +50,7 @@ class NotebookView(private val a: Activity, private val close: () -> Unit, priva
     // ---- paints
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; color = PageArt.INK }
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Px.body; color = 0xFFF2E6CC.toInt() }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Px.body; fontFeatureSettings = Px.NO_LIGATURES; color = 0xFFF2E6CC.toInt() }
     private val toolP = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = art.hand; color = 0xFF5A6684.toInt(); textAlign = Paint.Align.CENTER }
     private val path = Path()
 
