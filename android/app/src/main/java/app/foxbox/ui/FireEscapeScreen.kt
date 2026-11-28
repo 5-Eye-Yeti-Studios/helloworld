@@ -32,6 +32,8 @@ interface FireHost {
     fun importCab(ch: Int)
     fun showCredits(text: String)
     fun leaveFireEscape()
+    /** Straight to the Clip Launcher. */
+    fun arrangerToLauncher()
 }
 
 /**
@@ -92,6 +94,7 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
         val b = bar(c)
         fun add(v: View, w: Int = WRAP) = b.addView(v, lp(w, Px.dp(44)).apply { rightMargin = Px.dp(3) })
         add(Btn(c, if (narrow) "◀" else "◀ Studio View", Pal.BROWN, 40).apply { onClick = { fire.leaveFireEscape() } })
+        add(Btn(c, if (narrow) "" else "Clip Launcher", Pal.GREEN, 40).apply { if (narrow) icon = Iso.iconClibbins; onClick = { fire.arrangerToLauncher() } })
         add(Btn(c, "|◀", Pal.AQUA, 40).apply { short = "|◀"; onClick = { FireEscape.rewind() } })
         playBtn = Btn(c, "▶", Pal.AQUA, 40).apply { onClick = { FireEscape.play() } }.also { add(it) }
         recBtn = Btn(c, "● Rec", Snes.RED).apply { onClick = { FireEscape.record() } }.also { add(it) }

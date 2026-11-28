@@ -196,7 +196,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         Studio.enterClibbins()
         screen = 2
         (studio?.parent as? android.view.ViewGroup)?.removeView(studio)
-        setContentView(ClibbinsScreen(this, this).apply { backToStudio = { showStudio() } })
+        setContentView(ClibbinsScreen(this, this).apply { backToStudio = { showStudio() }; toArranger = { showFireEscape() } })
         addTopKeys()
     }
 
@@ -310,6 +310,12 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         fireScreen = app.foxbox.ui.FireEscapeScreen(this, this, this)
         setContentView(fireScreen)
         addTopKeys()
+    }
+
+    override fun arrangerToLauncher() {
+        FireEscape.leave()
+        fireScreen = null
+        showClibbins()
     }
 
     override fun leaveFireEscape() {

@@ -55,7 +55,7 @@ class LaunchModel(
  */
 object ClipField {
     const val K_CLIP = 0; const val K_TAKE = 1; const val K_FLOWER = 2; const val K_ARM = 3
-    const val K_PLAY = 4; const val K_STOP = 5; const val K_REC = 6; const val K_BACK = 7; const val K_INPUT = 8
+    const val K_PLAY = 4; const val K_STOP = 5; const val K_REC = 6; const val K_BACK = 7; const val K_INPUT = 8; const val K_ARRANGER = 18
     const val K_SHUFFLE = 9; const val K_POEM = 10; const val K_MASTER = 11; const val K_MASTER_ARM = 12; const val K_PEAK = 13; const val K_MON = 14; const val K_FX = 15; const val K_FADER = 16; const val K_CLICK = 17
     const val POEM_ID = "poem-stone"
     /** Daisy-chain tracer colours: red, yellow, blue. */
@@ -167,7 +167,7 @@ object ClipField {
         val topH = Px.dp(40f)
         var x = pad
         // on narrow screens the buttons shrink together so they never run under the radio/notebook keys
-        val fit = minOf(1f, (w - pad * 2 - TopKeys.WIDTH - NoodlerKey.WIDTH) / Px.dp(540f))
+        val fit = minOf(1f, (w - pad * 2 - TopKeys.WIDTH - NoodlerKey.WIDTH) / Px.dp(690f))
         fun top(id: String, kind: Int, text: String, wd0: Float, color: Int, lit: Boolean = false) {
             val wd = wd0 * fit
             box(c, x, pad, x + wd, pad + topH, 1f, if (lit) color else EDGE)
@@ -175,7 +175,9 @@ object ClipField {
             hits += Hit(id, kind, x, pad, x + wd, pad + topH)
             x += wd + Px.dp(6f)
         }
-        top("back", K_BACK, "◀", Px.dp(44f), WHITE)
+        // the other two views
+        top("back", K_BACK, "◀ Studio", Px.dp(92f), WHITE)
+        top("arranger", K_ARRANGER, "Arranger ▶", Px.dp(104f), WHITE)
         top("play", K_PLAY, "▶ Play", Px.dp(92f), QUEUED, m.playing || (m.sceneQueued && blink))
         top("stop", K_STOP, "■ Stop", Px.dp(92f), WHITE)
         // the metronome, next to the transport as in the studio's top bar
@@ -436,6 +438,7 @@ object ClipField {
 @SuppressLint("ViewConstructor")
 class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
     var backToStudio: (() -> Unit)? = null
+    var toArranger: (() -> Unit)? = null
     private val t0 = System.nanoTime()
     private val hits = ArrayList<ClipField.Hit>()
     private val ripP = Px.text(11f, Pal.CREAM, headFont = true)
@@ -741,6 +744,7 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
         if (hh == null) { selected = null; return }
         when (hh.kind) {
             ClipField.K_BACK -> { Studio.save(); backToStudio?.invoke() }
+            ClipField.K_ARRANGER -> { Studio.save(); toArranger?.invoke() }
             ClipField.K_PLAY -> Studio.playScene()
             ClipField.K_STOP -> Studio.stopScene()
             ClipField.K_CLICK -> Studio.setMetronome(!Audio.transport.metronome)
