@@ -40,7 +40,7 @@ object FireEscape {
 
     /** Add the next free audio track (Red, Yellow, Blue). */
     fun addTrack() {
-        val ch = (0 until AudioClip.CHANNELS).firstOrNull { it !in arr.tracks } ?: return Studio.message("All three audio tracks are on the Fire Escape")
+        val ch = (0 until AudioClip.CHANNELS).firstOrNull { it !in arr.tracks } ?: return Studio.message("All three audio tracks are in the Arranger")
         arr.tracks += ch; selectedLane = "track$ch"
         Studio.message("${Studio.CHANNEL_NAMES[ch]} track added: tap its name to arm it")
         changed()
@@ -287,7 +287,7 @@ object FireEscape {
             arr.items += ArrItem(lane = c.engine, ref = c.id, start = startTick.toInt().coerceAtLeast(0), length = c.lengthTicks)
         }
         val kept = clips.filter { it.arr }
-        if (kept.isNotEmpty()) Studio.message("Laid " + kept.joinToString { it.name } + " on the Fire Escape")
+        if (kept.isNotEmpty()) Studio.message("Laid " + kept.joinToString { it.name } + " in the Arranger")
         changed()
     } }
 
@@ -316,7 +316,7 @@ object FireEscape {
                     Studio.project.audioClips += c
                     arr.items += ArrItem(lane = "track${c.channel}", ref = c.id, start = startTick.toInt().coerceAtLeast(0), length = (c.data.size * tpf).toInt().coerceAtLeast(Ticks.STEP))
                 }
-                Studio.message(if (made.isEmpty()) "No audio came in. Check the input in Audio settings." else "Laid " + made.joinToString { it.name } + " on the Fire Escape")
+                Studio.message(if (made.isEmpty()) "No audio came in. Check the input in Audio settings." else "Laid " + made.joinToString { it.name } + " in the Arranger")
                 Studio.refreshLive()
                 changed()
             }

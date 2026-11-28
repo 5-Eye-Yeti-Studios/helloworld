@@ -30,6 +30,25 @@ object WraithPresets {
             "pitch" to 0, "tone" to 3, "toneAmt" to 0.7, "rhythm" to 4, "rhythmRate" to 2, "rhythmDepth" to 0.6, "delay" to 1, "delayTime" to 4, "delayFb" to 0.55, "delayMix" to 0.35, "verb" to 1, "verbSize" to 0.3, "verbMix" to 0.25),
         p("Deep Drone", "on" to 1, "low" to 28, "high" to 60, "fb" to 1.0, "mix" to 0.5, "sens" to -44, "dwell" to 7.0, "focus" to 0.8, "follow" to 0.3,
             "pitch" to 2, "pitchMix" to 0.5, "tone" to 1, "toneAmt" to 0.7, "rhythm" to 5, "rhythmRate" to 8, "rhythmDepth" to 0.4, "delay" to 0, "verb" to 3, "verbSize" to 1.0, "verbMix" to 0.5),
+        // alive: Motion and Texture
+        p("Ghost Arp", "on" to 1, "low" to 48, "high" to 84, "fb" to 0.8, "mix" to 0.55, "sens" to -38, "dwell" to 3.0, "focus" to 0.75, "follow" to 0.6,
+            "motion" to 3, "motionRate" to 1, "motionDepth" to 0.85, "span" to 5, "pluck" to 0.75, "density" to 0.9, "glide" to 0.1,
+            "drift" to 0.2, "width" to 0.6, "delay" to 2, "delayTime" to 3, "delayFb" to 0.35, "delayMix" to 0.3, "verb" to 2, "verbSize" to 0.6, "verbMix" to 0.4),
+        p("Wandering Bells", "on" to 1, "low" to 60, "high" to 96, "fb" to 0.7, "mix" to 0.5, "sens" to -40, "dwell" to 4.0, "focus" to 0.9, "follow" to 0.4,
+            "motion" to 4, "motionRate" to 2, "motionDepth" to 0.9, "span" to 7, "pluck" to 0.9, "density" to 0.7, "swing" to 0.2, "glide" to 0.05,
+            "drift" to 0.35, "width" to 0.8, "tone" to 2, "toneAmt" to 0.3, "verb" to 3, "verbSize" to 0.7, "verbMix" to 0.5),
+        p("Haunted Chords", "on" to 1, "low" to 40, "high" to 76, "fb" to 0.85, "mix" to 0.55, "sens" to -40, "dwell" to 5.0, "focus" to 0.6, "follow" to 0.5,
+            "motion" to 5, "motionRate" to 5, "motionDepth" to 0.8, "pluck" to 0.6, "density" to 1, "glide" to 0.5,
+            "air" to 0.3, "drift" to 0.4, "width" to 0.7, "tone" to 1, "toneAmt" to 0.4, "verb" to 3, "verbSize" to 0.8, "verbMix" to 0.5),
+        p("Echo Spirit", "on" to 1, "low" to 45, "high" to 84, "fb" to 0.78, "mix" to 0.5, "sens" to -36, "dwell" to 3.5, "focus" to 0.8, "follow" to 0.9,
+            "motion" to 6, "motionRate" to 3, "motionDepth" to 0.85, "span" to 6, "pluck" to 0.7, "density" to 0.85, "glide" to 0.15,
+            "grain" to 0.3, "grainSize" to 0.35, "width" to 0.6, "delay" to 4, "delayTime" to 5, "delayFb" to 0.4, "delayMix" to 0.3, "verb" to 2, "verbSize" to 0.6, "verbMix" to 0.4),
+        p("Breathing Glass", "on" to 1, "low" to 55, "high" to 91, "fb" to 0.82, "mix" to 0.55, "sens" to -42, "dwell" to 6.0, "focus" to 0.85, "follow" to 0.7,
+            "motion" to 1, "motionRate" to 4, "motionDepth" to 0.5, "span" to 4, "pluck" to 0.4, "density" to 0.6, "glide" to 0.7,
+            "air" to 0.6, "grain" to 0.55, "grainSize" to 0.2, "drift" to 0.6, "width" to 1, "verb" to 4, "verbSize" to 0.8, "verbMix" to 0.5),
+        p("Rust Choir", "on" to 1, "low" to 36, "high" to 72, "fb" to 0.9, "mix" to 0.5, "sens" to -36, "dwell" to 2.5, "focus" to 0.5, "follow" to 0.7,
+            "motion" to 2, "motionRate" to 2, "motionDepth" to 0.6, "span" to 4, "pluck" to 0.5, "density" to 0.75, "swing" to 0.3,
+            "air" to 0.4, "grit" to 0.7, "drift" to 0.3, "width" to 0.5, "tone" to 4, "toneAmt" to 0.3, "rhythm" to 1, "rhythmRate" to 2, "rhythmDepth" to 0.4, "verb" to 1, "verbSize" to 0.5, "verbMix" to 0.3),
     )
 
     fun list(): List<Preset> = factory + (dir.listFiles()?.filter { it.name.endsWith(".json") }?.sortedBy { it.name }?.mapNotNull { f ->

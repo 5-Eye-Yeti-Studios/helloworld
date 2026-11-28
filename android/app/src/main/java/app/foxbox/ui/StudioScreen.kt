@@ -248,7 +248,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         bar(Stepper(c, "Clip length", 104, { "${Studio.barsFor(e)} bar" + if (Studio.barsFor(e) > 1) "s" else "" }) { Studio.setBarsFor(e, Studio.barsFor(e) + it) })
         chips.orientation = LinearLayout.HORIZONTAL
         clipBar.addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(chips) }, lp(0, Px.dp(44), 1f))
-        sendBtn = Btn(c, "➜ Clibbins", Snes.YELLOW).apply {
+        sendBtn = Btn(c, "➜ Launcher", Snes.YELLOW).apply {
             onClick = { Studio.selectedClip?.takeIf { it.engine == Studio.current.id }?.let { Studio.toggleInClibbins(it) } ?: Studio.message("Record a clip, or tap one, then send it") }
         }.also { bar(it) }
         chipSig = ""
@@ -290,7 +290,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
             b.text = when { t.rec == Transport.Rec.ARMED -> "count-in…"; rec -> "■ Stop"; else -> "● Record clip" }
             b.requestLayout()
         }
-        sendBtn?.let { b -> val sc = Studio.selectedClip; b.text = if (sc != null && sc.inClibbins && sc.engine == Studio.current.id) "◀ Take out" else "➜ Clibbins"; b.requestLayout() }
+        sendBtn?.let { b -> val sc = Studio.selectedClip; b.text = if (sc != null && sc.inClibbins && sc.engine == Studio.current.id) "◀ Take out" else "➜ Launcher"; b.requestLayout() }
         metroBtn.on = t.metronome
         micBtn?.let { b ->
             val on = host.micTarget() == Studio.current.id

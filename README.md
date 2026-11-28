@@ -3,7 +3,7 @@
 5 Eye Yeti is a music app for Android, built to be played sideways (landscape).
 You **write** loops with up to six **5IY Blocks** (instruments), record
 audio takes from a class-compliant interface, then **perform** it all in the
-Clibbins.
+Clip Launcher.
 
 ## How it works
 
@@ -16,7 +16,7 @@ Clibbins.
    - To remove a block, hold its icon until it clicks, then drag it onto the
      **R.I.P.** tombstone. Its clips are kept and come back if you add the
      block again.
-   - **Flowers** (effects) and the **Clibbins** are always on the rail.
+   - **Flowers** (effects) and the **Clip Launcher** are always on the rail.
 3. **Melodic blocks** (Gusts, Reflections, Leaves, Bumble) have:
    - an **XY pad**. Tap **X ▾ / Y ▾** to choose what each axis controls. Tap
      **STAY / HOME** to switch modes. **Stay** keeps the values where you
@@ -61,8 +61,8 @@ Clibbins.
    - a **Mod Matrix:** 6 slots
 
    **Audition** hears the flower on everything. **Plant in garden** puts it
-   to work in Clibbins.
-7. **Clibbins** is where you perform (the button under Flowers on
+   to work in the Clip Launcher.
+7. The **Clip Launcher** is where you perform (the button under Flowers on
    the rail):
    - Plain black boxes with white text over detailed, retro-game-style
      grass.
@@ -100,7 +100,7 @@ Clibbins.
      themselves when you shuffle). Double-tap a flower to undo its chain;
      select it for a **bloom** fader.
    - Hold a box until it clicks and drag it to **R.I.P.** to lay it to rest.
-   - Moving between the studio and Clibbins stops whatever was playing.
+   - Moving between the studio and the Clip Launcher stops whatever was playing.
    - Every so often, something in the grass looks back at you.
 
 ## The blocks

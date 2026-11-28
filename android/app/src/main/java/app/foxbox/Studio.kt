@@ -293,7 +293,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
     private var recMode = Mode.CLIPS
     const val MAX_JAM = 8
     const val MAX_TRAY = 8
-    /** The clip most recently recorded or tapped in Clips mode (what "Send to Clibbins" sends). */
+    /** The clip most recently recorded or tapped in Clips mode (what "Send to the Clip Launcher" sends). */
     var selectedClip: Clip? = null
         private set
     fun selectClip(c: Clip?) { selectedClip = c; changed() }
@@ -423,7 +423,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
                 project.clips += c
             }
             if (clips.isNotEmpty()) message(if (jam) "Looping " + clips.joinToString { it.name } + ": switch blocks and ● Loop again to layer"
-                else "Recorded " + clips.joinToString { it.name } + ": tap ➜ Clibbins to send it")
+                else "Recorded " + clips.joinToString { it.name } + ": tap ➜ Launcher to send it")
             save(); changed()
         }
     }
@@ -436,11 +436,11 @@ object Studio : Transport.Listener, MidiInput.Sink {
     fun keepLoop(c: Clip) {
         val e = engine(c.engine)
         if (clipsFor(e).size >= MAX_TRAY) return message("${e.title} already holds $MAX_TRAY clips")
-        if (inClibbinsFor(e) >= MAX_CLIPS) return message("${e.title} already has $MAX_CLIPS clips in Clibbins. Take one out first (Clips mode).")
+        if (inClibbinsFor(e) >= MAX_CLIPS) return message("${e.title} already has $MAX_CLIPS clips in the Clip Launcher. Take one out first (Clips mode).")
         val n = clipsFor(e).size + 1
         c.jam = false; c.inClibbins = true; c.name = "${e.title} $n"; c.variant = n - 1
         ProjectStore.saveClipMidi(project, c)
-        message("${c.name} is in Clibbins"); save(); changed()
+        message("${c.name} is in the Clip Launcher"); save(); changed()
     }
 
     /** Stop and delete every jam loop. */
@@ -459,10 +459,10 @@ object Studio : Transport.Listener, MidiInput.Sink {
     /** Send a prepared clip to Clibbins, or take it back out. */
     fun toggleInClibbins(c: Clip) {
         if (!c.inClibbins && inClibbinsFor(engine(c.engine)) >= MAX_CLIPS)
-            return message("${engine(c.engine).title} already has $MAX_CLIPS clips in Clibbins. Take one out first.")
+            return message("${engine(c.engine).title} already has $MAX_CLIPS clips in the Clip Launcher. Take one out first.")
         c.inClibbins = !c.inClibbins
         if (!c.inClibbins) dropFromClibbins(c.id)
-        message(if (c.inClibbins) "${c.name} sent to Clibbins" else "${c.name} taken out of Clibbins")
+        message(if (c.inClibbins) "${c.name} sent to the Clip Launcher" else "${c.name} taken out of the Clip Launcher")
         save(); changed()
     }
 
@@ -567,7 +567,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
             main.post {
                 project.audioClips += made
                 made.forEach { project.queued += it.id }
-                if (made.isNotEmpty()) message("Recorded " + made.joinToString { it.name } + " (queued in Clibbins)")
+                if (made.isNotEmpty()) message("Recorded " + made.joinToString { it.name } + " (queued in the Clip Launcher)")
                 else message("No audio came in. Check the input in Audio settings.")
                 refreshLive()
                 save(); changed()
@@ -640,7 +640,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
     fun plantFlower(f: Flower) {
         if (!f.inClibbins && project.flowers.count { it.inClibbins } >= MAX_PLANTED) return message("The garden has room for $MAX_PLANTED flowers. Remove one first.")
         f.inClibbins = true
-        message("${f.name} is planted in the garden: in Clibbins, drag a line from it through clips to make a daisy chain"); save(); changed()
+        message("${f.name} is planted in the garden: in the Clip Launcher, drag a line from it through clips to make a daisy chain"); save(); changed()
     }
 
     /** Hear the flower being edited on everything, at full bloom. */
@@ -755,7 +755,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         if (off.isEmpty()) return
         off.forEach { it.seqSwitch?.set(0f) }
         Audio.post { off.forEach { it.allOff() } }
-        message("Sequencers off: " + off.joinToString { it.title } + " (latch a sequencer to keep it running in Clibbins)")
+        message("Sequencers off: " + off.joinToString { it.title } + " (latch a sequencer to keep it running in the Clip Launcher)")
         save(); changed()
     }
 

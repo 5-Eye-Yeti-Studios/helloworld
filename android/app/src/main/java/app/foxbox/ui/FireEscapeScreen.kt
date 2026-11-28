@@ -91,7 +91,7 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
     private fun topBar(c: Context): View {
         val b = bar(c)
         fun add(v: View, w: Int = WRAP) = b.addView(v, lp(w, Px.dp(44)).apply { rightMargin = Px.dp(3) })
-        add(Btn(c, if (narrow) "◀" else "◀ Studio", Pal.BROWN, 40).apply { onClick = { fire.leaveFireEscape() } })
+        add(Btn(c, if (narrow) "◀" else "◀ Studio View", Pal.BROWN, 40).apply { onClick = { fire.leaveFireEscape() } })
         add(Btn(c, "|◀", Pal.AQUA, 40).apply { short = "|◀"; onClick = { FireEscape.rewind() } })
         playBtn = Btn(c, "▶", Pal.AQUA, 40).apply { onClick = { FireEscape.play() } }.also { add(it) }
         recBtn = Btn(c, "● Rec", Snes.RED).apply { onClick = { FireEscape.record() } }.also { add(it) }
@@ -183,7 +183,7 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
         val chips = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         when {
             lane == null -> chips.addView(Btn(context, "Tap a lane's name first", Pal.BROWN_L), lp(WRAP, Px.dp(44)))
-            items.isEmpty() -> chips.addView(Btn(context, if (lane.isTrack) "No takes yet: arm the track and ● Rec" else "No clips yet: record some in the Studio, or ● Rec here", Pal.BROWN_L), lp(WRAP, Px.dp(44)))
+            items.isEmpty() -> chips.addView(Btn(context, if (lane.isTrack) "No takes yet: arm the track and ● Rec" else "No clips yet: record some in Studio View, or ● Rec here", Pal.BROWN_L), lp(WRAP, Px.dp(44)))
             else -> items.forEach { (id, name) ->
                 chips.addView(Btn(context, name, laneColor(lane.id)).apply {
                     icon = if (lane.isTrack) null else Sprites.icon(lane.id)
@@ -270,7 +270,11 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
         if (fx.wraith.on.on) fx.wraith.p.sections.forEach { (name, params) ->
             val ps = params.filter { it !== fx.wraith.on }
             val cols = if (ps.size > 9) 5 else (ps.size + 1) / 2
-            if (name == "Wraith") box(name, cols, { fx.wraith.on.set(0f) }) { pn, acc -> pn.addView(flow(ps, acc), lp(Px.dp(74) * cols, WRAP)) }
+            if (name == "Wraith") box(name, cols, { fx.wraith.on.set(0f) }) { pn, acc ->
+                // the notes it sings, glowing as they ring, the spotlight framed
+                pn.addView(WraithView(context, fx.wraith), lp(Px.dp(74) * cols, Px.dp(40)).apply { bottomMargin = Px.dp(4) })
+                pn.addView(flow(ps, acc), lp(Px.dp(74) * cols, WRAP))
+            }
             else { val pn = Panel(context, name, accent = Snes.accent(k++)); pn.addView(flow(ps, Snes.accent(k)), lp(Px.dp(74) * cols, WRAP)); strip.addView(pn, lp(WRAP, WRAP).apply { rightMargin = Px.dp(6) }) }
         }
         // the Flowers effects that were added
@@ -722,7 +726,7 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
             val it = itemAt(downX, downY) ?: return
             performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             FireEscape.selected = it.id; Studio.changed()
-            fire.choose(FireEscape.nameOf(it), listOf("Copy", "Duplicate after it", "Split at the playhead", "Loop this", "Remove from the Fire Escape")) { i ->
+            fire.choose(FireEscape.nameOf(it), listOf("Copy", "Duplicate after it", "Split at the playhead", "Loop this", "Remove from the Arranger")) { i ->
                 when (i) {
                     0 -> FireEscape.copy(it)
                     1 -> FireEscape.duplicate(it)

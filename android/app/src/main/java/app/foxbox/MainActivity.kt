@@ -363,12 +363,12 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         val lengths = listOf(1, 2, 3, 4, 6, 8, 12, 16)
         fun length() = choose("Length (now ${clip.lengthTicks / Ticks.BAR} bars)", lengths.map { "$it bar" + if (it > 1) "s" else "" }) { i -> Studio.setClipBars(clip, lengths[i]) }
         if (clip.jam) {
-            choose(clip.name, listOf(if (playing) "Stop" else "Play", "Keep it as a clip for Clibbins", "Loop length…", "Delete")) { which ->
+            choose(clip.name, listOf(if (playing) "Stop" else "Play", "Keep it as a clip for the Clip Launcher", "Loop length…", "Delete")) { which ->
                 when (which) { 0 -> Studio.toggleClip(clip); 1 -> Studio.keepLoop(clip); 2 -> length(); 3 -> Studio.deleteClip(clip) }
             }
             return
         }
-        val items = listOf(if (playing) "Stop" else "Play", if (clip.inClibbins) "Take out of Clibbins" else "Send to Clibbins", "Clip length…", "Rename", "Save MIDI file again", "Delete")
+        val items = listOf(if (playing) "Stop" else "Play", if (clip.inClibbins) "Take out of the Clip Launcher" else "Send to the Clip Launcher", "Clip length…", "Rename", "Save MIDI file again", "Delete")
         choose(clip.name, items) { which ->
             when (which) {
                 0 -> Studio.toggleClip(clip)
@@ -633,7 +633,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
             "Duplicate project…",
             "Rename project…",
             "Audio save location: ${ProjectStore.location.label}…",
-            "Export a song: arm Master in Clibbins, then play…",
+            "Export a song: arm Master in the Clip Launcher, then play…",
             "Sample packs…",
             "Blocks & add-ons…",
             "Import a preset file…",
@@ -650,7 +650,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 }
                 3 -> textDialog("Rename project", Studio.project.name) { ProjectStore.rename(Studio.project, it); Studio.changed() }
                 4 -> chooseLocation()
-                5 -> Studio.message("In Clibbins, arm the Master strip, then press play. Stopping exports the song.")
+                5 -> Studio.message("In the Clip Launcher, arm the Master strip, then press play. Stopping exports the song.")
                 6 -> packsMenu()
                 7 -> storeMenu()
                 8 -> openDocument(REQ_PRESET, "*/*")

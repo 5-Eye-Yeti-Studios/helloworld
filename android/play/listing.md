@@ -5,12 +5,12 @@
 **Contains ads:** No · **In-app purchases:** No
 
 ## Short description (80 max)
-Make loops with cozy pixel synths, then perform and mix them down in Clibbins.
+Make loops with cozy pixel synths, then perform and mix them down in the Clip Launcher.
 
 ## Full description
 5 Eye Yeti is a pocket music studio with a 16-bit cottagecore heart. Write loops
 with up to six swappable 5IY Blocks, record audio, then perform it all in
-Clibbins and mix it down to tape.
+the Clip Launcher and mix it down to tape.
 
 WRITE IN THE STUDIO
 • Gusts: a warm analog-style synth
@@ -25,7 +25,7 @@ PLAY WITHOUT WRONG NOTES
 Pick a key and scale. Tap chords or hold one and strum. Bend the sound with an
 XY pad you can map to any parameter.
 
-PERFORM IN CLIBBINS
+PERFORM IN THE CLIP LAUNCHER
 Your clips and audio takes lie scattered in the grass. Tap them to queue the
 next scene and it changes on the beat. Draw daisy chains from your flowers
 through clips to run them through effects, set volume and pan, then arm the

@@ -29,6 +29,12 @@ import kotlin.math.tanh
  * how long it keeps singing after the sound falls away. Follow leans the loop
  * towards the notes actually being played, so it blooms on and around them.
  *
+ * Motion makes it play: on each step (in time with the song) a spotlight moves
+ * across the scale's notes, rising, falling, wandering, strumming chords or echoing
+ * back what was just played, and can pluck the lit notes so the loop sings a melody
+ * and a rhythm instead of one long drone. Texture changes what the loop is made of:
+ * breath, grit, a cloud of grains, notes that drift and shimmer, and stereo width.
+ *
  * The colour section (pitch, tone, rhythm, delay, reverb) works on what comes
  * out of the loop and never feeds back into it, so it changes the sound but not
  * the loop's behaviour. Runs on the audio thread; nothing is allocated there.
@@ -46,6 +52,34 @@ class Wraith {
     val dwell = p.num("dwell", "Dwell", 0.05f, 8f, 1.4f, Fmt.SEC, exp = true)
     val focus = p.num("focus", "Focus", 0f, 1f, 0.6f, Fmt.PCT)
     val follow = p.num("follow", "Follow", 0f, 1f, 0.7f, Fmt.PCT)
+
+    init { p.section("Wraith Motion") }
+    val motion = p.choice("motion", "Motion", listOf("Off", "Rise", "Fall", "Rise & fall", "Wander", "Chords", "Echo"))
+    val motionRate = p.choice("motionRate", "Step", RATE_NAMES, 2)
+    /** How far the unlit notes fall back (0 = everything sings, 1 = only the lit notes). */
+    val motionDepth = p.num("motionDepth", "Spotlight", 0f, 1f, 0.75f, Fmt.PCT)
+    /** How many notes the pattern climbs through. */
+    val span = p.num("span", "Span", 2f, 8f, 5f, Fmt.NUM, step = 1f)
+    /** Plucks the lit notes on each step, so they ring out as notes. */
+    val pluck = p.num("pluck", "Pluck", 0f, 1f, 0.6f, Fmt.PCT)
+    /** The chance each step plays (lower leaves gaps for a looser rhythm). */
+    val density = p.num("density", "Density", 0f, 1f, 0.85f, Fmt.PCT)
+    val swing = p.num("swing", "Swing", 0f, 0.5f, 0f, Fmt.PCT)
+    /** How smoothly the spotlight slides from note to note. */
+    val glide = p.num("glide", "Glide", 0f, 1f, 0.25f, Fmt.PCT)
+
+    init { p.section("Wraith Texture") }
+    /** Breath: a whisper of noise inside the loop, pitched by it into an airy choir. */
+    val air = p.num("air", "Air", 0f, 1f, 0f, Fmt.PCT)
+    /** Grit: drives the loop harder, for overtones and a rougher edge. */
+    val grit = p.num("grit", "Grit", 0f, 1f, 0f, Fmt.PCT)
+    /** A cloud of tiny grains of what Wraith just sang, scattered back. */
+    val grain = p.num("grain", "Grains", 0f, 1f, 0f, Fmt.PCT)
+    val grainSize = p.num("grainSize", "Grain Size", 0f, 1f, 0.4f, Fmt.PCT)
+    /** Each note wavers slowly in pitch and ring, so the chord breathes. */
+    val drift = p.num("drift", "Drift", 0f, 1f, 0.2f, Fmt.PCT)
+    /** Spreads the notes across left and right. */
+    val width = p.num("width", "Width", 0f, 1f, 0.4f, Fmt.PCT)
 
     init { p.section("Wraith Colour") }
     val pitch = p.choice("pitch", "Pitch", listOf("Off", "Octave up", "Octave down", "Fifth up", "Fourth down", "Up & down"))
@@ -94,6 +128,13 @@ class Wraith {
     private var bands = 0
     private var bandSig = -1L
     private val edgeLo = Zdf(); private val edgeHi = Zdf()
+    private val baseHz = FloatArray(MAX_BANDS)
+    private var baseQ = 10f
+    /** For the screen: each note's MIDI number, how loudly it sings, and whether the spotlight is on it. */
+    val bandNote = IntArray(MAX_BANDS)
+    val bandLevel = FloatArray(MAX_BANDS)
+    val bandLit = BooleanArray(MAX_BANDS)
+    val bandCount get() = bands
 
     private fun layout(mask: Int) {
         val lo = low.value.toInt(); val hi = max(lo + 1, high.value.toInt())
@@ -109,11 +150,13 @@ class Wraith {
             val hz = mtof(note.toFloat())
             if (hz > SRF * 0.4f) break
             loopRes[n].set(hz, q); heardRes[n].set(hz, q * 0.5f)
+            baseHz[n] = hz; bandNote[n] = note
             n++
         }
         // new filters start quiet (no burst when the scale or range changes)
         for (b in n until bands) { loopRes[b].clear(); heardRes[b].clear(); heard[b] = 0f }
         bands = n
+        baseQ = q
         edgeLo.set(mtof(lo - 1f), 0.1f); edgeHi.set(mtof(hi + 1f), 0.1f)
     }
 
@@ -163,12 +206,63 @@ class Wraith {
     private var dcX = 0f; private var dcY = 0f
     private var chop = 1f
 
+    // motion
+    private val spotW = FloatArray(MAX_BANDS) { 1f }
+    private val spotT = FloatArray(MAX_BANDS) { 1f }
+    private val excite = FloatArray(MAX_BANDS)
+    private var pluckEnv = 0f
+    private var clock = 0.0
+    private var lastTick = -1.0
+    private var lastStep = Long.MIN_VALUE
+    private var stepCount = 0
+    private var anchor = 0
+    private var walk = 0
+    private val echo = IntArray(16); private var echoN = 0; private var echoLast = -1
+    private var rnd = 0x2545F491
+    private fun rand(): Float { rnd = rnd xor (rnd shl 13); rnd = rnd xor (rnd ushr 17); rnd = rnd xor (rnd shl 5); return (rnd ushr 8) / 16777216f }
+
+    // texture
+    private val driftPh = FloatArray(MAX_BANDS) { it * 0.618f }
+    private var drifted = false
+    private val grainBuf = FloatArray(SR + 4); private var gw = 0
+    private val gPos = DoubleArray(4); private val gLen = IntArray(4) { 1 }; private val gAge = IntArray(4) { it * 1000 }; private val gRate = FloatArray(4) { 1f }
+
+    /** One step of the pattern: where the spotlight goes, and whether it plucks. */
+    private fun step(nb: Int) {
+        if (nb == 0) return
+        // the pattern starts from the note being played most (it follows you)
+        var top = 0; var tv = 0f
+        for (b in 0 until nb) if (heard[b] > tv) { tv = heard[b]; top = b }
+        if (tv > 1e-3f) {
+            anchor = top
+            if (top != echoLast) { echo[echoN % 16] = top; echoN++; echoLast = top }
+        }
+        val sp = span.value.toInt().coerceIn(2, 8)
+        val k = stepCount++
+        for (b in 0 until nb) spotT[b] = 0f
+        fun lite(b: Int) { spotT[Math.floorMod(b, nb)] = 1f }
+        when (motion.index) {
+            1 -> lite(anchor + k % sp)
+            2 -> lite(anchor + sp - 1 - k % sp)
+            3 -> { val per = 2 * sp - 2; val q = k % per; lite(anchor + if (q < sp) q else per - q) }
+            4 -> { walk = (walk + listOf(-2, -1, -1, 1, 1, 2)[(rand() * 6).toInt().coerceAtMost(5)]).coerceIn(-1, sp); lite(anchor + walk) }
+            5 -> { val prog = intArrayOf(0, 4, 5, 3); val root = anchor + prog[(k / 4) % 4]; lite(root); lite(root + 2); lite(root + 4) }
+            6 -> { val n = minOf(echoN, 16); if (n == 0) lite(anchor) else { val len = minOf(n, sp + 2); lite(echo[Math.floorMod(echoN - len + k % len, 16)]) } }
+        }
+        for (b in 0 until nb) bandLit[b] = spotT[b] > 0.5f
+        if (rand() < density.value) {
+            pluckEnv = 1f
+            for (b in 0 until nb) excite[b] = spotT[b]
+        }
+    }
+
     /** Called while switched off: lets the loop fall silent so switching it on doesn't burst. */
     fun idle() {
         if (gate == 0f && y1 == 0f) return
         gate = 0f; y1 = 0f; inEnv = 0f
         for (b in 0 until MAX_BANDS) { loopRes[b].clear(); heardRes[b].clear(); heard[b] = 0f }
         dlL.fill(0f); dlR.fill(0f); fdn.forEach { it.fill(0f) }; fdnLp.fill(0f)
+        grainBuf.fill(0f); pluckEnv = 0f; bandLevel.fill(0f)
     }
 
     /**
@@ -202,14 +296,48 @@ class Wraith {
         tapeLp.set(3800f, 0.05f)
         val ticksPerSample = bpm * 96.0 / 60.0 / SRF
         var tk = tick
+        // motion runs with the song when it plays, and on its own clock when it doesn't
+        if (tick != lastTick) clock = tick
+        lastTick = tick
+        val mType = motion.index
+        if (mType == 0) for (b in 0 until nb) { spotT[b] = 1f; bandLit[b] = false }
+        val depth = if (mType == 0) 0f else motionDepth.value
+        val stepBeats = RATES[motionRate.index].toDouble()
+        val sw = swing.value.toDouble()
+        val glideK = exp(-32f / ((0.002f + glide.value * glide.value * 0.3f) * SRF))
+        val pluckAmt = pluck.value
+        val pluckDecay = exp(-1f / (0.006f * SRF))
+        // texture
+        val airAmt = air.value * air.value * 0.12f
+        val drive = 1.3f + grit.value * 6f
+        val gAmt = grain.value
+        val gSize = ((0.02f + grainSize.value * grainSize.value * 0.3f) * SRF).toInt()
+        val dr = drift.value
+        val wd = width.value
 
         var i = 0
         while (i < n) {
             // every 32 samples: how strongly each note is being played sets how much it feeds back
             if ((i and 31) == 0) {
+                if (mType != 0) {
+                    val pos = clock / 96.0 / stepBeats
+                    val si = kotlin.math.floor(pos).toLong(); val loc = pos - si
+                    if (si != lastStep && (si % 2 == 0L || loc >= sw)) { lastStep = si; step(nb) }
+                }
                 var top = 1e-5f
                 for (b in 0 until nb) if (heard[b] > top) top = heard[b]
-                for (b in 0 until nb) { val w = sqrt(heard[b] / top); weight[b] = (1f - fol) + fol * w }
+                for (b in 0 until nb) {
+                    val tgt = 1f - depth * (1f - spotT[b])
+                    spotW[b] = tgt + (spotW[b] - tgt) * glideK
+                    val w = sqrt(heard[b] / top); weight[b] = ((1f - fol) + fol * w) * spotW[b]
+                }
+                if (dr <= 0f && drifted) { drifted = false; for (b in 0 until nb) loopRes[b].set(baseHz[b], baseQ) }
+                if (dr > 0f && (i and 63) == 0) for (b in 0 until nb) {
+                    drifted = true
+                    driftPh[b] += (0.08f + 0.05f * (b % 5)) * 64f / SRF
+                    val ph = driftPh[b] * 2f * PI.toFloat()
+                    loopRes[b].set(baseHz[b] * 2f.pow(dr * 0.22f * sin(ph) / 12f), baseQ * (1f + 0.35f * dr * sin(ph * 0.61f + b)))
+                }
             }
             val x = (l[i] + r[i]) * 0.5f
             // the gate: opens when the sound passes Sensitivity, closes over Dwell
@@ -228,10 +356,19 @@ class Wraith {
                 heard[b] = if (h > heard[b]) 0.9f * heard[b] + 0.1f * h else heardRel * heard[b] + (1 - heardRel) * h
             }
             // the loop: the sound plus what came round last time, through the scale's filters
-            val s = x * 0.6f + y1 * fbMax * gate
-            var y = 0f
-            for (b in 0 until nb) y += loopRes[b].run(s) * weight[b]
-            y = tanh(y * 1.3f) / 1.3f
+            var s = x * 0.6f + y1 * fbMax * gate
+            if (airAmt > 0f) s += (rand() * 2f - 1f) * airAmt * gate
+            // a pluck: a tiny burst into the lit notes only, so they ring out as notes
+            val pk = if (pluckEnv > 1e-4f) (rand() * 2f - 1f) * pluckEnv * pluckAmt * 0.5f * (0.3f + 0.7f * gate) else 0f
+            pluckEnv *= pluckDecay
+            var y = 0f; var side = 0f
+            for (b in 0 until nb) {
+                val o = loopRes[b].run(if (pk != 0f) s + pk * excite[b] else s) * weight[b]
+                y += o
+                if (b and 1 == 0) side += o else side -= o
+                val ao = abs(o); bandLevel[b] = if (ao > bandLevel[b]) ao else bandLevel[b] * 0.9995f
+            }
+            y = tanh(y * drive) / drive
             // keep it centred
             val d = y - dcX + 0.995f * dcY; dcX = y; dcY = d; y = d
             y1 = y
@@ -260,14 +397,36 @@ class Wraith {
                 }
                 4 -> c = tanh(toneHp.run(toneLp.run(c, 0), 1) * (2f + 4f * tAmt)) * 0.5f
             }
-            var cl = c; var cr = c
+            // grains: little windows of what was just sung, scattered back
+            grainBuf[gw] = c
+            if (gAmt > 0f) {
+                var g = 0f
+                for (q in 0 until 4) {
+                    if (gAge[q] >= gLen[q]) {
+                        gAge[q] = 0; gLen[q] = (gSize * (0.6f + rand() * 0.8f)).toInt().coerceAtLeast(64)
+                        gRate[q] = if (gAmt > 0.55f && rand() < (gAmt - 0.55f)) 2f else if (rand() < 0.15f) 0.5f else 1f
+                        gPos[q] = (gw - (rand() * 0.8f + 0.05f) * SRF - gLen[q] * gRate[q]).toDouble()
+                    }
+                    val t = gAge[q].toFloat() / gLen[q]
+                    val wnd = 0.5f - 0.5f * cos(2f * PI.toFloat() * t)
+                    var rp = gPos[q] + gAge[q] * gRate[q]
+                    while (rp < 0) rp += grainBuf.size
+                    val ri = rp.toInt() % grainBuf.size; val rf = (rp - kotlin.math.floor(rp)).toFloat()
+                    g += (grainBuf[ri] + (grainBuf[(ri + 1) % grainBuf.size] - grainBuf[ri]) * rf) * wnd
+                    gAge[q]++
+                }
+                c = c * (1f - gAmt * 0.7f) + g * 0.6f * gAmt
+            }
+            gw++; if (gw >= grainBuf.size) gw = 0
+            val wide = side * wd * 0.9f
+            var cl = c + wide; var cr = c - wide
             if (rType > 0) {
                 val ph = ((tk / 96.0 / rBeats) % 1.0).toFloat()
                 when (rType) {
                     1 -> { val g = 1f - rDepth * (0.5f - 0.5f * cos(2f * PI.toFloat() * ph)); cl *= g; cr *= g }
                     2 -> { val g = if (ph < 0.5f) 1f else 1f - rDepth; chop += (g - chop) * 0.004f; cl *= chop; cr *= chop }
                     3 -> { val g = 1f - rDepth * (1f - ph * ph); cl *= g; cr *= g }
-                    4 -> { wah.set(300f * 10f.pow(rDepth * (0.5f - 0.5f * cos(2f * PI.toFloat() * ph))), 0.75f); val w = wah.run(c, 2); cl = w; cr = w }
+                    4 -> { wah.set(300f * 10f.pow(rDepth * (0.5f - 0.5f * cos(2f * PI.toFloat() * ph))), 0.75f); val w = wah.run(c, 2); cl = w + wide; cr = w - wide }
                     5 -> { val pn = rDepth * sin(2f * PI.toFloat() * ph); cl *= min(1f, 1f - pn); cr *= min(1f, 1f + pn) }
                 }
             }
@@ -312,6 +471,7 @@ class Wraith {
             // a soft ceiling on what Wraith adds, whatever the settings
             l[i] += tanh(cl) * wet; r[i] += tanh(cr) * wet
             tk += ticksPerSample
+            clock += ticksPerSample
             i++
         }
         openness = gate

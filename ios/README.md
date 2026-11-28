@@ -54,4 +54,4 @@ and no non-exempt encryption, so uploads don't stop at export-compliance questio
 
 Still to port from Android: projects and saving, the Jam / Clips bar and
 recording, the sound drawer and presets, sequencers, Pickup's banks and chops,
-Flowers, Clibbins (and the eye, and the hall), audio tracks, MIDI.
+Flowers, the Clip Launcher (and the eye, and the hall), audio tracks, MIDI.
