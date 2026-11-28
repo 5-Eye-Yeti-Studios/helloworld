@@ -39,3 +39,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
+
+dependencies {
+    // the 2D rig format and maths, shared with 5IY Pocket and the game
+    implementation(project(":shared"))
+}

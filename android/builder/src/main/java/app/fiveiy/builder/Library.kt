@@ -36,7 +36,7 @@ class Library(private val ctx: Context, val ws: Workspace) {
 
     companion object {
         val SPRITES = listOf("tiles", "walls", "props", "decor", "characters", "kiosks", "items")
-        val FOLDERS = SPRITES.map { "sprites/$it" } + listOf("sounds", "music", "worlds", "packs")
+        val FOLDERS = SPRITES.map { "sprites/$it" } + listOf("sounds", "music", "worlds", "packs", "models", "rigs")
         const val MAX_PX = 2048; const val MAX_IMG = 8L shl 20; const val MAX_SND = 1L shl 20; const val MAX_MUSIC = 20L shl 20
         private val FRAMES = Regex("_f(\\d{1,2})$")
         private val DENSITY = Regex("@([1-8])x$")

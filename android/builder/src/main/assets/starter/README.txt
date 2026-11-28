@@ -18,6 +18,8 @@ The Builder never changes or deletes your own files.
   worlds/              Your saved worlds (.json). Made by the Builder; back them up.
   packs/               Ready-made sets of sprites, each in its own folder (packs/wildwood/...).
                        Same categories inside; they show in the palette as "pack/name".
+  models/              Rigged 3D models (.glb / .gltf) to turn into 2D rigs (3D ➜ RIG).
+  rigs/                The 2D rigs made from them (.5rig), for 5IY Pocket and the game.
 
 Each folder has its own README with sizes and formats. The short version:
 
