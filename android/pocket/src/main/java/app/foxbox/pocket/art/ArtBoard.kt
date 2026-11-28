@@ -1607,11 +1607,12 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             // the joint in its own terms: swung forwards or back, up or down (out or in), twisted, and its size
             val name = lr.rig.bones[rigSel].name
             val f = JointAxes.frame(lr.rig, rigSel); val an = JointAxes.angles(lr.rig, j, rigSel, f)
-            label(c, "$name · ${f.label1}: ${an[0].roundToInt()}°", sizeBar, 12 * d, 8 * d)
+            label(c, "${f.label1}: ${an[0].roundToInt()}°", sizeBar, 12 * d, 8 * d)
             slider(c, sizeBar, (an[0] + 180f) / 360f)
             label(c, "${f.label2}: ${an[1].roundToInt()}°", opBar, 11 * d, 6 * d)
             slider(c, opBar, (an[1] + 90f) / 180f)
-            label(c, "${f.label3}: ${an[2].roundToInt()}°", twistBar, 11 * d, 6 * d)
+            // the twist slider sits highest in both layouts, so it carries the joint's name
+            label(c, "$name · ${f.label3}: ${an[2].roundToInt()}°", twistBar, 11 * d, 6 * d)
             slider(c, twistBar, (an[2] + 180f) / 360f)
             label(c, "Size: ${"%.2f".format(j.size)}×", smoothBar, 11 * d, 6 * d)
             slider(c, smoothBar, (ln(j.size / 0.25f) / ln(16f)).coerceIn(0f, 1f))
