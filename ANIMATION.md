@@ -43,6 +43,98 @@ flat 2D mannequin keep it.
 holding `rig.json`, `model.bin` and the model's pictures, in `tex/`) to pose, keep poses with and
 send to Pocket. The older flat 2D pieces (below) can still be made, from GLB only.
 
+### Standard poses on realistic characters
+
+The standard poses and moves fit real-proportioned characters (Mixamo- and Meshy-style skeletons),
+not only the mannequin:
+
+- **Facing:** a model that faces away in its file is turned to face the front when it's brought in.
+- **Finding the body:** collarbones, the head (never an eye or jaw bone) and every finger are found
+  by name and by shape.
+- **Elbows and knees** hinge the way they really bend: the upper arm or thigh turns about itself so
+  the joint below never bends sideways. A raised arm lifts its collarbone too.
+- **Hands** curl naturally. Every person's pose and move has a **Hands** slider, from open to fists;
+  Point keeps the first finger straight.
+
+These were checked on four realistic rigged humans (Mixamo and Ready Player Me rigs), from the front
+and the side, in every pose and through the moves.
+
+## Faces: eyes and mouths (3D rigs)
+
+A 3D rig can have a **face**: eyes and a mouth laid on the body's own surface, like transfers that
+follow the curve of the face. They turn, nod and hide behind the nose with the head.
+
+- **Setting it up:** in the Builder (**☺ FACE**), or in Pocket (**Face ☺ › Set up…**).
+- **Eyes**
+  - Found on the head: two dark marks side by side, level, either side of the middle, with light
+    round them. A missed eye is put opposite the one found.
+  - Add (**+ EYE**, then tap the face), take away or drag any eye. There are two to begin with; any
+    number works.
+  - Set their size and height, the coloured ring, the whites, the lids and the lash line, and
+    whether the model's own painted eye is covered with skin first.
+- **Mouth's place:** drag a box across the face. Its skin can cover the model's painted mouth.
+- **A mouth for every sound**
+  - Every vowel and consonant of English speech (as dictionaries spell sounds: AA as in fAther, M,
+    F, TH…), other sounds (a breath, hmm, uh, oh, a laugh, a sigh, a gasp, shh) and feelings
+    (smile, grin, frown, sad, angry, surprised, scared, disgusted, smirk, kiss, tongue out).
+  - Each starts with one of 27 standard mouths. Change any of them to a standard mouth, one made
+    with sliders, one drawn by hand, one from another rig (or the Builder's `mouths/` folder), or a
+    picture. Each mouth has its own size.
+- **Eye expressions:** open, blink, happy, sad, angry, surprised, scared, sleepy, squint, worried,
+  suspicious, and a wink with each eye. Change any with sliders (upper and lower lids, slant, the
+  smiling lower lid, the coloured ring's size, which eyes), make new ones, or draw one.
+
+### In Pocket: Face ☺ on any frame
+
+- **Mouth:** tap a mouth (A, E, O, OO, M B P, F V, smile…) or any sound to key it from this frame.
+  It holds until the next mouth key, as drawn lip sync does, at a size of your choosing.
+- **Eyes:** tap an expression, drag the dot to say where they look, move or resize them along the
+  face, and set **Frames to change**: how many frames the eyes take to get there. **Blink here**
+  closes and opens them.
+- **Undo and copy/paste:** every change is a key, with undo. Copy/paste of several frames carries
+  the mouths and eyes, and the rig's pose on every frame.
+
+## Voice-overs and lip sync (Pocket)
+
+**Face ☺ › Voice-over and lip sync…**
+
+- **Who speaks:** pick the rig (one at a time).
+- **● Record a take from this frame:**
+  1. Four rising beeps count in.
+  2. The animation plays, with the takes already made (wear headphones), while the microphone
+     records.
+  3. Tap to stop, or it stops at the last frame.
+- **Whisper,** running in Termux on the same phone, hears the words and when each was said. Pocket
+  works out each word's sounds and puts the right mouth on each frame: closed lips for M, B, P and
+  lip-on-teeth for F, V are never missed, and the mouth rests in the pauses.
+- **The take's script** is kept with it (who speaks, each line with its time and frames). It can be
+  read, shared, or exported with the others.
+- **Takes:** play one, read its script, work its mouths out again, move it to another frame (its
+  mouths move too), mute it, or delete it.
+- **Playback and export:** takes play with the animation, and go into MP4 exports. **Export** also
+  offers the voice-overs as a WAV and the scripts as text.
+- **Without Whisper:** type the words (Pocket lines them up with your voice), or use rough mouths
+  from loudness.
+- **Eyes** are yours to key, on any frame.
+- **Setting up Whisper:** see `tools/pocket-whisper/README.md`, or **Whisper in Termux…** in Pocket,
+  which saves the helper to Downloads and copies the command.
+
+## Rigging (Builder › 3D ➜ RIG › 🦴 RIGGING)
+
+- **The bones** show over the model. Tap a joint to pick it; what it moves turns orange.
+- **Move a joint:** drag it. Turn the view to move it in depth.
+- **+ BONE** (a jaw, a tail, ears, hair, more fingers…): tap the joint it hangs from, then drag from
+  where it starts to where it ends. It takes over the part of the body round it from the bone above,
+  fading at the edges.
+- **− BONE:** what it moved goes to the bone above. **RENAME** renames the picked bone.
+- **WORK OUT WEIGHTS** gives every point of the body to the nearest bones, on its own side for arms
+  and legs.
+- **RIG AS A PERSON** fits a whole skeleton to a model with none: hips, a back of three, neck, head,
+  collarbones, arms, hands, legs and feet, placed from where the legs part and how far the arms
+  reach. Then the weights are worked out.
+- **Kept poses and moves carry on:** a new bone starts at rest in them, and a removed bone's turn
+  passes to its children. UNDO steps back; SAVE keeps it in the `.5rig`.
+
 ## Flat 2D rigs (the older way)
 
 A **2D rig** is a character cut into pieces: one per bone (upper arm, forearm, head, and so on).
@@ -191,7 +283,31 @@ Measurements are only for looking: they're never drawn into the picture or the e
 
 ## 4. The `.5rig` format (for the game and anything else)
 
-A zip containing:
+5IY's own format: a zip with a different ending (rename one to `.zip` to look inside). It holds a 3D
+rig or a flat 2D one.
+
+**A 3D rig** (`style` "3d" in `rig.json`):
+
+- `rig.json`: the skeleton (each bone's name, parent, joint, end, middle and a few surface points, in
+  metres, y up, facing +z), height, ground point, credit, the kept poses and moves, and its `face`
+  (below).
+- `model.bin`: the model. Every point at rest with its normal, picture coordinates and up to 4 bones
+  holding it (and how much); the triangles by material; the materials (colour, picture,
+  see-through).
+- `tex/`: the model's pictures.
+- `face/`: mouths and eyes drawn by hand or brought in as pictures.
+
+**The `face` in `rig.json`:**
+
+- `eyes`: each with its `spot` (bone, middle, the way out of the surface, up, width and height, and
+  the surface's bulge round it as a 17 × 17 grid, so a moved or bigger eye still follows the face)
+  and its colours.
+- `mouth`: the mouth's spot.
+- `mouths`: each made from numbers (`shape`) or a picture (`file`), with its size.
+- `sounds`: sound → mouth.
+- `looks`: the rig's own eye expressions.
+
+**A flat 2D rig:**
 
 - `rig.json`:
   - the skeleton: each bone's name, parent, and joint / end / middle points in metres (y up,
