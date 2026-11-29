@@ -2230,7 +2230,10 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         val rl = l.rig ?: return
         rigBegin(l); ch(rl.face); rigEnd(l)
         rebuild(l); thumbs.clear(); onionDirty = true; dirty = true; invalidate()
+        facePreview?.invoke()
     }
+    /** The face panel's close-up, redrawn after each change. */
+    private var facePreview: (() -> Unit)? = null
 
     /** The eye key on this frame to change: the one here, or the one in force carried to here. */
     private fun eyeHere(rl: RigLayer): app.foxbox.rig.face.EyeKey =
@@ -2242,6 +2245,14 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         val face = lr.rig.face ?: return
         val dlg = SnesDialog(a, "${lr.rig.name}: face on frame ${frame + 1}", 0.9f)
         val k = app.foxbox.rig.ui.Kit(a, rigTheme)
+        // a close-up of the face on this frame, as it changes
+        val close = app.foxbox.rig.ui.ModelView(a, 0xFF2A2633.toInt()).apply {
+            rig = lr.rig; pictures = lr.pictures3d; head = true; faceDraw = lr.faceDraw
+            minimumHeight = (150 * d).toInt()
+        }
+        fun showFace() { val pz = rl.track.at(frame, rl.base); close.still = pz; close.turn = pz.turn; close.tilt = pz.tilt; close.face = rl.face.state(face, frame); close.invalidate() }
+        showFace(); facePreview = { showFace() }
+        dlg.view(close)
         fun line(views: List<View>) = HorizontalScrollView(a).apply { addView(k.row().apply { views.forEach { v -> with(k) { put(v) } } }) }
         // the mouth
         val quick = listOf("rest" to "Rest", "AA" to "A", "EH" to "E", "IY" to "EE", "OW" to "O", "UW" to "OO", "M" to "M B P", "F" to "F V", "L" to "L", "S" to "S T", "SH" to "SH", "R" to "R",
@@ -2284,7 +2295,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             }
         }
         dlg.view(k.label("Where they look (drag the dot; it's keyed when you let go)", 12f))
-        dlg.view(pad.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (120 * d).toInt()) })
+        dlg.view(pad.apply { minimumHeight = (120 * d).toInt() })
         dlg.view(k.slider({ "Eye size: ${"%.2f".format(it)}×" }, 0.5f, 1.8f, ek.size) { v, up -> if (up) faceDo(l) { it.setEyes(eyeHere(rl).with(size = v)) } })
         dlg.view(k.slider({ "Move across the face: ${"%.2f".format(it)}" }, -0.8f, 0.8f, ek.dx) { v, up -> if (up) faceDo(l) { it.setEyes(eyeHere(rl).with(dx = v)) } })
         dlg.view(k.slider({ "Move up / down the face: ${"%.2f".format(it)}" }, -0.8f, 0.8f, ek.dy) { v, up -> if (up) faceDo(l) { it.setEyes(eyeHere(rl).with(dy = v)) } })
@@ -2293,7 +2304,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         })
         dlg.item("Voice-over and lip sync…", Snes.GREEN) { voiceMenu(l) }
         dlg.item("Set up the face (eyes, a mouth for every sound)…", Snes.YELLOW) { faceSetup(l, lr) }
-        dlg.key("Close", Snes.PURPLE, then = null).show()
+        dlg.key("Close", Snes.PURPLE) { facePreview = null }.show()
     }
 
     // ---- voice-overs
