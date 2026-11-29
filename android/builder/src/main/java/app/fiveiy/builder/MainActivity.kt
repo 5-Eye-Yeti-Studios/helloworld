@@ -56,7 +56,7 @@ class MainActivity : Activity() {
     private fun dpi(v: Float) = dp(v).toInt()
 
     companion object {
-        const val PICK_FOLDER = 1; const val IMPORT = 2; const val STUDIO_IMAGE = 3; const val MODEL = 4
+        const val PICK_FOLDER = 1; const val IMPORT = 2; const val STUDIO_IMAGE = 3; const val MODEL = 4; const val IMAGE = 5
         const val BG = 0xFF14141C.toInt(); const val PANEL = 0xFF22222E.toInt(); const val INK = 0xFF181820.toInt()
         const val GOLD = 0xFFF0CC50.toInt(); const val GREEN = 0xFF48A058.toInt(); const val RED = 0xFFC84848.toInt(); const val BLUE = 0xFF3C6CC8.toInt(); const val PURPLE = 0xFF6048B0.toInt(); const val GREY = 0xFF4A4A5A.toInt()
         val TABS = listOf("tiles" to "Tiles", "walls" to "Walls", "props" to "Props", "decor" to "Decor", "characters" to "Characters", "kiosks" to "Kiosks", "items" to "Items", "sounds" to "Sounds", "music" to "Music")
@@ -112,7 +112,18 @@ class MainActivity : Activity() {
             IMPORT -> importFile(uri)
             STUDIO_IMAGE -> studio?.importImage(uri)
             MODEL -> rigs?.modelPicked(uri)
+            IMAGE -> {
+                val then = imageThen; imageThen = null
+                io.execute { val b = runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull(); main.post { if (b != null) then?.invoke(b) else toast("Couldn't read that picture") } }
+            }
         }
+    }
+
+    private var imageThen: ((ByteArray) -> Unit)? = null
+    /** Lets the person pick a picture anywhere on the phone; hears its bytes. */
+    fun pickImage(then: (ByteArray) -> Unit) {
+        imageThen = then
+        runCatching { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), IMAGE) }
     }
 
     private fun openFolder(tree: Uri) {

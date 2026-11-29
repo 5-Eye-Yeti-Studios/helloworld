@@ -19,12 +19,16 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.TextView
+import android.view.ViewGroup
 import android.widget.Toast
 import app.foxbox.notes.ColorPick
 import app.foxbox.rig.Ease
 import app.foxbox.rig.JointAxes
 import app.foxbox.rig.Pose
+import app.foxbox.rig.face.LipSync
 import app.foxbox.rig.Rig
 import app.foxbox.rig.RigSolver
 import app.foxbox.rig.RigTrack
@@ -64,6 +68,8 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         fun closed()
         /** Let the person choose a rig (.5rig) or a 3D model file (GLB, FBX, USDZ…); `then` gets its bytes and its name. */
         fun pickRig(then: (ByteArray, String) -> Unit) {}
+        /** Ask to use the microphone (for voice-overs); `then` hears whether it may. */
+        fun askMic(then: (Boolean) -> Unit) { then(false) }
     }
 
     private val d = Px.dp(1f)
@@ -151,8 +157,10 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     /** Jumps along the timeline: 1 s, 5 s, 30 s or 1 min of frames at a time. */
     private val STEPS = intArrayOf(1, 5, 30, 60); private var stepIdx = 0
     private fun stepLabel() = when (val sec = STEPS[stepIdx]) { 60 -> "1m"; else -> "${sec}s" }
-    /** Copied frames, in the order they'll be pasted (each: every animated layer's steps). */
-    private var clip: List<Map<Layer, List<Op>>>? = null
+    /** One copied frame: every drawn layer's steps, and every rig's pose, mouth and eyes on it. */
+    private class ClipFrame(val cels: Map<Layer, List<Op>>, val rigs: Map<Layer, Triple<Pose, app.foxbox.rig.face.MouthKey?, app.foxbox.rig.face.EyeKey?>>)
+    /** Copied frames, in the order they'll be pasted. */
+    private var clip: List<ClipFrame>? = null
     private var clipLabel = ""
     /** Choosing frames to copy: 0 not choosing, 1 waiting for the first frame, 2 for the last. */
     private var copyStage = 0; private var copyFirst = -1
@@ -274,6 +282,17 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         c.restore()
         drawUi(c)
         if (guides && doc.kind == ArtDoc.KIND_4K_ASSET && !playing) drawUhdInset(c)
+        recording?.let { rs ->
+            val pos = rs.position()
+            p.color = Snes.RED; c.drawCircle(board.left + 26 * d, board.top + 26 * d, 10 * d, p)
+            txt.color = Color.WHITE; txt.textSize = 15 * d; txt.textAlign = Paint.Align.LEFT
+            c.drawText(if (pos < 0f) "Get ready…" else "Recording ${recLayer?.name ?: ""} · ${LipSync.clock(pos)} · tap to stop", board.left + 44 * d, board.top + 31 * d, txt)
+            txt.textAlign = Paint.Align.CENTER
+            if (pos < 0f) {
+                val n = ((-pos) / 0.5f).toInt() + 1
+                txt.textSize = 96 * d; txt.color = 0xEEFFFFFF.toInt(); c.drawText("${n.coerceIn(1, 4)}", board.centerX(), board.centerY() + 32 * d, txt)
+            }
+        }
         busy?.let { b ->
             p.color = 0xCC000000.toInt(); c.drawRoundRect(board.centerX() - 120 * d, board.centerY() - 26 * d, board.centerX() + 120 * d, board.centerY() + 26 * d, 10 * d, 10 * d, p)
             txt.color = Color.WHITE; txt.textSize = 14 * d; c.drawText(b, board.centerX(), board.centerY() + 5 * d, txt)
@@ -495,7 +514,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             xf != null -> listOf("Apply", "Reset", "", "", "", "", "Cancel")
             placing != null -> listOf("Place", "Size…", "Shape…", "Fit", "Fill", "Cancel")
             sel != null -> listOf("Remove", "Keep only", "To new layer", "Turn / size", if (selLoop != null) "Tighter" else "", if (selLoop != null) "Looser" else "", "Cancel")
-            tool == Tool.RIG && rigLayer() != null -> listOf(if (rigLayer()!!.rig!!.track.keyAt(frame) != null) "◆ Keyed" else "◇ Key", "Ease…", "Mirror", "Poses…", "Reset…", "Delete", "More…")
+            tool == Tool.RIG && rigLayer() != null -> listOf(if (rigLayer()!!.rig!!.track.keyAt(frame) != null) "◆ Keyed" else "◇ Key", "Ease…", "Mirror", "Poses…", "Reset…", "Face ☺", "More…")
             tool == Tool.RIG -> listOf("Bring in a rig…")
             tool == Tool.MEASURE -> doc.measure.let { m -> listOf("Set scale…", "Units: ${m.unit}", "+ ─ Guide", "+ │ Guide", if (m.grid) "Grid ✓" else "Grid", if (m.lineUp) "Line-up ✓" else "Line-up", "More…") }
             else -> emptyList()
@@ -527,6 +546,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (busy != null) return true
+        if (recording != null) { if (e.actionMasked == MotionEvent.ACTION_DOWN) finishRecording(); return true }
         if (playing && e.actionMasked == MotionEvent.ACTION_DOWN && board.contains(e.x, e.y)) { stopPlay(); return true }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -1233,7 +1253,10 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         copyStage = 0; copyFirst = -1
         // first → last, in that order: picking an earlier frame as the last runs them backwards
         val order = if (a <= b) (a..b).toList() else (a downTo b).toList()
-        clip = order.map { fr -> doc.layers.filter { it.animated }.associateWith { l -> ArrayList(l.cel(fr)) as List<Op> } }
+        clip = order.map { fr ->
+            ClipFrame(doc.layers.filter { it.animated && it.rig == null }.associateWith { l -> ArrayList(l.cel(fr)) as List<Op> },
+                doc.layers.filter { it.rig != null }.associateWith { l -> val rl = l.rig!!; Triple(rl.track.at(fr, rl.base), rl.face.mouthAt(fr), rl.face.eyesAt(fr)) })
+        }
         clipLabel = if (order.size == 1) "frame ${a + 1}" else "frames ${a + 1}–${b + 1}${if (a > b) " (backwards)" else ""}"
         toast("Copied $clipLabel: Paste puts ${if (order.size == 1) "it" else "them"} after the frame on screen")
         invalidate()
@@ -1245,13 +1268,40 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         val c = clip ?: return toast("Copy some frames first")
         stopPlay()
         val at = frame + 1
+        val rigs = doc.layers.filter { it.rig != null }
+        val before = rigs.associateWith { it.rig!!.snapshot() }
         fun put() {
-            for ((k, fr) in c.withIndex()) { doc.insertFrame(at + k, null); for ((l, ops) in fr) if (l in doc.layers) l.cel(at + k).addAll(ops) }
-            thumbs.clear(); onionDirty = true
+            // what each rig does on the frames either side stays as it was: they're keyed before the new frames go in
+            val after = rigs.associateWith { l -> val rl = l.rig!!; Triple(rl.track.at(at, rl.base), rl.face.mouthAt(at), rl.face.eyesAt(at)) }
+            for (l in rigs) { val rl = l.rig!!; if (rl.track.keyAt(at - 1) == null) rl.track.set(at - 1, rl.track.at(at - 1, rl.base)) }
+            for ((k, fr) in c.withIndex()) {
+                doc.insertFrame(at + k, null)
+                for ((l, ops) in fr.cels) if (l in doc.layers) l.cel(at + k).addAll(ops)
+                for ((l, st) in fr.rigs) {
+                    val rl = l.rig ?: continue
+                    if (l !in doc.layers) continue
+                    rl.track.set(at + k, st.first, Ease.LINEAR)
+                    rl.face.setMouth(app.foxbox.rig.face.MouthKey(at + k, st.second?.what ?: "s:${app.foxbox.rig.face.Sounds.REST}", st.second?.scale ?: 1f))
+                    st.third?.let { e -> rl.face.setEyes(app.foxbox.rig.face.EyeKey(at + k, e.look, e.gx, e.gy, e.size, e.dx, e.dy, 0)) }
+                }
+            }
+            // and the frame after them carries on as before
+            val next = at + c.size
+            if (next < doc.frames) for ((l, st) in after) {
+                val rl = l.rig ?: continue
+                if (rl.track.keyAt(next) == null) rl.track.set(next, st.first)
+                if (rl.face.mouthKey(next) == null) rl.face.setMouth(app.foxbox.rig.face.MouthKey(next, st.second?.what ?: "s:${app.foxbox.rig.face.Sounds.REST}", st.second?.scale ?: 1f))
+                if (rl.face.eyeKey(next) == null) st.third?.let { e -> rl.face.setEyes(app.foxbox.rig.face.EyeKey(next, e.look, e.gx, e.gy, e.size, e.dx, e.dy, 0)) }
+            }
+            thumbs.clear(); onionDirty = true; for (l in doc.layers) if (l.animated) rebuild(l)
         }
         put()
         did(object : Act() {
-            override fun undo() { repeat(c.size) { doc.deleteFrame(at) }; thumbs.clear(); if (frame >= doc.frames) frame = doc.frames - 1; for (l in doc.layers) if (l.animated) rebuild(l); onionDirty = true }
+            override fun undo() {
+                repeat(c.size) { doc.deleteFrame(at) }
+                for ((l, snap) in before) l.rig?.restore(snap, loaded(l)?.rig?.bones?.size ?: 0)
+                thumbs.clear(); if (frame >= doc.frames) frame = doc.frames - 1; for (l in doc.layers) if (l.animated) rebuild(l); onionDirty = true
+            }
             override fun redo() { put() }
         })
         goFrame(at)
@@ -1262,12 +1312,13 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     private fun deleteFrameAt(f: Int) {
         if (doc.frames < 2) { toast("An animation needs at least one frame"); return }
         stopPlay()
-        val rigsBefore = doc.layers.mapNotNull { l -> l.rig?.let { it to it.track.copy() } }
+        val rigsBefore = doc.layers.mapNotNull { l -> l.rig?.let { Triple(it, it.snapshot(), loaded(l)?.rig?.bones?.size ?: 0) } }
+        val voiceBefore = doc.layers.mapNotNull { l -> l.rig?.let { r -> r to r.voice.map { it.start } } }
         var removed = doc.deleteFrame(f)
         fun after() { thumbs.clear(); frame = frame.coerceAtMost(doc.frames - 1); for (l in doc.layers) if (l.animated) rebuild(l); onionDirty = true }
         after()
         did(object : Act() {
-            override fun undo() { doc.frames++; for ((l, cel) in removed) l.cels.add(f.coerceAtMost(l.cels.size), cel); for ((rl, t) in rigsBefore) rl.track = t.copy(); frame = f; after() }
+            override fun undo() { doc.frames++; for ((l, cel) in removed) l.cels.add(f.coerceAtMost(l.cels.size), cel); for ((rl, snap, n) in rigsBefore) rl.restore(snap, n); for ((rl, st) in voiceBefore) rl.voice.forEachIndexed { i, v -> st.getOrNull(i)?.let { v.start = it } }; frame = f; after() }
             override fun redo() { removed = doc.deleteFrame(f); after() }
         })
         toast("Frame ${f + 1} deleted (Undo brings it back)")
@@ -1275,7 +1326,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     }
 
     private fun moveFrame(i: Int, j: Int) {
-        fun swap() { for (l in doc.layers) if (l.animated) { l.cel(max(i, j)); java.util.Collections.swap(l.cels, i, j); l.rig?.track?.swapFrames(i, j) }; thumbs.clear(); for (l in doc.layers) if (l.animated) rebuild(l); onionDirty = true }
+        fun swap() { for (l in doc.layers) if (l.animated) { l.cel(max(i, j)); java.util.Collections.swap(l.cels, i, j); l.rig?.track?.swapFrames(i, j); l.rig?.face?.swapFrames(i, j) }; thumbs.clear(); for (l in doc.layers) if (l.animated) rebuild(l); onionDirty = true }
         swap(); frame = j; for (l in doc.layers) if (l.animated) rebuild(l)
         did(object : Act() { override fun undo() { swap() }; override fun redo() { swap() } })
         invalidate()
@@ -1305,20 +1356,31 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     private val tick = object : Runnable {
         override fun run() {
             if (!playing) return
+            val vp = voicePlay
+            if (vp != null && vp.any) {
+                // the voice-overs' clock leads: the frame is wherever the sound has got to
+                val f = playFrom + (vp.position() * doc.fps).toInt()
+                if (f >= playFrames.size) { vp.stop(); playFrom = 0; voicePlay = VoicePlayer(doc, 0).also { it.start() }; playAt = 0 } else playAt = f
+                invalidate(); main.postDelayed(this, 15L); return
+            }
             playAt = (playAt + 1) % max(1, playFrames.size); invalidate()
             main.postDelayed(this, (1000L / doc.fps))
         }
     }
+    private var voicePlay: VoicePlayer? = null
+    private var playFrom = 0
     private fun startPlay() {
         if (doc.frames < 2) { toast("Add a frame first (+ frame)"); return }
         busy = "Getting the frames ready…"; invalidate()
         val s = min(1f, min(board.width() / doc.w, board.height() / doc.h))
         Thread {
             val list = (0 until doc.frames).map { Exporter.frame(doc, it, s) }
-            main.post { busy = null; playFrames = list; playAt = frame; playing = true; main.postDelayed(tick, 1000L / doc.fps); invalidate() }
+            val vp = runCatching { VoicePlayer(doc, frame) }.getOrNull()
+            main.post { busy = null; playFrames = list; playAt = frame; playFrom = frame; playing = true; voicePlay = vp?.also { it.start() }; main.postDelayed(tick, 1000L / doc.fps); invalidate() }
         }.start()
     }
     private fun stopPlay() {
+        voicePlay?.stop(); voicePlay = null
         if (!playing) return
         playing = false; main.removeCallbacks(tick)
         playFrames.forEach { it.recycle() }; playFrames = emptyList(); invalidate()
@@ -1331,8 +1393,19 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             opts += "Animated GIF…"; opts += "Video: MP4…"; opts += "Video: WebM…"
             opts += "PNG sequence (a zip of numbered frames)"; opts += "Sprite sheet (all frames in one PNG)"
         }
+        val voiced = doc.layers.any { l -> l.rig?.voice?.isNotEmpty() == true }
+        val voiceAt = if (voiced) opts.size else -10
+        if (voiced) { opts += "The voice-overs (a WAV, as long as the animation)"; opts += "The scripts (text)" }
         SnesDialog.choose(a, "Export ${doc.w} × ${doc.h}", opts) { i ->
             when (i) {
+                voiceAt -> runExport { cache, name ->
+                    val f = File(cache, "$name voice.wav"); Voice.writeWav(f, Voice.mix(doc, 0, doc.frames.toFloat() / doc.fps), Voice.RATE); save(f, "$name voice.wav", "audio/wav")
+                }
+                voiceAt + 1 -> runExport { cache, name ->
+                    val f = File(cache, "$name scripts.txt")
+                    f.writeText(doc.layers.flatMap { l -> l.rig?.voice?.map { t -> runCatching { t.script(doc.dir).readText() }.getOrDefault("${l.name}: ${t.text}") } ?: emptyList() }.joinToString("\n\n"))
+                    save(f, "$name scripts.txt", "text/plain")
+                }
                 0 -> runExport { cache, name -> val f = File(cache, "$name.png"); Exporter.png(doc, frame, f); save(f, "$name frame ${frame + 1}.png", "image/png") }
                 1 -> SnesDialog.choose(a, "Animated GIF", listOf("Loop forever", "Play once, straight through")) { k -> exportGif(loop = k == 0) }
                 2, 3 -> videoMenu(webm = i == 3)
@@ -1426,18 +1499,18 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         if (!dragging) { thumbs.clear(); onionDirty = true }
     }
 
-    private fun rigBegin(l: Layer) { rigBefore = l.rig!!.track.toJson().toString() }
+    private fun rigBegin(l: Layer) { rigBefore = l.rig!!.snapshot() }
     private fun rigEnd(l: Layer) {
         val before = rigBefore ?: return; rigBefore = null
         val rl = l.rig ?: return
         rebuild(l); thumbs.clear(); onionDirty = true
-        val after = rl.track.toJson().toString()
+        val after = rl.snapshot()
         if (before == after) return
         val n = loaded(l)?.rig?.bones?.size ?: 0
-        fun put(s: String) { rl.track = RigTrack.fromJson(JSONArray(s), n); if (l in doc.layers) rebuild(l); thumbs.clear(); onionDirty = true }
+        fun put(s: String) { rl.restore(s, n); if (l in doc.layers) rebuild(l); thumbs.clear(); onionDirty = true }
         did(object : Act() { override fun undo() { put(before) }; override fun redo() { put(after) } })
     }
-    private fun rigCancel() { val l = rigLayer() ?: return; rigBefore?.let { b -> l.rig!!.track = RigTrack.fromJson(JSONArray(b), loaded(l)?.rig?.bones?.size ?: 0); rebuild(l) }; rigBefore = null; rigDrag = 0 }
+    private fun rigCancel() { val l = rigLayer() ?: return; rigBefore?.let { b -> l.rig!!.restore(b, loaded(l)?.rig?.bones?.size ?: 0); rebuild(l) }; rigBefore = null; rigDrag = 0 }
 
     /** The box round the whole rig (art pixels), from where its pieces land now. */
     private fun rigBox(lr: LoadedRig, pz: Pose): RectF? {
@@ -1726,6 +1799,29 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
                 }
                 rigPut(l, pz); rigSel = -1; invalidate()
             }
+            // a face set up on the mannequin, a mouth and an expression keyed, and the face panel open
+            "face", "faceset", "voice" -> bringMannequin {
+                val l = rigLayer() ?: return@bringMannequin; val lr = loaded(l) ?: return@bringMannequin
+                fun go(lr2: LoadedRig) {
+                    when (what) {
+                        "face" -> { faceDo(l) { f -> f.setMouth(app.foxbox.rig.face.MouthKey(frame, "s:AA")); f.setEyes(app.foxbox.rig.face.EyeKey(frame, "happy", 0.4f, 0.2f, change = 0)) }; facePanel(l, lr2) }
+                        "faceset" -> faceSetup(l, lr2)
+                        else -> voiceMenu(l)
+                    }
+                }
+                if (lr.rig.face != null) { go(lr); return@bringMannequin }
+                busy = "Finding the face…"; invalidate()
+                Thread {
+                    val found = runCatching { app.foxbox.rig.face.FaceFind.find(lr.rig, lr.rig.model!!, lr.pictures3d) }.getOrNull()
+                    main.post {
+                        busy = null
+                        val face = app.foxbox.rig.face.Face.standard()
+                        found?.let { face.eyes += it.eyes; face.mouth = it.mouth }
+                        val lr2 = RigLibrary.update(lr.id, lr.rig.with().also { it.face = face }) ?: lr
+                        rebuild(l); invalidate(); go(lr2)
+                    }
+                }.start()
+            }
             "measure" -> {
                 tool = Tool.MEASURE
                 val m = doc.measure
@@ -1788,7 +1884,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
                     }
                 }
             }
-            5 -> deleteRig(l)
+            5 -> faceMenu(l, lr)
             4 -> {
                 val opts = mutableListOf<Pair<String, () -> Unit>>()
                 if (rigSel in lr.rig.bones.indices) opts += "Reset ${lr.rig.bones[rigSel].name}" to { val pz = rigPose(l); pz.joints[rigSel].set(app.foxbox.rig.Joint()); rigPut(l, pz) }
@@ -1822,6 +1918,9 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         }
         dlg.item("Bring in a move: walk, run, jump… (with sliders)…", Snes.GREEN) { rigLibrary(l, 1) }
         if (lr.rig.moves.isNotEmpty() || lr.rig.poses.isNotEmpty()) dlg.item("Poses and moves kept with this rig (${lr.rig.poses.size + lr.rig.moves.size})…", Snes.GREEN) { rigLibrary(l, 2) }
+        dlg.item("Face: eyes and mouth on this frame…", Snes.GREEN) { faceMenu(l, lr) }
+        dlg.item("Voice-over and lip sync…", Snes.GREEN) { voiceMenu(l) }
+        dlg.item("Set up its face (eyes, a mouth for every sound)…", Snes.GREEN) { faceSetup(l, lr) }
         dlg.item("Copy this frame onto a drawing layer (to draw over)", Snes.accent(1)) { bakeFrame(l) }
         dlg.item("About this rig", Snes.accent(2)) {
             SnesDialog.ask(a, lr.rig.name, (lr.rig.model?.let { m -> "A 3D model, drawn live: ${m.triangles} triangles · ${lr.rig.bones.size} joints · ${"%.2f".format(lr.rig.height)} m tall" }
@@ -2081,6 +2180,310 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             tool == Tool.RIG && rigSel >= 0 -> { rigSel = -1; invalidate() }
             else -> finish()
         }
+    }
+
+    // =====================================================================================
+    // The face: keys on frames, setting it up, and voice-overs with lip sync
+    // =====================================================================================
+
+    /** The shared rig screens in Pocket's colours. */
+    private val rigTheme by lazy {
+        app.foxbox.rig.ui.Theme(0xFF26242F.toInt(), 0xFF5E5E6E.toInt(), 0xFFEDEDF2.toInt(), Snes.INK, Snes.YELLOW, Snes.GREEN, Snes.RED, 0xFF2E86C1.toInt(), Snes.PURPLE, 0xFF8E8E9C.toInt(), Px.body, Px.body)
+    }
+
+    private fun faceMenu(l: Layer, lr: LoadedRig) {
+        if (lr.rig.model == null) { toast("Faces are for 3D models: bring one in (GLB, FBX or USDZ)"); return }
+        if (lr.rig.face == null) {
+            SnesDialog.ask(a, "${lr.rig.name}'s face", "It has no face set up yet: Pocket finds its eyes and mouth, then every sound (each vowel and consonant, a breath, a laugh, a smile…) gets a mouth. The Builder can set it up too and send it along.",
+                "Not now" to null, "Set it up" to { faceSetup(l, lr) })
+            return
+        }
+        facePanel(l, lr)
+    }
+
+    /** The shared face screen, keeping what it makes in Pocket's copy of the rig. */
+    private fun faceSetup(l: Layer, lr: LoadedRig) {
+        if (lr.rig.model == null) { toast("Faces are for 3D models: bring one in (GLB, FBX or USDZ)"); return }
+        val others = RigLibrary.list().filter { it.id != lr.id }
+        app.foxbox.rig.ui.FaceEditor.show(a, rigTheme, lr.rig, lr.pictures3d, object : app.foxbox.rig.ui.FaceHost {
+            override fun picture(file: String) = lr.facePicture(file)
+            override fun others() = others.map { it.name }
+            override fun mouthsOf(i: Int): List<Pair<app.foxbox.rig.face.Mouth, app.foxbox.rig.model.Picture?>> {
+                val o = RigLibrary.load(others[i].id) ?: return emptyList()
+                return o.rig.face?.mouths?.map { m -> m to m.file?.let { o.facePicture(it) } } ?: emptyList()
+            }
+            override fun pickPicture(then: (ByteArray) -> Unit) = host.pickImage { b ->
+                val bo = java.io.ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.PNG, 100, bo); then(bo.toByteArray())
+            }
+            override fun save(face: app.foxbox.rig.face.Face, files: Map<String, ByteArray>, done: () -> Unit) {
+                val nr = lr.rig.with().also { it.face = face }
+                RigLibrary.update(lr.id, nr, files)
+                for (x in doc.layers) if (x.rig?.rigId == lr.id) rebuild(x)
+                thumbs.clear(); onionDirty = true; invalidate(); done()
+                toast("${lr.rig.name}'s face is set up: Face ☺ keys mouths and eyes on frames; Voice-over lip-syncs")
+            }
+        })
+    }
+
+    /** Changes this frame's face, as one undo step. */
+    private fun faceDo(l: Layer, ch: (app.foxbox.rig.face.FaceTrack) -> Unit) {
+        val rl = l.rig ?: return
+        rigBegin(l); ch(rl.face); rigEnd(l)
+        rebuild(l); thumbs.clear(); onionDirty = true; dirty = true; invalidate()
+    }
+
+    /** The eye key on this frame to change: the one here, or the one in force carried to here. */
+    private fun eyeHere(rl: RigLayer): app.foxbox.rig.face.EyeKey =
+        rl.face.eyeKey(frame) ?: (rl.face.eyesAt(frame) ?: app.foxbox.rig.face.EyeKey(frame)).at(frame).with(change = rl.face.change)
+
+    /** Mouths and eyes on this frame: tap a mouth or an expression, look round with the pad, size and move the eyes. */
+    private fun facePanel(l: Layer, lr: LoadedRig) {
+        val rl = l.rig ?: return
+        val face = lr.rig.face ?: return
+        val dlg = SnesDialog(a, "${lr.rig.name}: face on frame ${frame + 1}", 0.9f)
+        val k = app.foxbox.rig.ui.Kit(a, rigTheme)
+        fun line(views: List<View>) = HorizontalScrollView(a).apply { addView(k.row().apply { views.forEach { v -> with(k) { put(v) } } }) }
+        // the mouth
+        val quick = listOf("rest" to "Rest", "AA" to "A", "EH" to "E", "IY" to "EE", "OW" to "O", "UW" to "OO", "M" to "M B P", "F" to "F V", "L" to "L", "S" to "S T", "SH" to "SH", "R" to "R",
+            "smile" to "Smile", "grin" to "Grin", "frown" to "Frown", "sad" to "Sad", "angry" to "Angry", "surprised" to "Wow", "laugh" to "Laugh")
+        val mk = rl.face.mouthAt(frame)
+        dlg.view(k.label("Mouth (from this frame on, until the next mouth key)" + (if (rl.face.mouthKey(frame) != null) " · keyed here" else ""), 12f))
+        dlg.view(line(quick.map { (snd, name) -> k.button(name, if (mk?.what == "s:$snd") rigTheme.gold else rigTheme.panel) { faceDo(l) { it.setMouth(app.foxbox.rig.face.MouthKey(frame, "s:$snd", mk?.scale ?: 1f)) }; dlg.dismiss(); facePanel(l, lr) } } +
+            k.button("All sounds…", rigTheme.blue) {
+                val all = app.foxbox.rig.face.Sounds.ALL.map { "s:${it.key}" to it.name } + face.mouths.map { "m:${it.id}" to "Mouth: ${it.name}" }
+                SnesDialog.choose(a, "Mouth on frame ${frame + 1}", all.map { it.second }) { i -> faceDo(l) { it.setMouth(app.foxbox.rig.face.MouthKey(frame, all[i].first, mk?.scale ?: 1f)) }; dlg.dismiss(); facePanel(l, lr) }
+            } + k.button("No key here", rigTheme.grey) { faceDo(l) { it.mouth.removeAll { m -> m.frame == frame } }; dlg.dismiss(); facePanel(l, lr) }))
+        dlg.view(k.slider({ "Mouth size: ${"%.2f".format(it)}×" }, 0.4f, 2f, mk?.scale ?: 1f) { v, up -> if (up) faceDo(l) { it.setMouth(app.foxbox.rig.face.MouthKey(frame, mk?.what ?: "s:rest", v)) } })
+        // the eyes
+        val ek = eyeHere(rl)
+        dlg.view(k.label("Eyes" + (if (rl.face.eyeKey(frame) != null) " · keyed here" else "") + " (a change takes ${ek.change} frame${if (ek.change == 1) "" else "s"})", 12f))
+        dlg.view(line(face.allLooks.map { lk -> k.button(lk.name, if (ek.look == lk.id) rigTheme.gold else rigTheme.panel) { faceDo(l) { it.setEyes(eyeHere(rl).with(look = lk.id)) }; dlg.dismiss(); facePanel(l, lr) } } +
+            k.button("Blink here", rigTheme.blue) {
+                faceDo(l) { t ->
+                    val now = eyeHere(rl)
+                    t.setEyes(now.with(look = "blink", change = 1))
+                    if (frame + 3 < doc.frames && t.eyeKey(frame + 3) == null) t.setEyes(now.at(frame + 3).with(change = 1))
+                }
+                toast("A blink on frame ${frame + 1}, open again on ${frame + 4}")
+            } + k.button("No key here", rigTheme.grey) { faceDo(l) { it.eyes.removeAll { e -> e.frame == frame } }; dlg.dismiss(); facePanel(l, lr) }))
+        // where they look: drag the dot
+        val pad = object : View(a) {
+            var gx = ek.gx; var gy = ek.gy
+            val pp = Paint(Paint.ANTI_ALIAS_FLAG)
+            override fun onDraw(c: Canvas) {
+                pp.color = 0xFF3A3846.toInt(); c.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), 12f, 12f, pp)
+                pp.color = 0x55FFFFFF; c.drawLine(width / 2f, 0f, width / 2f, height.toFloat(), pp); c.drawLine(0f, height / 2f, width.toFloat(), height / 2f, pp)
+                pp.color = Snes.YELLOW; c.drawCircle(width / 2f + gx * width / 2.4f, height / 2f - gy * height / 2.4f, 12 * d, pp)
+            }
+            override fun onTouchEvent(e: MotionEvent): Boolean {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                gx = ((e.x / width) * 2f - 1f).coerceIn(-1f, 1f) * 1.2f; gy = (1f - (e.y / height) * 2f).coerceIn(-1f, 1f) * 1.2f
+                gx = gx.coerceIn(-1f, 1f); gy = gy.coerceIn(-1f, 1f); invalidate()
+                if (e.actionMasked == MotionEvent.ACTION_UP) faceDo(l) { it.setEyes(eyeHere(rl).with(gx = gx, gy = gy)) }
+                return true
+            }
+        }
+        dlg.view(k.label("Where they look (drag the dot; it's keyed when you let go)", 12f))
+        dlg.view(pad.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (120 * d).toInt()) })
+        dlg.view(k.slider({ "Eye size: ${"%.2f".format(it)}×" }, 0.5f, 1.8f, ek.size) { v, up -> if (up) faceDo(l) { it.setEyes(eyeHere(rl).with(size = v)) } })
+        dlg.view(k.slider({ "Move across the face: ${"%.2f".format(it)}" }, -0.8f, 0.8f, ek.dx) { v, up -> if (up) faceDo(l) { it.setEyes(eyeHere(rl).with(dx = v)) } })
+        dlg.view(k.slider({ "Move up / down the face: ${"%.2f".format(it)}" }, -0.8f, 0.8f, ek.dy) { v, up -> if (up) faceDo(l) { it.setEyes(eyeHere(rl).with(dy = v)) } })
+        dlg.view(k.slider({ "Frames to change: ${it.roundToInt()}" }, 0f, 24f, ek.change.toFloat()) { v, up ->
+            if (up) faceDo(l) { t -> t.change = v.roundToInt(); if (t.eyeKey(frame) != null) t.setEyes(eyeHere(rl).with(change = v.roundToInt())) }
+        })
+        dlg.item("Voice-over and lip sync…", Snes.GREEN) { voiceMenu(l) }
+        dlg.item("Set up the face (eyes, a mouth for every sound)…", Snes.YELLOW) { faceSetup(l, lr) }
+        dlg.key("Close", Snes.PURPLE, then = null).show()
+    }
+
+    // ---- voice-overs
+    private var recording: VoiceSession? = null
+    private var recLayer: Layer? = null
+    private var recStart = 0
+    private val recTick = object : Runnable {
+        override fun run() {
+            val rs = recording ?: return
+            val pos = rs.position()
+            if (pos >= 0f) {
+                val f = recStart + (pos * doc.fps).toInt()
+                if (f >= doc.frames) { finishRecording(); return }
+                playAt = f - recStart
+            }
+            invalidate(); main.postDelayed(this, 15L)
+        }
+    }
+
+    /** Takes: who speaks (one rig at a time), record a take, and every take's script, mouths, place and sound. */
+    private fun voiceMenu(l0: Layer) {
+        val speakers = doc.layers.filter { it.rig != null && loaded(it)?.rig?.model != null }
+        if (speakers.isEmpty()) { toast("Voice-overs are for 3D models: bring one in first"); return }
+        val l = if (l0 in speakers) l0 else speakers[0]
+        val rl = l.rig!!; val lr = loaded(l) ?: return
+        val dlg = SnesDialog(a, "Voice-over: ${l.name}", 0.8f)
+        val status = TextView(a).apply { text = "Whisper (in Termux): checking…"; setTextColor(Snes.INK); textSize = 13f; typeface = Px.body; setPadding((8 * d).toInt(), (4 * d).toInt(), (8 * d).toInt(), (4 * d).toInt()) }
+        dlg.view(status)
+        Thread { val w = Whisper.ping(); main.post { status.text = if (w != null) "Whisper is ready in Termux ($w): mouths are worked out from the words." else "Whisper isn't answering: start pocket_whisper.py in Termux (Whisper in Termux… below), or Pocket works out rough mouths without it." } }.start()
+        if (speakers.size > 1) dlg.item("Who speaks: ${l.name} (only one at a time; tap to change)", Snes.YELLOW) { dlg.dismiss(); SnesDialog.choose(a, "Who speaks?", speakers.map { it.name }) { i -> voiceMenu(speakers[i]) } }
+        if (lr.rig.face == null) dlg.item("${lr.rig.name} has no face yet: set it up first…", Snes.RED) { dlg.dismiss(); faceSetup(l, lr) }
+        else dlg.item("● Record a take from frame ${frame + 1} (4 beeps count in)", Snes.RED) { dlg.dismiss(); startRecording(l) }
+        rl.voice.forEachIndexed { i, t ->
+            val words = t.text.ifBlank { "(no words)" }
+            dlg.item("${t.name} · frame ${t.start + 1} · ${"%.1f".format(t.seconds)} s${if (t.muted) " · muted" else ""} · “${words.take(36)}${if (words.length > 36) "…" else ""}”", Snes.accent(i)) { dlg.dismiss(); takeMenu(l, t) }
+        }
+        dlg.item("Whisper in Termux…", Snes.accent(2)) { whisperSetup() }
+        dlg.item("How do voice-overs work?", Snes.accent(3)) {
+            SnesDialog.ask(a, "Voice-overs", "Pick who speaks (one rig at a time), then Record: four rising beeps count in, the animation plays (with the takes already made, so headphones are best) and the microphone records. Tap to stop, or it stops at the last frame.\n\n" +
+                "Whisper, running in Termux on this phone, hears the words and when each was said; Pocket puts the right mouth on each frame (every vowel and consonant has its mouth, set in the face's setup) and writes the take's script. Without Whisper, type the words and Pocket lines them up with your voice, or it moves the mouth by loudness.\n\n" +
+                "Eyes are yours to key: Face ☺ on any frame. Takes play with the animation and go into MP4s.", "OK" to null)
+        }
+        dlg.key("Close", Snes.PURPLE, then = null).show()
+    }
+
+    private fun takeMenu(l: Layer, t: VoiceTake) {
+        val rl = l.rig ?: return
+        val dlg = SnesDialog(a, t.name)
+        dlg.item("▶ Play it with the animation (from frame ${t.start + 1})", Snes.GREEN) { goFrame(t.start); startPlay() }
+        dlg.item("The script…", Snes.YELLOW) {
+            val txt = runCatching { t.script(doc.dir).readText() }.getOrDefault(t.text)
+            SnesDialog.ask(a, "${t.name}: script", txt, "Close" to null, "Share" to {
+                runCatching { a.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_SUBJECT, "${doc.title} · ${t.name}").putExtra(android.content.Intent.EXTRA_TEXT, txt), "Share the script")) }
+            })
+        }
+        dlg.item("Work out the mouths again (Whisper)", Snes.accent(0)) { relisten(l, t, null) }
+        dlg.item("Type the words, and line them up with the voice…", Snes.accent(1)) {
+            SnesDialog.text(a, "What's said in ${t.name}", t.text) { typed -> relisten(l, t, typed) }
+        }
+        dlg.item("Rough mouths from loudness", Snes.accent(2)) { relisten(l, t, "") }
+        dlg.item("Move it to frame ${frame + 1}", Snes.accent(3)) {
+            val shift = frame - t.start
+            faceDo(l) { f -> val keys = f.mouth.filter { it.frame >= t.start && it.frame < t.start + (t.seconds * doc.fps).toInt() + 3 }; f.mouth.removeAll(keys.toSet()); keys.forEach { f.setMouth(it.at(it.frame + shift)) } }
+            t.start = frame; dirty = true; toast("${t.name} starts on frame ${frame + 1} now (its mouths moved with it)")
+        }
+        dlg.item(if (t.muted) "Unmute it" else "Mute it (the mouths stay)", Snes.accent(0)) { t.muted = !t.muted; dirty = true }
+        dlg.item("Delete the take (and its mouths)", Snes.RED) {
+            faceDo(l) { it.clearMouth(t.start, t.start + (t.seconds * doc.fps).toInt() + 2) }
+            rl.voice.remove(t); runCatching { t.wav(doc.dir).delete(); t.script(doc.dir).delete() }; dirty = true
+            toast("${t.name} deleted")
+        }
+        dlg.key("Close", Snes.PURPLE, then = null).show()
+    }
+
+    private fun startRecording(l: Layer) {
+        host.askMic { ok ->
+            if (!ok) { toast("Pocket needs the microphone to record a voice-over"); return@askMic }
+            stopPlay()
+            busy = "Getting the frames ready…"; invalidate()
+            val start = frame
+            val s = min(1f, min(board.width() / doc.w, board.height() / doc.h))
+            Thread {
+                val list = runCatching { (start until doc.frames).map { Exporter.frame(doc, it, s) } }.getOrDefault(emptyList())
+                val behind = runCatching { Voice.mix(doc, start, (doc.frames - start).toFloat() / doc.fps + 1f) }.getOrDefault(ShortArray(0))
+                main.post {
+                    busy = null
+                    if (list.isEmpty()) { toast("Couldn't get the frames ready"); return@post }
+                    val rs = VoiceSession(4, 0.5f, behind)
+                    val ok2 = runCatching { rs.start() }
+                    if (ok2.isFailure) { list.forEach { it.recycle() }; toast("Couldn't record: ${ok2.exceptionOrNull()?.message}"); return@post }
+                    playFrames = list; playAt = 0; playing = true; recording = rs; recLayer = l; recStart = start
+                    main.post(recTick); invalidate()
+                }
+            }.start()
+        }
+    }
+
+    /** Recording ends (tapped, or the last frame): the take is kept and its words heard. */
+    private fun finishRecording() {
+        val rs = recording ?: return
+        val l = recLayer ?: return
+        recording = null; recLayer = null; main.removeCallbacks(recTick)
+        playing = false; playFrames.forEach { it.recycle() }; playFrames = emptyList()
+        val pcm = rs.stop()
+        val rl = l.rig ?: return
+        if (pcm.size < Voice.RATE / 4) { toast("That take was too short to keep"); invalidate(); return }
+        val t = VoiceTake(ArtDoc.newId(), recStart, "Take ${rl.voice.size + 1}")
+        t.seconds = pcm.size / Voice.RATE.toFloat()
+        Voice.writeWav(t.wav(doc.dir), pcm, Voice.RATE)
+        rl.voice += t; dirty = true
+        goFrame(recStart)
+        relisten(l, t, null)
+    }
+
+    /** Works out a take's mouths: from Whisper (null), from typed words, or (empty text) from loudness. */
+    private fun relisten(l: Layer, t: VoiceTake, typed: String?) {
+        val rl = l.rig ?: return
+        busy = if (typed == null) "Whisper is listening…" else "Lining up the words…"; invalidate()
+        Thread {
+            val (pcm, rate) = Voice.readWav(t.wav(doc.dir)) ?: (ShortArray(0) to Voice.RATE)
+            val r = runCatching {
+                when {
+                    typed == null -> Whisper.transcribe(pcm, rate).let { h -> Triple(h.words, h.text, "Whisper (${h.engine})") }
+                    typed.isNotBlank() -> Triple(Voice.align(typed, pcm, rate), typed.trim(), "typed words lined up with the voice")
+                    else -> Triple(emptyList(), t.text, "loudness")
+                }
+            }
+            main.post {
+                busy = null
+                r.onSuccess { (words, text, how) ->
+                    val n = (t.seconds * doc.fps).toInt() + 2
+                    val keys = if (how == "loudness") LipSync.fromSound(Voice.resample(pcm, rate, 16000), 16000, doc.fps, t.start) else LipSync.keys(words, doc.fps, t.start, doc.frames - t.start)
+                    faceDo(l) { f -> f.clearMouth(t.start, t.start + n); keys.filter { it.frame < doc.frames }.forEach { f.setMouth(it) } }
+                    t.words = words; t.text = text; t.how = how; dirty = true
+                    val script = LipSync.script(doc.title, l.name, rl.voice.indexOf(t) + 1, words, doc.fps, t.start, "Mouths from $how." + if (words.isEmpty() && text.isNotBlank()) "\n$text" else "")
+                    runCatching { t.script(doc.dir).apply { parentFile?.mkdirs() }.writeText(script) }
+                    toast("${t.name}: ${if (words.isNotEmpty()) "${words.size} words, " else ""}${keys.size} mouth keys from frame ${t.start + 1} (${how}). Script kept with the take.")
+                }.onFailure { err ->
+                    SnesDialog.ask(a, "Whisper didn't answer", "${err.message ?: err}\n\nIs pocket_whisper.py running in Termux? Until it is, type the words (Pocket lines them up with your voice) or use rough mouths from loudness. The take is kept either way.",
+                        "Keep it as it is" to null,
+                        "Type the words…" to { SnesDialog.text(a, "What's said in ${t.name}", t.text) { typedNow -> relisten(l, t, typedNow) } },
+                        "Rough mouths" to { relisten(l, t, "") },
+                        "Whisper in Termux…" to { whisperSetup() })
+                }
+                invalidate()
+            }
+        }.start()
+    }
+
+    /** Setting up Whisper in Termux: the helper script, the commands, starting it from here, and a test. */
+    private fun whisperSetup() {
+        val dlg = SnesDialog(a, "Whisper in Termux")
+        val cmd = "termux-wake-lock; python ~/storage/downloads/pocket_whisper.py --model base.en"
+        dlg.view(TextView(a).apply {
+            setTextColor(Snes.INK); textSize = 13f; typeface = Px.body; setPadding((8 * d).toInt(), (4 * d).toInt(), (8 * d).toInt(), (4 * d).toInt())
+            text = "Pocket asks Whisper in Termux, on this phone only, for the words in a take and when each was said.\n\n" +
+                "1. Save the helper to Downloads (below).\n2. In Termux, once: termux-setup-storage\n3. Then start it (and leave Termux running):\n   $cmd\n\n" +
+                "It uses the Whisper you have installed (openai-whisper, or faster-whisper). base.en is quick for English; --model small for other languages."
+        })
+        dlg.item("Save the helper (pocket_whisper.py) to Downloads", Snes.GREEN) {
+            val r = runCatching {
+                val bytes = a.assets.open("pocket_whisper.py").use { it.readBytes() }
+                val cv = android.content.ContentValues().apply { put(android.provider.MediaStore.Downloads.DISPLAY_NAME, "pocket_whisper.py"); put(android.provider.MediaStore.Downloads.MIME_TYPE, "text/x-python") }
+                val res = a.contentResolver
+                res.query(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(android.provider.MediaStore.Downloads._ID), "${android.provider.MediaStore.Downloads.DISPLAY_NAME}=?", arrayOf("pocket_whisper.py"), null)?.use { c ->
+                    while (c.moveToNext()) res.delete(android.content.ContentUris.withAppendedId(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, c.getLong(0)), null, null)
+                }
+                val uri = res.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) ?: error("Downloads isn't there")
+                res.openOutputStream(uri)?.use { it.write(bytes) } ?: error("couldn't write it")
+            }
+            toast(if (r.isSuccess) "Saved to Downloads/pocket_whisper.py" else "Couldn't save it: ${r.exceptionOrNull()?.message}")
+        }
+        dlg.item("Copy the command to start it", Snes.YELLOW) {
+            (a.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Whisper", cmd))
+            toast("Copied: paste it in Termux")
+        }
+        dlg.item("Start it in Termux from here", Snes.accent(1)) {
+            val i = android.content.Intent().setClassName("com.termux", "com.termux.app.RunCommandService").setAction("com.termux.RUN_COMMAND")
+                .putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/python")
+                .putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("/data/data/com.termux/files/home/storage/downloads/pocket_whisper.py", "--model", "base.en"))
+                .putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+            val r = runCatching { a.startForegroundService(i) }
+            if (r.isSuccess) toast("Asked Termux to start Whisper: give it a moment to load, then Test")
+            else SnesDialog.ask(a, "Termux didn't let Pocket start it", "To let Pocket start it: in Termux, add  allow-external-apps = true  to ~/.termux/termux.properties, and in Android's settings give Pocket Termux's \"Run commands in Termux environment\" permission. Or just start it in Termux yourself.", "OK" to null)
+        }
+        dlg.item("Test: is it answering?", Snes.accent(2)) { Thread { val w = Whisper.ping(); main.post { toast(w?.let { "Whisper is ready: $it" } ?: "Nothing answers at ${Whisper.address}: is it running in Termux?") } }.start() }
+        dlg.item("Address: ${Whisper.address}", Snes.accent(3)) {
+            SnesDialog.text(a, "Where the helper answers", Whisper.address) { v -> Whisper.address = v.trim().trimEnd('/').ifEmpty { Whisper.address }; a.getSharedPreferences("pocket", 0).edit().putString("whisper", Whisper.address).apply() }
+        }
+        dlg.key("Close", Snes.PURPLE, then = null).show()
     }
 
     private fun toast(s: String) { Toast.makeText(a, s, Toast.LENGTH_SHORT).show() }

@@ -3,6 +3,13 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- internet radio, and fetching the notebook's handwriting model once -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- voice-overs: recording a take for lip sync -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- starting the Whisper helper in Termux (only if the person allows it in Termux and in settings) -->
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+    <queries>
+        <package android:name="com.termux" />
+    </queries>
 
     <application
         android:allowBackup="true"

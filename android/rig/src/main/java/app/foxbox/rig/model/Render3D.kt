@@ -3,6 +3,7 @@ package app.foxbox.rig.model
 import app.foxbox.rig.Pose
 import app.foxbox.rig.Rig
 import app.foxbox.rig.RigSolver
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -10,7 +11,28 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /** A picture in memory (ARGB, not premultiplied), for a model's materials. */
-class Picture(val w: Int, val h: Int, val px: IntArray)
+class Picture(val w: Int, val h: Int, val px: IntArray) {
+    /** The colour at (x, y) in pixels, blended from the four nearest (edges clamped). */
+    fun bilinear(x: Float, y: Float): Int {
+        val fx = x - 0.5f; val fy = y - 0.5f
+        val x0 = floor(fx).toInt(); val y0 = floor(fy).toInt(); val tx = fx - x0; val ty = fy - y0
+        fun at(i: Int, j: Int) = px[j.coerceIn(0, h - 1) * w + i.coerceIn(0, w - 1)]
+        val c00 = at(x0, y0); val c10 = at(x0 + 1, y0); val c01 = at(x0, y0 + 1); val c11 = at(x0 + 1, y0 + 1)
+        // weights by alpha, so a clear pixel's colour doesn't bleed in
+        var a = 0f; var r = 0f; var g = 0f; var b = 0f
+        fun add(c: Int, wt: Float) { val al = ((c ushr 24) and 255) * wt; a += al; r += ((c shr 16) and 255) * al; g += ((c shr 8) and 255) * al; b += (c and 255) * al }
+        add(c00, (1 - tx) * (1 - ty)); add(c10, tx * (1 - ty)); add(c01, (1 - tx) * ty); add(c11, tx * ty)
+        if (a <= 0.5f) return 0
+        return (a.toInt().coerceIn(0, 255) shl 24) or ((r / a).toInt().coerceIn(0, 255) shl 16) or ((g / a).toInt().coerceIn(0, 255) shl 8) or (b / a).toInt().coerceIn(0, 255)
+    }
+}
+
+/**
+ * A picture laid on the body like a transfer (an eye, a mouth): a small mesh of points at rest
+ * (x, y, z, held rigidly by `bone`), each with its place in the picture (u, v: 0–1), and the way the
+ * surface faces there (for its light). Drawn after the model, over the parts of it that it lies on.
+ */
+class Decal(val bone: Int, val pts: FloatArray, val uv: FloatArray, val tri: IntArray, val pic: Picture, val nx: Float, val ny: Float, val nz: Float)
 
 /**
  * Draws a posed 3D rig's model: every vertex moved by the bones that hold it (skinned), seen from the
@@ -23,7 +45,11 @@ class Render3D {
     private var sx = FloatArray(0); private var sy = FloatArray(0); private var sz = FloatArray(0); private var lit = FloatArray(0)
     private var zbuf = FloatArray(0); private var cbuf = IntArray(0)
 
-    /** How it's lit: "cel" (flat bands, the 5IY look) or "soft". */
+    /** A bone whose hold on the body is shown in orange (−1: none), for rigging. */
+    var highlight = -1
+    private var hl = FloatArray(0)
+
+    /** How it's lit: "cel" (flat bands, the 5IY look), "soft", or "flat" (no light: the pictures' own colours, for finding eyes). */
     var look = "soft"
 
     /**
@@ -32,7 +58,7 @@ class Render3D {
      * about 480 pixels tall, scaled up: while a finger drags). Returns the box drawn into (left, top,
      * right, bottom), or null if nothing showed.
      */
-    fun draw(rig: Rig, model: Model3D, pictures: List<Picture?>, pose: Pose, out: IntArray, w: Int, h: Int, quality: Int = 2): IntArray? {
+    fun draw(rig: Rig, model: Model3D, pictures: List<Picture?>, pose: Pose, out: IntArray, w: Int, h: Int, quality: Int = 2, decals: List<Decal> = emptyList()): IntArray? {
         val sv = RigSolver.solve(rig, pose)
         val nb = rig.bones.size
         // the working scale: 2 samples a pixel, 1, or fewer for a draft
@@ -56,6 +82,7 @@ class Render3D {
         // skin every vertex, and light it (from the upper left, a little in front)
         val nv = model.vertices
         if (sx.size < nv) { sx = FloatArray(nv); sy = FloatArray(nv); sz = FloatArray(nv); lit = FloatArray(nv) }
+        if (highlight >= 0) { if (hl.size < nv) hl = FloatArray(nv); for (v in 0 until nv) { var w = 0f; for (q in 0 until 4) if (model.bone[v * 4 + q].toInt() == highlight) w += model.weight[v * 4 + q]; hl[v] = w } }
         val lx = -0.45f; val ly = 0.62f; val lz = 0.64f
         var x0 = Float.MAX_VALUE; var y0 = Float.MAX_VALUE; var x1 = -Float.MAX_VALUE; var y1 = -Float.MAX_VALUE
         val pos = model.pos; val nrm = model.nrm; val bone = model.bone; val wt = model.weight
@@ -94,6 +121,7 @@ class Render3D {
         val step = (bh + bands - 1) / bands
         val jobs = (0 until bands).map { i -> val r0 = i * step; val r1 = min(bh - 1, r0 + step - 1); java.util.concurrent.Callable { band(model, pictures, bx0.toFloat(), by0.toFloat(), bw, r0, r1); Unit } }
         if (bands == 1) jobs[0].call() else POOL.invokeAll(jobs).forEach { it.get() }
+        for (d in decals) decal(d, aff, nm, nb, bx0.toFloat(), by0.toFloat(), bw, bh)
         // into the picture
         val ox0 = floor(bx0 / ss).toInt().coerceIn(0, w - 1); val oy0 = floor(by0 / ss).toInt().coerceIn(0, h - 1)
         val ox1 = ceil(bx1 / ss).toInt().coerceIn(0, w - 1); val oy1 = ceil(by1 / ss).toInt().coerceIn(0, h - 1)
@@ -127,7 +155,8 @@ class Render3D {
     private fun band(model: Model3D, pictures: List<Picture?>, bx0: Float, by0: Float, bw: Int, r0: Int, r1: Int) {
         java.util.Arrays.fill(zbuf, r0 * bw, (r1 + 1) * bw, -Float.MAX_VALUE); java.util.Arrays.fill(cbuf, r0 * bw, (r1 + 1) * bw, 0)
         val uv = model.uv; val tri = model.tri
-        val cel = look == "cel"
+        val cel = look == "cel"; val flat = look == "flat"
+        val hiOn = highlight >= 0; val hl = hl
         val sx = sx; val sy = sy; val sz = sz; val lit = lit; val zbuf = zbuf; val cbuf = cbuf
         for (pi in 0 until model.parts.size / 3) {
             val t0 = model.parts[pi * 3]; val tn = model.parts[pi * 3 + 1]
@@ -152,6 +181,7 @@ class Render3D {
                 val la = lit[a]; val lb = lit[b]; val lc = lit[c]; val dl = d0 * (la - lc) + d1 * (lb - lc)
                 val ua = uv[a * 2]; val va = uv[a * 2 + 1]; val ub = uv[b * 2]; val vb = uv[b * 2 + 1]; val uc = uv[c * 2]; val vc = uv[c * 2 + 1]
                 val du = d0 * (ua - uc) + d1 * (ub - uc); val dv = d0 * (va - vc) + d1 * (vb - vc)
+                val ha = if (hiOn) hl[a] else 0f; val hb = if (hiOn) hl[b] else 0f; val hc = if (hiOn) hl[c] else 0f; val dh = d0 * (ha - hc) + d1 * (hb - hc)
                 for (y in miny..maxy) {
                     val py = y + 0.5f
                     // where this row is inside all three edges
@@ -168,6 +198,7 @@ class Render3D {
                     var z = w0 * za + w1 * zb + (1f - w0 - w1) * zc
                     var l = w0 * la + w1 * lb + (1f - w0 - w1) * lc
                     var u = w0 * ua + w1 * ub + (1f - w0 - w1) * uc; var v = w0 * va + w1 * vb + (1f - w0 - w1) * vc
+                    var hw = w0 * ha + w1 * hb + (1f - w0 - w1) * hc
                     var row = y * bw + xs
                     while (xs <= xe) {
                         if (z > zbuf[row]) {
@@ -181,17 +212,67 @@ class Render3D {
                                 r *= ((col shr 16) and 255) * INV255; gg *= ((col shr 8) and 255) * INV255; bb *= (col and 255) * INV255
                             }
                             if (draw) {
-                                val f = if (cel) (if (l > 0.45f) 1.04f else if (l > -0.1f) 0.84f else 0.66f) else 0.58f + 0.5f * max(0f, l)
+                                if (hiOn && hw > 0.01f) { val k = hw.coerceIn(0f, 1f) * 0.7f; r += (1f - r) * k; gg += (0.55f - gg) * k; bb += (0.12f - bb) * k }
+                                val f = if (flat) 1f else if (cel) (if (l > 0.45f) 1.04f else if (l > -0.1f) 0.84f else 0.66f) else 0.58f + 0.5f * max(0f, l)
                                 zbuf[row] = z
                                 cbuf[row] = (255 shl 24) or ((r * f * 255).toInt().coerceIn(0, 255) shl 16) or ((gg * f * 255).toInt().coerceIn(0, 255) shl 8) or (bb * f * 255).toInt().coerceIn(0, 255)
                             }
                         }
-                        xs++; row++; z += dz; l += dl; u += du; v += dv
+                        xs++; row++; z += dz; l += dl; u += du; v += dv; hw += dh
                     }
                 }
             }
         }
     }
+
+    /**
+     * A decal over what's drawn: each of its pixels that lies on the model (no more than a few
+     * millimetres behind what's nearest there) is blended over it, lit as the surface it's on.
+     */
+    private fun decal(d: Decal, aff: FloatArray, nm: FloatArray, nb: Int, bx0: Float, by0: Float, bw: Int, bh: Int) {
+        val b = d.bone; if (b !in 0 until nb) return
+        val o = b * 12; val n = d.pts.size / 3
+        val X = FloatArray(n); val Y = FloatArray(n); val Z = FloatArray(n)
+        for (i in 0 until n) {
+            val px = d.pts[i * 3]; val py = d.pts[i * 3 + 1]; val pz = d.pts[i * 3 + 2]
+            X[i] = aff[o] * px + aff[o + 1] * py + aff[o + 2] * pz + aff[o + 3] - bx0
+            Y[i] = aff[o + 4] * px + aff[o + 5] * py + aff[o + 6] * pz + aff[o + 7] - by0
+            Z[i] = aff[o + 8] * px + aff[o + 9] * py + aff[o + 10] * pz + aff[o + 11]
+        }
+        val q = b * 9
+        val NX = nm[q] * d.nx + nm[q + 1] * d.ny + nm[q + 2] * d.nz; val NY = nm[q + 3] * d.nx + nm[q + 4] * d.ny + nm[q + 5] * d.nz; val NZ = nm[q + 6] * d.nx + nm[q + 7] * d.ny + nm[q + 8] * d.nz
+        if (NZ < -0.05f) return   // facing away
+        val l = (NX * -0.45f + NY * 0.62f + NZ * 0.64f)
+        val f = if (look == "flat") 1f else if (look == "cel") (if (l > 0.45f) 1.04f else if (l > -0.1f) 0.84f else 0.66f) else 0.58f + 0.5f * max(0f, l)
+        val pic = d.pic; val bias = DECAL_BIAS
+        for (t in 0 until d.tri.size / 3) {
+            val a = d.tri[t * 3]; val bb = d.tri[t * 3 + 1]; val c = d.tri[t * 3 + 2]
+            val area = (X[bb] - X[a]) * (Y[c] - Y[a]) - (X[c] - X[a]) * (Y[bb] - Y[a])
+            if (abs(area) < 1e-6f) continue
+            val inv = 1f / area
+            val x0 = max(0, floor(min(X[a], min(X[bb], X[c]))).toInt()); val x1 = min(bw - 1, ceil(max(X[a], max(X[bb], X[c]))).toInt())
+            val y0 = max(0, floor(min(Y[a], min(Y[bb], Y[c]))).toInt()); val y1 = min(bh - 1, ceil(max(Y[a], max(Y[bb], Y[c]))).toInt())
+            for (y in y0..y1) for (x in x0..x1) {
+                val fx = x + 0.5f; val fy = y + 0.5f
+                val w0 = ((X[bb] - fx) * (Y[c] - fy) - (X[c] - fx) * (Y[bb] - fy)) * inv
+                val w1 = ((X[c] - fx) * (Y[a] - fy) - (X[a] - fx) * (Y[c] - fy)) * inv
+                val w2 = 1f - w0 - w1
+                if (w0 < -1e-4f || w1 < -1e-4f || w2 < -1e-4f) continue
+                val row = y * bw + x
+                val zb = zbuf[row]; if (zb == -Float.MAX_VALUE) continue
+                val z = w0 * Z[a] + w1 * Z[bb] + w2 * Z[c]
+                if (z + bias < zb) continue
+                val u = w0 * d.uv[a * 2] + w1 * d.uv[bb * 2] + w2 * d.uv[c * 2]; val v = w0 * d.uv[a * 2 + 1] + w1 * d.uv[bb * 2 + 1] + w2 * d.uv[c * 2 + 1]
+                val col = pic.bilinear(u * pic.w, v * pic.h)
+                val al = (col ushr 24) and 255; if (al == 0) continue
+                val dst = cbuf[row]
+                val rr = (((col shr 16) and 255) * f).toInt().coerceIn(0, 255); val gg = (((col shr 8) and 255) * f).toInt().coerceIn(0, 255); val bl = ((col and 255) * f).toInt().coerceIn(0, 255)
+                cbuf[row] = if (al >= 255 || dst == 0) ((if (dst == 0) al else 255) shl 24) or (rr shl 16) or (gg shl 8) or bl
+                else (255 shl 24) or (mixc((dst shr 16) and 255, rr, al) shl 16) or (mixc((dst shr 8) and 255, gg, al) shl 8) or mixc(dst and 255, bl, al)
+            }
+        }
+    }
+    private fun mixc(a: Int, b: Int, t: Int) = (a + (b - a) * t / 255).coerceIn(0, 255)
 
     private fun over(top: Int, bottom: Int): Int {
         val ta = (top ushr 24) and 255; val ba = (bottom ushr 24) and 255
@@ -203,6 +284,8 @@ class Render3D {
 
     companion object {
         private const val INV255 = 1f / 255f
+        /** How far (metres) behind the nearest surface a decal may still show: it lies on the face, not hidden by its own bump. */
+        const val DECAL_BIAS = 0.006f
         private val THREADS = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
         private val POOL: java.util.concurrent.ExecutorService by lazy {
             java.util.concurrent.Executors.newFixedThreadPool(THREADS) { r -> Thread(r, "rig3d").also { it.isDaemon = true } }

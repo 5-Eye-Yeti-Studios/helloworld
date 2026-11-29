@@ -130,6 +130,8 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         r2.put(button("KEPT…", MainActivity.PURPLE) { kept() })
         moveBtn = button("▶ MOVE", MainActivity.BLUE) { nextMove() }
         r2.put(moveBtn)
+        r2.put(button("🦴 RIGGING", MainActivity.GOLD) { rigging() })
+        r2.put(button("☺ FACE", MainActivity.GOLD) { face() })
         r2.put(button("■ STILL", MainActivity.GREY) { still() })
         r2.put(button("RESET", MainActivity.GREY) { preview.still = null; still(); preview.invalidate() })
         root.addView(HorizontalScrollView(a).apply { addView(r2) })
@@ -160,7 +162,7 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
             }
             main.post {
                 r.onSuccess { (rg, bm) ->
-                    release(); rig = rg; rigFile = name; bitmaps.putAll(bm)
+                    release(); rig = rg; rigFile = name; bitmaps.putAll(bm); synchronized(facePics) { facePics.clear() }
                     preview.rig = rg; preview.still = null; still(); posing(false)
                     showInfo(); preview.invalidate(); refreshList()
                 }.onFailure { a.toastIt("Couldn't open $name: ${it.message}") }
@@ -170,7 +172,7 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
 
     private fun load(zip: ByteArray): Pair<Rig, Map<String, Bitmap>> {
         var json: String? = null; val bm = HashMap<String, Bitmap>(); var mesh: ByteArray? = null; var model: ByteArray? = null
-        val tex = HashMap<String, ByteArray>()
+        val tex = HashMap<String, ByteArray>(); val face = HashMap<String, ByteArray>()
         ZipInputStream(zip.inputStream()).use { z ->
             while (true) {
                 val e = z.nextEntry ?: break
@@ -180,6 +182,7 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
                     e.name == "mesh.bin" -> mesh = b
                     e.name == "model.bin" -> model = b
                     e.name.startsWith("tex/") -> tex[e.name] = b
+                    e.name.startsWith("face/") -> face[e.name] = b
                     e.name.endsWith(".png") && e.name.startsWith("parts/") -> BitmapFactory.decodeByteArray(b, 0, b.size)?.let { bm[e.name] = it }
                 }
             }
@@ -195,9 +198,15 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
                 val px = IntArray(x.width * x.height); x.getPixels(px, 0, x.width, 0, 0, x.width, x.height); app.foxbox.rig.model.Picture(x.width, x.height, px).also { x.recycle() }
             }
         } } ?: emptyList()
+        faceFiles = face
         return rig to bm
     }
     private var pics3d: List<app.foxbox.rig.model.Picture?> = emptyList()
+    /** The rig's face pictures (drawn mouths and eyes), by file name. */
+    private var faceFiles: Map<String, ByteArray> = emptyMap()
+    private val facePics = HashMap<String, app.foxbox.rig.model.Picture?>()
+    private fun facePicture(f: String) = synchronized(facePics) { facePics.getOrPut(f) { faceFiles[f]?.let { app.foxbox.rig.ui.Kit.decode(it, 512) } } }
+    private val faceDraw = app.foxbox.rig.face.FaceDraw { facePicture(it) }
 
     private fun release() { bitmaps.values.forEach { it.recycle() }; bitmaps.clear(); rig = null; preview.rig = null }
 
@@ -207,6 +216,8 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         info.text = (rg.model?.let { m -> "${rg.name}: a 3D model, drawn live · ${m.triangles} triangles · ${rg.bones.size} joints · ${"%.2f".format(rg.height)} m tall · $kind" }
             ?: "${rg.name}: ${rg.bones.size} bones · ${rg.views.size} angles · ${"%.2f".format(rg.height)} m tall · ${rg.style} · $kind") +
             (if (rg.poses.isNotEmpty() || rg.moves.isNotEmpty()) " · kept: ${rg.poses.size} poses, ${rg.moves.size} moves" else "") +
+            (rg.face?.let { f -> " · face: ${f.eyes.size} eye${if (f.eyes.size == 1) "" else "s"}, ${if (f.mouth != null) "${f.mouths.size} mouths" else "no mouth place yet"}" } ?: "") +
+            (if (rg.model != null && rg.bones.size <= 1) "\nNo skeleton yet: 🦴 RIGGING › RIG AS A PERSON fits one to it." else "") +
             (if (rg.model == null && (rg.mesh == null || rg.maker < Rig.MAKER)) "\nMade by an older Builder: make it again from its model so joints stay closed and twisted or raised limbs look right." else "") +
             (if (rg.credit.isNotBlank()) "\n${rg.credit}" else "")
     }
@@ -369,8 +380,59 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
             "• It saves a .5rig in rigs/. Turn and tilt it with the sliders. ✥ POSE IT: drag a joint to swing the bone to it, or a hand, foot or head (red) to reach with the limb. Tap a joint for its sliders: forwards/back, up/down (out/in for a leg), twist (turning a forearm palm up, say) and size, so any joint can turn any way.\n" +
             "• POSES & MOVES: standard poses (stand, sit, kneel, wave, point, cheer, crouch, lie down…) and moves (walk, run, jump, dance, wave, punch, kick…), each with sliders. Animals get walk, trot, sit and lie down; anything else gets breathe, bob, sway, spin and wobble.\n" +
             "• KEEP POSE or KEEP WITH THE RIG saves poses and moves inside the rig, by name; KEPT… shows, renames or removes them. SEND TO POCKET takes them along: in Pocket they're under Poses… › Kept with this rig.\n" +
+            "• 🦴 RIGGING (3D rigs): see the bones over the model, move joints, add bones (a jaw, a tail, ears, hair, fingers) that take over the body round them, take bones out, work out the skin weights again, or fit a person's skeleton to a model with none.\n" +
+            "• ☺ FACE (3D rigs): the eyes are found on the head (or put where they go, any number), drag a box for the mouth's place, then give every sound (each vowel and consonant, a breath, hmm, a laugh, smile, frown…) a mouth: standard, made with sliders, drawn by hand, from another rig or the mouths/ folder, or a picture. Eye expressions too. Pocket keys them on frames and lip-syncs voice-overs with them.\n" +
             "• Only use models you have the right to use. Many free models need you to credit their maker: the rig keeps the credit the model carries.")
             .setPositiveButton("OK", null).show()
+    }
+
+    // ---------------------------------------------------------------- rigging and the face (3D rigs)
+    private val theme = app.foxbox.rig.ui.Theme(MainActivity.BG, MainActivity.PANEL, 0xFFD8D8E0.toInt(), MainActivity.INK, MainActivity.GOLD, MainActivity.GREEN,
+        MainActivity.RED, MainActivity.BLUE, MainActivity.PURPLE, MainActivity.GREY)
+
+    /** Bones: move joints, add (a jaw, a tail…) and take out bones, work out weights, or fit a person's skeleton to a model with none. */
+    private fun rigging() {
+        val r = rig ?: run { a.toastIt("Make or pick a rig first"); return }
+        if (r.model == null) { a.toastIt("Rigging is for 3D rigs: make one from a 3D model (Kind: 3D model)"); return }
+        still(); posing(false)
+        app.foxbox.rig.ui.RigEditor.show(a, theme, r, pics3d) { nr, nm, done ->
+            saveRig(nr.also { it.model = nm }, nm) { preview.still = null; done(); a.toastIt("Rigging kept: SEND TO POCKET takes it along") }
+        }
+    }
+
+    /** The face: find or place the eyes, draw the mouth's place, a mouth for every sound, eye expressions. */
+    private fun face() {
+        val r = rig ?: run { a.toastIt("Make or pick a rig first"); return }
+        if (r.model == null) { a.toastIt("Faces are for 3D rigs: make one from a 3D model (Kind: 3D model)"); return }
+        still(); posing(false)
+        io.execute {
+            // other rigs (and pictures in mouths/) whose mouths can be used here
+            val others = runCatching { rigsDir()?.let { d -> ws.list(d).filter { it.name.endsWith(".5rig") && it.name != rigFile }.map { it.name } } }.getOrNull() ?: emptyList()
+            val loose = runCatching { ws.dir("mouths")?.let { d -> ws.list(d).filter { f -> listOf(".png", ".jpg", ".jpeg", ".webp").any { f.name.endsWith(it, true) } } } }.getOrNull() ?: emptyList()
+            main.post {
+                val names = others.map { it.removeSuffix(".5rig") } + (if (loose.isNotEmpty()) listOf("Pictures in the mouths/ folder (${loose.size})") else emptyList())
+                app.foxbox.rig.ui.FaceEditor.show(a, theme, r, pics3d, object : app.foxbox.rig.ui.FaceHost {
+                    override fun picture(file: String) = facePicture(file)
+                    override fun others() = names
+                    override fun mouthsOf(i: Int): List<Pair<app.foxbox.rig.face.Mouth, app.foxbox.rig.model.Picture?>> {
+                        if (i >= others.size) return loose.mapNotNull { f -> ws.read(f.id, 20L shl 20)?.let { b -> app.foxbox.rig.ui.Kit.decode(b, 512)?.let { p -> app.foxbox.rig.face.Mouth("x", f.name.substringBeforeLast('.')) to p } } }
+                        val d = rigsDir() ?: return emptyList()
+                        val e = ws.list(d).firstOrNull { it.name == others[i] } ?: return emptyList()
+                        var json: String? = null; val pics = HashMap<String, ByteArray>()
+                        ZipInputStream((ws.read(e.id, 300L shl 20) ?: return emptyList()).inputStream()).use { z ->
+                            while (true) { val en = z.nextEntry ?: break; if (en.name == "rig.json") json = String(z.readBytes()) else if (en.name.startsWith("face/")) pics[en.name] = z.readBytes() }
+                        }
+                        val f = runCatching { Rig.fromJson(org.json.JSONObject(json ?: return emptyList())).face }.getOrNull() ?: return emptyList()
+                        return f.mouths.map { m -> m to m.file?.let { pics[it] }?.let { app.foxbox.rig.ui.Kit.decode(it, 512) } }
+                    }
+                    override fun pickPicture(then: (ByteArray) -> Unit) = a.pickImage(then)
+                    override fun save(face: app.foxbox.rig.face.Face, files: Map<String, ByteArray>, done: () -> Unit) {
+                        val cur = rig ?: return
+                        saveRig(cur.with().also { it.face = face }, null, files) { done(); a.toastIt("Face kept with ${cur.name}: SEND TO POCKET takes it along") }
+                    }
+                })
+            }
+        }
     }
 
     private fun nextMove() {
@@ -431,27 +493,33 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
 
     // ---------------------------------------------------------------- keeping poses and moves with the rig
     /** Writes the rig's description back into its .5rig (pictures and skins are copied as they are). */
-    private fun saveRig(r: Rig, done: () -> Unit = {}) {
+    private fun saveRig(r: Rig, model: app.foxbox.rig.model.Model3D? = null, files: Map<String, ByteArray> = emptyMap(), done: () -> Unit = {}) {
         val file = rigFile.ifEmpty { return }
         io.execute {
             val res = runCatching {
                 val d = rigsDir() ?: error("no rigs folder")
                 val e = ws.list(d).firstOrNull { it.name == file } ?: error("$file isn't there any more")
-                val old = ws.read(e.id, 200L shl 20) ?: error("too big")
+                val old = ws.read(e.id, 300L shl 20) ?: error("too big")
                 val out = ByteArrayOutputStream()
                 ZipOutputStream(out).use { zo ->
                     ZipInputStream(old.inputStream()).use { zi ->
                         while (true) {
                             val en = zi.nextEntry ?: break
-                            val b = if (en.name == "rig.json") r.toJson().toString().toByteArray() else zi.readBytes()
+                            if (files.containsKey(en.name)) continue
+                            val b = when {
+                                en.name == "rig.json" -> r.toJson().toString().toByteArray()
+                                en.name == "model.bin" && model != null -> model.bytes()
+                                else -> zi.readBytes()
+                            }
                             zo.putNextEntry(ZipEntry(en.name)); zo.write(b); zo.closeEntry()
                         }
                     }
+                    for ((n, b) in files) { zo.putNextEntry(ZipEntry(n)); zo.write(b); zo.closeEntry() }
                 }
                 ws.write(d, file, "application/octet-stream", out.toByteArray())
             }
             main.post {
-                res.onSuccess { rig = r; preview.rig = r; showInfo(); done() }
+                res.onSuccess { if (files.isNotEmpty()) { faceFiles = faceFiles + files; synchronized(facePics) { facePics.clear() } }; rig = r; preview.rig = r; showInfo(); preview.invalidate(); done() }
                     .onFailure { a.toastIt("Couldn't save the rig: ${it.message}") }
             }
         }
@@ -661,7 +729,8 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
             r.model?.let { model ->
                 // the 3D model itself, drawn live (quickly while it moves, smoothly when it's still)
                 if (px3d.size != width * height) px3d = IntArray(width * height) else java.util.Arrays.fill(px3d, 0)
-                render3d.draw(r, model, pics3d, pose, px3d, width, height, if (frames != null || dragBone >= 0 || dragging) 1 else 2)
+                val decals = r.face?.let { f -> faceDraw.decals(f, restFace.state(f, 0)) } ?: emptyList()
+                render3d.draw(r, model, pics3d, pose, px3d, width, height, if (frames != null || dragBone >= 0 || dragging) 1 else 2, decals)
                 b.setPixels(px3d, 0, width, 0, 0, width, height)
             }
             for (d in RigSolver.layout(sv)) {
@@ -697,6 +766,7 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         private var dragBone = -1; private var dragEnd = false; private var lastX = 0f
         private var dragging = false
         private var px3d = IntArray(0)
+        private val restFace = app.foxbox.rig.face.FaceTrack()
         private val render3d = app.foxbox.rig.model.Render3D()
         override fun onTouchEvent(e: MotionEvent): Boolean {
             val r = rig ?: return false

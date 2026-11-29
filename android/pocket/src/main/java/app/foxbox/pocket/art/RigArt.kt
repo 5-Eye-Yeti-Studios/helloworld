@@ -104,8 +104,9 @@ object RigLibrary {
     @Synchronized fun delete(id: String) { File(root, id).deleteRecursively(); loaded.remove(id); skinsDrop(id) }
 
     /** Keeps a changed rig (new kept poses or moves): its rig.json is written again; pictures and skins stay. */
-    @Synchronized fun update(id: String, rig: Rig): LoadedRig? {
+    @Synchronized fun update(id: String, rig: Rig, files: Map<String, ByteArray> = emptyMap()): LoadedRig? {
         val dir = File(root, id); if (!dir.exists()) return null
+        for ((n, b) in files) if (!n.contains("..") && !n.startsWith("/")) File(dir, n).apply { parentFile?.mkdirs() }.writeBytes(b)
         File(dir, "rig.json").writeText(rig.toJson().toString())
         return LoadedRig(id, rig, dir).also { loaded[id] = it }
     }
@@ -127,7 +128,7 @@ object RigLibrary {
 }
 
 /** A rig ready to draw: its description and where its pictures are. */
-class LoadedRig(val id: String, val rig: Rig, private val dir: File) {
+class LoadedRig(val id: String, val rig: Rig, val dir: File) {
     fun picture(file: String): Bitmap? {
         val key = "$id/$file"
         return RigLibrary.pictures.get(key) ?: BitmapFactory.decodeFile(File(dir, file).path)?.also { RigLibrary.pictures.put(key, it) }
@@ -154,7 +155,16 @@ class LoadedRig(val id: String, val rig: Rig, private val dir: File) {
      * (`quality` 0 a quick draft while dragging, 1 one sample a pixel, 2 smooth edges); a 2D rig from its
      * pieces. Any thread: each has its own working space.
      */
-    fun drawInto(bmp: Bitmap, pose: Pose, quality: Int = 2) {
+    /** The rig's face pictures (drawn mouths and eyes), decoded once each. */
+    private val facePics = HashMap<String, app.foxbox.rig.model.Picture?>()
+    fun facePicture(file: String): app.foxbox.rig.model.Picture? = synchronized(facePics) {
+        facePics.getOrPut(file) { File(dir, file).takeIf { it.exists() }?.let { f -> app.foxbox.rig.ui.Kit.decode(f.readBytes(), 512) } }
+    }
+    val faceDraw = app.foxbox.rig.face.FaceDraw { facePicture(it) }
+    /** The model's own pictures (for the face screen). */
+    val pictures3d: List<app.foxbox.rig.model.Picture?> get() = pics3d
+
+    fun drawInto(bmp: Bitmap, pose: Pose, quality: Int = 2, face: app.foxbox.rig.face.FaceState? = null) {
         val model = rig.model
         if (model == null) { draw(Canvas(bmp), pose); return }
         // only the figure's box is worked on (its outermost points, with room to spare), not the whole picture
@@ -170,9 +180,11 @@ class LoadedRig(val id: String, val rig: Rig, private val dir: File) {
         val buf = work.get()!!.let { if (it.size < bw * bh) IntArray(bw * bh).also { n -> work.set(n) } else it }
         java.util.Arrays.fill(buf, 0, bw * bh, 0)
         val p = pose.copy(); p.x -= bx; p.y -= by
-        renderer.get()!!.draw(rig, model, pics3d, p, buf, bw, bh, quality) ?: return
+        val decals = rig.face?.let { f -> faceDraw.decals(f, face ?: restFace.state(f, 0)) } ?: emptyList()
+        renderer.get()!!.draw(rig, model, pics3d, p, buf, bw, bh, quality, decals) ?: return
         bmp.setPixels(buf, 0, bw, bx, by, bw, bh)
     }
+    private val restFace = app.foxbox.rig.face.FaceTrack()
     private val work = ThreadLocal.withInitial { IntArray(0) }
     private val renderer = ThreadLocal.withInitial { app.foxbox.rig.model.Render3D() }
 
@@ -223,9 +235,19 @@ class LoadedRig(val id: String, val rig: Rig, private val dir: File) {
 class RigLayer(val rigId: String, var track: RigTrack, var base: Pose) {
     var outline = 3f
     var outlineColor = 0xFF1A1420.toInt()
+    /** Its face over time: mouth keys (lip sync puts these) and eye keys. */
+    var face = app.foxbox.rig.face.FaceTrack()
+    /** Voice-over takes spoken for this rig. */
+    val voice = ArrayList<VoiceTake>()
 
     fun toJson(): JSONObject = JSONObject().put("id", rigId).put("track", track.toJson()).put("base", base.toJson())
         .put("outline", outline.toDouble()).put("oc", outlineColor)
+        .also { o -> if (!face.isEmpty || face.change != 3) o.put("face", face.toJson()) }
+        .also { o -> if (voice.isNotEmpty()) o.put("voice", org.json.JSONArray().also { a -> voice.forEach { a.put(it.toJson()) } }) }
+
+    /** The keys and face as text, for undo. */
+    fun snapshot(): String = JSONObject().put("t", track.toJson()).put("f", face.toJson()).toString()
+    fun restore(s: String, bones: Int) { val o = JSONObject(s); track = RigTrack.fromJson(o.optJSONArray("t"), bones); face = app.foxbox.rig.face.FaceTrack.fromJson(o.optJSONObject("f")) }
 
     companion object {
         fun fromJson(o: JSONObject): RigLayer? {
@@ -233,6 +255,8 @@ class RigLayer(val rigId: String, var track: RigTrack, var base: Pose) {
             val n = RigLibrary.load(id)?.rig?.bones?.size ?: 0
             return RigLayer(id, RigTrack.fromJson(o.optJSONArray("track"), n), o.optJSONObject("base")?.let { Pose.fromJson(it, n) } ?: Pose(n)).apply {
                 outline = o.optDouble("outline", 3.0).toFloat(); outlineColor = o.optInt("oc", 0xFF1A1420.toInt())
+                face = app.foxbox.rig.face.FaceTrack.fromJson(o.optJSONObject("face"))
+                o.optJSONArray("voice")?.let { a -> for (i in 0 until a.length()) voice += VoiceTake.fromJson(a.getJSONObject(i)) }
             }
         }
 
@@ -247,7 +271,7 @@ class RigLayer(val rigId: String, var track: RigTrack, var base: Pose) {
             if (lr.rig.model != null) {
                 // a 3D model: drawn straight into the layer's picture (a quick draft while a finger drags)
                 val p = pose.copy(); p.x = (pose.x + doc.ox) * scale; p.y = (pose.y + doc.oy) * scale; p.size = pose.size * scale
-                lr.drawInto(bmp, p, if (fast) 0 else 2)
+                lr.drawInto(bmp, p, if (fast) 0 else 2, lr.rig.face?.let { rl.face.state(it, frame) })
             } else {
                 val c = Canvas(bmp)
                 c.scale(scale, scale); c.translate(doc.ox, doc.oy)

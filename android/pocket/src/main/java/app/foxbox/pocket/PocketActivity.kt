@@ -38,6 +38,7 @@ class PocketActivity : Activity(), RadioHost {
         Notes.init(this)
         Radio.init(this)
         app.foxbox.pocket.art.RigLibrary.init(filesDir)
+        getSharedPreferences("pocket", 0).getString("whisper", null)?.let { app.foxbox.pocket.art.Whisper.address = it }
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
         }
@@ -53,6 +54,18 @@ class PocketActivity : Activity(), RadioHost {
         takeSharedRig(intent)
         // the beta check: open a drawing showing the rig or the measuring tools
         intent?.getStringExtra("demo")?.let { what -> root.post { demoBoard(what) } }
+    }
+
+    // ---- the microphone, for voice-overs
+    private var micThen: ((Boolean) -> Unit)? = null
+    private fun askMic(then: (Boolean) -> Unit) {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) { then(true); return }
+        micThen = then
+        requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), MIC)
+    }
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == MIC) { val t = micThen; micThen = null; t?.invoke(grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) }
     }
 
     /** Held upright on a phone; a tablet can stay however it's held (no letterboxing). */
@@ -91,6 +104,7 @@ class PocketActivity : Activity(), RadioHost {
             override fun pickImage(then: (Bitmap) -> Unit) = this@PocketActivity.pickImage(then)
             override fun closed() = closeBoard()
             override fun pickRig(then: (ByteArray, String) -> Unit) = this@PocketActivity.pickRig(then)
+            override fun askMic(then: (Boolean) -> Unit) = this@PocketActivity.askMic(then)
         })
         board = v; boardSketch = s
         // the drawing board turns with the phone, whichever way suits the picture
@@ -305,5 +319,5 @@ class PocketActivity : Activity(), RadioHost {
     override fun sampleTargets(): List<Pair<String, String>> = emptyList()
     override fun deliverSample(target: String, data: FloatArray, rate: Int, name: String) {}
 
-    private companion object { const val REQ_IMAGE = 41; const val REQ_RIG = 42 }
+    private companion object { const val REQ_IMAGE = 41; const val REQ_RIG = 42; const val MIC = 43 }
 }

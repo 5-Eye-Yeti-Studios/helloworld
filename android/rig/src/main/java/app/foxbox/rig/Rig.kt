@@ -41,6 +41,8 @@ class Rig(
     var mesh: RigMesh? = null
     /** For a 3D rig (a model brought in whole, drawn live in every pose): the model (model.bin beside rig.json). */
     var model: app.foxbox.rig.model.Model3D? = null
+    /** Its face (eyes, the mouth's place, mouth shapes for every sound, eye expressions), if it has one set up. 3D rigs only. */
+    var face: app.foxbox.rig.face.Face? = null
     /** A 3D rig: drawn from its model, not from pictures. */
     val is3d get() = style == "3d"
 
@@ -66,10 +68,11 @@ class Rig(
         } })
         .put("moves", JSONArray().also { a -> moves.forEach { a.put(it.toJson()) } })
         .put("poses", JSONArray().also { a -> poses.forEach { a.put(it.toJson()) } })
+        .also { o -> face?.let { o.put("face", it.toJson()) } }
 
     /** The same rig with other moves and kept poses (its pictures and skins are shared). */
     fun with(moves: List<RigMove> = this.moves, poses: List<NamedPose> = this.poses): Rig =
-        Rig(name, bones, views, ppm, ground, height, moves, credit, style, poses, maker).also { it.mesh = mesh; it.model = model }
+        Rig(name, bones, views, ppm, ground, height, moves, credit, style, poses, maker).also { it.mesh = mesh; it.model = model; it.face = face }
 
     companion object {
         /** What this version of the Builder makes (see [maker]). */
@@ -106,7 +109,17 @@ class Rig(
                 (0 until ma.length()).map { RigMove.fromJson(ma.getJSONObject(it), bones.size) }, o.optString("credit", ""), o.optString("style", "cel"),
                 (0 until pa.length()).mapNotNull { pa.optJSONObject(it)?.let { NamedPose.fromJson(it, bones.size) } },
                 // a rig from before skins has no mesh.bin; one from before underlays has no "maker"
-                o.optInt("maker", 2))
+                o.optInt("maker", 2)).also { r -> o.optJSONObject("face")?.let { f -> r.face = runCatching { app.foxbox.rig.face.Face.fromJson(f) }.getOrNull() } }
+        }
+
+        /** 0 if a bone's name puts it on the character's left, 1 its right, null if neither. */
+        fun sideOf(n: String): Int? {
+            val m = mirrorName(n) ?: return null
+            val l = n.lowercase()
+            if (l.contains("left")) return 0
+            if (l.contains("right")) return 1
+            for (k in n.indices) if (k < m.length && n[k] != m[k]) return if (n[k] == 'L' || n[k] == 'l') 0 else 1
+            return null
         }
 
         /** LeftArm → RightArm, arm.L → arm.R, hand_l → hand_r, l_foot → r_foot; null if it isn't a sided name. */

@@ -93,18 +93,31 @@ object Exporter {
             if (name == null) { vw = ((vw * 0.75f).toInt()) and 1.inv(); vh = ((vh * 0.75f).toInt()) and 1.inv() }
         }
         if (name == null || fmt == null) return null
+        // the voice-overs go in beside the picture (MP4 only: AAC sound), looped with it
+        val voiced = !webm && doc.layers.any { l -> l.rig?.voice?.any { !it.muted } == true }
+        val sound = if (!voiced) null else runCatching {
+            val once = Voice.mix(doc, 0, doc.frames.toFloat() / doc.fps)
+            val all = ShortArray(once.size * max(1, loops)); for (k in 0 until max(1, loops)) once.copyInto(all, k * once.size)
+            aac(all, Voice.RATE)
+        }.getOrNull()
         val codec = MediaCodec.createByCodecName(name)
         codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         codec.start()
         val mux = MediaMuxer(out.path, if (webm) MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM else MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         var track = -1; var started = false
+        fun begin() {
+            track = mux.addTrack(codec.outputFormat)
+            val at = sound?.let { mux.addTrack(it.first) }
+            mux.start(); started = true
+            if (sound != null && at != null) { val bi = MediaCodec.BufferInfo(); for (e in sound.second) { bi.set(0, e.data.size, e.time, 0); mux.writeSampleData(at, java.nio.ByteBuffer.wrap(e.data), bi) } }
+        }
         val info = MediaCodec.BufferInfo()
         fun drain(end: Boolean) {
             while (true) {
                 val i = codec.dequeueOutputBuffer(info, if (end) 10_000 else 0)
                 when {
                     i == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!end) return
-                    i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> { track = mux.addTrack(codec.outputFormat); mux.start(); started = true }
+                    i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> begin()
                     i >= 0 -> {
                         val buf = codec.getOutputBuffer(i)!!
                         if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) info.size = 0
@@ -146,6 +159,41 @@ object Exporter {
         mux.release()
         return vw to vh
     }
+
+    private class Coded(val data: ByteArray, val time: Long)
+
+    /** Sound (16-bit mono) as AAC for an MP4: its format and its coded pieces; null if the phone can't. */
+    private fun aac(pcm: ShortArray, rate: Int): Pair<MediaFormat, List<Coded>>? = runCatching {
+        val fmt = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, 1).apply {
+            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC); setInteger(MediaFormat.KEY_BIT_RATE, 128_000); setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
+        }
+        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE); codec.start()
+        val out = ArrayList<Coded>(); var outFmt: MediaFormat? = null
+        val info = MediaCodec.BufferInfo()
+        var at = 0; var inDone = false; var done = false
+        while (!done) {
+            if (!inDone) {
+                val i = codec.dequeueInputBuffer(10_000)
+                if (i >= 0) {
+                    val buf = codec.getInputBuffer(i)!!; buf.clear(); buf.order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    val n = min(buf.capacity() / 2, pcm.size - at)
+                    if (n <= 0) { codec.queueInputBuffer(i, 0, 0, at * 1_000_000L / rate, MediaCodec.BUFFER_FLAG_END_OF_STREAM); inDone = true }
+                    else { for (k in 0 until n) buf.putShort(pcm[at + k]); codec.queueInputBuffer(i, 0, n * 2, at * 1_000_000L / rate, 0); at += n }
+                }
+            }
+            val o = codec.dequeueOutputBuffer(info, 10_000)
+            if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) outFmt = codec.outputFormat
+            else if (o >= 0) {
+                val b = codec.getOutputBuffer(o)!!
+                if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) { val arr = ByteArray(info.size); b.position(info.offset); b.get(arr); out += Coded(arr, info.presentationTimeUs) }
+                codec.releaseOutputBuffer(o, false)
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) done = true
+            }
+        }
+        codec.stop(); codec.release()
+        outFmt?.let { it to out }
+    }.getOrNull()
 
     /** ARGB → the encoder's YUV 4:2:0 planes (BT.601, video range), whatever its layout. */
     private fun writeYuv(img: android.media.Image, argb: IntArray, w: Int, h: Int) {

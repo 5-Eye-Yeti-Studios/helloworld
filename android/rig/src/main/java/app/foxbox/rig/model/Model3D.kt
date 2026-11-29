@@ -77,6 +77,12 @@ object Model3DMaker {
         val raw = (hi.y - lo.y).coerceAtLeast(1e-6f)
         val unit = when { realHeight > 0f -> realHeight / raw; raw > 20f -> 0.01f; raw < 0.05f -> 1f / raw; else -> 1f }
         if (unit != 1f) { scene.transform(Mat.scale(unit, unit, unit)); lo = lo * unit; hi = hi * unit }
+        // ---- facing: its front towards +z, as every pose and view expects (some files have it facing away)
+        if (facesAway(scene, lo, hi)) {
+            scene.transform(Mat.rot(1, 180f))
+            val l0 = lo; lo = V3(-hi.x, lo.y, -hi.z); hi = V3(-l0.x, hi.y, -l0.z)
+            notes += "It faced away in its file, so it was turned round to face the front."
+        }
         val height = hi.y - lo.y
         val ground = V3((lo.x + hi.x) / 2, lo.y, (lo.z + hi.z) / 2)
 
@@ -180,6 +186,25 @@ object Model3DMaker {
         notes.add(0, "${model.triangles} triangles, ${nb} joints" + (if (moves.isNotEmpty()) ", ${moves.size} move${if (moves.size > 1) "s" else ""}" else "") + (if (pictures.isNotEmpty()) ", ${pictures.size} picture${if (pictures.size > 1) "s" else ""}" else "") + ".")
         if (single) notes += "It has no skeleton: it can be turned, tilted, sized and moved as a whole. Rig it (e.g. Meshy's Rig, Mixamo or Blender) to pose it."
         return Result(rig, model, pictures, notes)
+    }
+
+    /**
+     * Whether the model faces −z: its left-side joints (by name) are on −x, or, with no sided names,
+     * its soles reach further back than its ankles (toes point forwards).
+     */
+    private fun facesAway(scene: Scene3D, lo: V3, hi: V3): Boolean {
+        var l = 0.0; var nl = 0; var r = 0.0; var nr = 0
+        for (j in scene.joints) when (Rig.sideOf(j.name)) { 0 -> { l += j.rest[12]; nl++ }; 1 -> { r += j.rest[12]; nr++ } }
+        val w = (hi.x - lo.x).coerceAtLeast(1e-4f)
+        if (nl > 0 && nr > 0) { val d = (l / nl - r / nr) / w; if (kotlin.math.abs(d) > 0.04) return d < 0 }
+        val h = (hi.y - lo.y).coerceAtLeast(1e-4f)
+        var zs = 0.0; var ns = 0; var za = 0.0; var na = 0
+        for (p in scene.parts) for (i in 0 until p.vertices) {
+            val y = p.pos[i * 3 + 1] - lo.y; val z = p.pos[i * 3 + 2]
+            if (y < 0.03f * h) { zs += z; ns++ } else if (y < 0.09f * h) { za += z; na++ }
+        }
+        if (ns > 20 && na > 20) { val d = (zs / ns - za / na) / h; if (kotlin.math.abs(d) > 0.012) return d < 0 }
+        return false
     }
 
     /** The turning part of a 4×4 (columns made unit length). */

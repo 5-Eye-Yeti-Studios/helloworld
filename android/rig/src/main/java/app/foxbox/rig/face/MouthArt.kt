@@ -1,0 +1,239 @@
+package app.foxbox.rig.face
+
+import app.foxbox.rig.model.Picture
+import org.json.JSONObject
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sqrt
+
+/**
+ * Mouths and eyes drawn from a few numbers, in the 5IY look (soft colours, a darker edge): every
+ * standard mouth shape is one of these, and any of them can be changed with sliders or replaced by a
+ * picture. Plain arithmetic into pixels (smoothed edges), so the same drawing happens everywhere.
+ */
+object MouthArt {
+    /**
+     * A mouth: how wide (of its place), how open, smiling (+) or turned down (−), round (an O) or wide
+     * (a slot), how much of the upper and lower teeth show, the tongue (and how far it's raised: past
+     * 1 it sticks out), how full the lips are, one corner up and the other down (a smirk), the lower
+     * lip tucked under the upper teeth (F, V) and the lips pressed together (M, B, P).
+     */
+    class Shape(
+        var width: Float = 0.72f, var open: Float = 0f, var smile: Float = 0f, var round: Float = 0f,
+        var teethTop: Float = 0f, var teethBottom: Float = 0f, var tongue: Float = 0f, var tongueUp: Float = 0f,
+        var lip: Float = 0.5f, var skew: Float = 0f, var bite: Float = 0f, var press: Float = 0f,
+    ) {
+        fun copy() = Shape(width, open, smile, round, teethTop, teethBottom, tongue, tongueUp, lip, skew, bite, press)
+        fun toJson(): JSONObject = JSONObject().put("width", width.toDouble()).put("open", open.toDouble()).put("smile", smile.toDouble()).put("round", round.toDouble())
+            .put("teethTop", teethTop.toDouble()).put("teethBottom", teethBottom.toDouble()).put("tongue", tongue.toDouble()).put("tongueUp", tongueUp.toDouble())
+            .put("lip", lip.toDouble()).put("skew", skew.toDouble()).put("bite", bite.toDouble()).put("press", press.toDouble())
+        /** The sliders: (key, label, min, max). */
+        fun get(k: String): Float = when (k) { "width" -> width; "open" -> open; "smile" -> smile; "round" -> round; "teethTop" -> teethTop; "teethBottom" -> teethBottom
+            "tongue" -> tongue; "tongueUp" -> tongueUp; "lip" -> lip; "skew" -> skew; "bite" -> bite; else -> press }
+        fun set(k: String, v: Float) { when (k) { "width" -> width = v; "open" -> open = v; "smile" -> smile = v; "round" -> round = v; "teethTop" -> teethTop = v
+            "teethBottom" -> teethBottom = v; "tongue" -> tongue = v; "tongueUp" -> tongueUp = v; "lip" -> lip = v; "skew" -> skew = v; "bite" -> bite = v; else -> press = v } }
+        val key: String get() = listOf(width, open, smile, round, teethTop, teethBottom, tongue, tongueUp, lip, skew, bite, press).joinToString(",") { "%.3f".format(it) }
+        companion object {
+            val SLIDERS = listOf(
+                Triple("width", "Width", 0.2f to 1f), Triple("open", "Open", 0f to 1f), Triple("smile", "Smile / frown", -1f to 1f),
+                Triple("round", "Round (O) / wide", 0f to 1f), Triple("teethTop", "Upper teeth", 0f to 1f), Triple("teethBottom", "Lower teeth", 0f to 1f),
+                Triple("tongue", "Tongue", 0f to 1f), Triple("tongueUp", "Tongue up / out", 0f to 1.6f), Triple("lip", "Lips", 0f to 1f),
+                Triple("skew", "Lopsided", -1f to 1f), Triple("bite", "Lip under teeth", 0f to 1f), Triple("press", "Pressed", 0f to 1f),
+            ).map { (k, l, r) -> Slider(k, l, r.first, r.second) }
+            fun fromJson(o: JSONObject) = Shape(o.optDouble("width", 0.72).toFloat(), o.optDouble("open", 0.0).toFloat(), o.optDouble("smile", 0.0).toFloat(),
+                o.optDouble("round", 0.0).toFloat(), o.optDouble("teethTop", 0.0).toFloat(), o.optDouble("teethBottom", 0.0).toFloat(), o.optDouble("tongue", 0.0).toFloat(),
+                o.optDouble("tongueUp", 0.0).toFloat(), o.optDouble("lip", 0.5).toFloat(), o.optDouble("skew", 0.0).toFloat(), o.optDouble("bite", 0.0).toFloat(), o.optDouble("press", 0.0).toFloat())
+        }
+    }
+    class Slider(val key: String, val label: String, val min: Float, val max: Float)
+
+    /** The standard mouths: (id, name, shape). Every sound starts with one of these ([Sounds]). */
+    val STANDARD: List<Triple<String, String, Shape>> = listOf(
+        Triple("rest", "Resting", Shape(width = 0.66f, smile = 0.08f)),
+        Triple("closed", "Closed, pressed (M B P)", Shape(width = 0.62f, press = 1f, lip = 0.4f)),
+        Triple("open", "Open (A)", Shape(width = 0.7f, open = 0.62f, teethTop = 0.5f, tongue = 0.45f)),
+        Triple("wide", "Wide (E I)", Shape(width = 0.82f, open = 0.32f, smile = 0.25f, teethTop = 0.75f, teethBottom = 0.45f)),
+        Triple("round", "Round (O)", Shape(width = 0.46f, open = 0.6f, round = 1f, tongue = 0.3f, lip = 0.7f)),
+        Triple("pucker", "Pucker (OO W)", Shape(width = 0.34f, open = 0.22f, round = 1f, lip = 0.9f)),
+        Triple("fv", "Lip under teeth (F V)", Shape(width = 0.68f, open = 0.16f, teethTop = 1f, bite = 1f)),
+        Triple("teeth", "Teeth together (S T D N)", Shape(width = 0.74f, open = 0.2f, smile = 0.1f, teethTop = 1f, teethBottom = 1f)),
+        Triple("tongue", "Tongue up (L TH)", Shape(width = 0.7f, open = 0.36f, teethTop = 0.6f, tongue = 0.8f, tongueUp = 0.85f)),
+        Triple("sh", "Pushed out (SH CH J)", Shape(width = 0.5f, open = 0.26f, round = 0.6f, teethTop = 0.9f, teethBottom = 0.8f, lip = 0.75f)),
+        Triple("kg", "Back of the mouth (K G)", Shape(width = 0.68f, open = 0.3f, teethTop = 0.4f, tongue = 0.7f)),
+        Triple("er", "ER / R", Shape(width = 0.52f, open = 0.26f, round = 0.55f, tongue = 0.5f, lip = 0.65f)),
+        Triple("uh", "Uh (H)", Shape(width = 0.62f, open = 0.32f, teethTop = 0.3f, tongue = 0.5f)),
+        Triple("breath", "A breath", Shape(width = 0.56f, open = 0.14f, round = 0.3f)),
+        Triple("hmm", "Hmm", Shape(width = 0.6f, smile = 0.15f, press = 0.7f, skew = 0.2f)),
+        Triple("sigh", "A sigh", Shape(width = 0.5f, open = 0.2f, round = 0.7f, smile = -0.2f)),
+        Triple("laugh", "A laugh", Shape(width = 0.86f, open = 0.7f, smile = 0.7f, teethTop = 0.9f, tongue = 0.5f)),
+        Triple("smile", "Smile", Shape(width = 0.8f, smile = 0.6f)),
+        Triple("grin", "Big grin", Shape(width = 0.92f, open = 0.3f, smile = 0.85f, teethTop = 1f, teethBottom = 0.7f)),
+        Triple("frown", "Frown", Shape(width = 0.66f, smile = -0.55f, press = 0.4f)),
+        Triple("sad", "Sad", Shape(width = 0.62f, open = 0.12f, smile = -0.75f)),
+        Triple("angry", "Angry", Shape(width = 0.78f, open = 0.26f, smile = -0.35f, teethTop = 1f, teethBottom = 1f, press = 0.3f)),
+        Triple("surprised", "Surprised (O!)", Shape(width = 0.44f, open = 0.85f, round = 1f, tongue = 0.35f, lip = 0.6f)),
+        Triple("scared", "Scared", Shape(width = 0.84f, open = 0.42f, smile = -0.4f, teethTop = 0.8f, teethBottom = 0.8f)),
+        Triple("disgust", "Disgusted", Shape(width = 0.7f, open = 0.14f, smile = -0.3f, skew = 0.55f, teethTop = 0.6f)),
+        Triple("smirk", "Smirk", Shape(width = 0.72f, smile = 0.2f, skew = 0.6f)),
+        Triple("tongueout", "Tongue out", Shape(width = 0.66f, open = 0.36f, smile = 0.2f, teethTop = 0.6f, tongue = 1f, tongueUp = 1.5f)),
+    )
+
+    private const val INSIDE = 0xFF3B1519.toInt()
+    private const val TEETH = 0xFFF3EFE4.toInt()
+    private const val TONGUE = 0xFFC95A64.toInt()
+
+    /** A mouth drawn into a w × h picture (the mouth's place), in the lips' colour. */
+    fun mouth(s: Shape, w: Int, h: Int, lips: Int): Picture {
+        val px = IntArray(w * h)
+        val asp = w.toFloat() / h
+        val round = s.round.coerceIn(0f, 1f)
+        val wm = max(0.05f, s.width.coerceIn(0.05f, 1f) * asp * 0.95f * (1f - 0.42f * round))
+        val p = 0.9f - 0.42f * round
+        val oh = s.open.coerceIn(0f, 1f) * 0.9f * (1f - 0.35f * s.bite)
+        val lipF = s.lip.coerceIn(0f, 1f) * (1f + 0.4f * round)
+        val lipDark = shade(lips, 0.55f); val lipUp = shade(lips, 0.9f); val lipLow = shade(lips, 1.08f); val shine = shade(lips, 1.3f)
+        // how high each part is, at u (−1 one corner … 1 the other)
+        fun corner(u: Float) = (s.smile * 0.34f + s.skew * 0.26f * u) * u * u
+        fun prof(u: Float) = (1f - u * u).coerceAtLeast(0f).pow(p)
+        fun upIn(u: Float) = corner(u) + oh * 0.36f * prof(u)
+        fun lowIn(u: Float) = corner(u) - oh * 0.64f * prof(u)
+        fun bow(u: Float) = 0.6f * exp(-((abs(u) - 0.26f) / 0.16f).let { it * it }) - exp(-(u / 0.1f).let { it * it })
+        fun upOut(u: Float) = upIn(u) + ((0.13f + 0.2f * lipF) * (1f - u * u).coerceAtLeast(0f).pow(0.6f) * (1f - 0.3f * s.press) + 0.015f) + 0.045f * lipF * bow(u) * (1f - u * u)
+        fun lowOut(u: Float) = lowIn(u) - ((0.17f + 0.28f * lipF) * (1f - u * u).coerceAtLeast(0f).pow(0.55f) * (1f - 0.45f * s.bite) * (1f - 0.25f * s.press) + 0.015f)
+        val n = 3
+        for (iy in 0 until h) for (ix in 0 until w) {
+            var a = 0f; var r = 0f; var g = 0f; var b = 0f
+            for (sy in 0 until n) for (sx in 0 until n) {
+                val x = ((ix + (sx + 0.5f) / n) / w * 2f - 1f) * asp
+                val y = 1f - (iy + (sy + 0.5f) / n) / h * 2f
+                val u = x / wm
+                var c = 0
+                if (abs(u) <= 1f) {
+                    val yU = upIn(u); val yL = lowIn(u); val yUo = upOut(u); val yLo = lowOut(u)
+                    c = when {
+                        // sticking-out tongue, over the lower lip
+                        s.tongueUp > 1f && s.tongue > 0f && inEllipse(u * wm, y, 0f, yL - 0.12f * (s.tongueUp - 1f) * 2f, 0.34f * wm + 0.1f, 0.2f + 0.25f * (s.tongueUp - 1f)) && y < yU -> TONGUE
+                        oh > 0.005f && y < yU && y > yL -> {
+                            val depth = (y - yL) / (yU - yL).coerceAtLeast(1e-4f)
+                            when {
+                                s.teethTop > 0f && y > yU - s.teethTop * 0.3f * min(1f, (yU - yL) * 3f) -> if (y < yU - s.teethTop * 0.3f + 0.03f) shade(TEETH, 0.86f) else TEETH
+                                s.teethBottom > 0f && y < yL + s.teethBottom * 0.2f * min(1f, (yU - yL) * 3f) -> TEETH
+                                s.tongue > 0f && inEllipse(u * wm, y, 0f, yL + (0.06f + 0.6f * min(1f, s.tongueUp)) * (yU - yL) * 0.6f, 0.62f * wm, 0.12f + 0.32f * s.tongue * (yU - yL)) -> TONGUE
+                                else -> shade(INSIDE, 0.8f + 0.4f * depth)
+                            }
+                        }
+                        y >= yU.coerceAtLeast(yL) && y <= yUo -> if (yUo - y < 0.035f) lipDark else lipUp
+                        y <= yL.coerceAtMost(yU) && y >= yLo -> when {
+                            y - yLo < 0.035f -> lipDark
+                            // a little shine on the lower lip
+                            abs(y - (yLo + (yL - yLo) * 0.55f)) < 0.035f && abs(u) < 0.35f -> shine
+                            else -> lipLow
+                        }
+                        else -> 0
+                    }
+                    // closed lips meet along a dark line
+                    if (c != 0 && oh <= 0.005f && abs(y - corner(u)) < 0.022f + 0.012f * (1f - s.press)) c = lipDark
+                    // F, V: the upper teeth resting on the lower lip
+                    if (s.bite > 0.3f && s.teethTop > 0f && y <= corner(u) + 0.02f && y > corner(u) - 0.1f * s.bite && abs(u) < 0.62f) c = TEETH
+                }
+                if (c != 0) { a += 1f; r += (c shr 16) and 255; g += (c shr 8) and 255; b += c and 255 }
+            }
+            if (a > 0f) px[iy * w + ix] = ((a / (n * n) * 255).toInt() shl 24) or ((r / a).toInt() shl 16) or ((g / a).toInt() shl 8) or (b / a).toInt()
+        }
+        return Picture(w, h, px)
+    }
+
+    /**
+     * An eye drawn into a w × h picture: lids placed as the expression says, the coloured ring looking
+     * (gx, gy) (−1 … 1 each way), the skin round it (covering the model's own painted eye if `cover`).
+     * `inner` is the side of the picture its inner corner (by the nose) is on: −1 left, 1 right.
+     */
+    fun eye(e: Eye, upper: Float, lower: Float, slant: Float, curve: Float, irisScale: Float, gx: Float, gy: Float, inner: Float, w: Int, h: Int): Picture {
+        val px = IntArray(w * h)
+        val asp = w.toFloat() / h
+        val ew = asp * 0.9f   // the eye's half width
+        fun s(x: Float) = ((x / ew * inner) + 1f) * 0.5f   // 1 at the inner corner, 0 at the outer
+        fun topRest(u: Float) = 0.8f * (1f - u * u).coerceAtLeast(0f).pow(0.55f)
+        fun lowRest(u: Float) = -0.6f * (1f - u * u).coerceAtLeast(0f).pow(0.6f)
+        fun low(x: Float): Float { val u = x / ew; return lowRest(u) + (lower * 0.55f * (1f - u * u).coerceAtLeast(0f).pow(0.6f)) + curve * 0.7f * (1f - u * u).coerceAtLeast(0f) }
+        fun top(x: Float): Float {
+            val u = x / ew
+            var t = if (upper >= 0f) topRest(u) + (low(x) - topRest(u)) * upper.coerceAtMost(1f) else topRest(u) * (1f - upper * 0.55f)
+            t -= if (slant > 0f) slant * 0.5f * s(x).pow(1.5f) else -slant * 0.42f * (1f - s(x)).pow(1.5f)
+            return t
+        }
+        val r = e.irisSize * 0.92f * irisScale
+        val ix0 = gx.coerceIn(-1f, 1f) * (ew - r * 0.9f).coerceAtLeast(0f); val iy0 = gy.coerceIn(-1f, 1f) * 0.26f - 0.02f
+        val lidSkin = shade(e.skin, 0.97f); val crease = shade(e.skin, 0.84f); val lowLine = shade(e.skin, 0.78f)
+        val n = 3
+        for (py in 0 until h) for (pxi in 0 until w) {
+            var a = 0f; var rr = 0f; var gg = 0f; var bb = 0f
+            for (sy in 0 until n) for (sx in 0 until n) {
+                val x = ((pxi + (sx + 0.5f) / n) / w * 2f - 1f) * asp
+                val y = 1f - (py + (sy + 0.5f) / n) / h * 2f
+                val u = x / ew
+                var c = 0; var alpha = 1f
+                if (abs(u) <= 1f) {
+                    val t = top(x); val l = low(x)
+                    val open = t > l + 0.01f
+                    c = when {
+                        open && y < t && y > l -> {
+                            val d = sqrt((x - ix0) * (x - ix0) + (y - iy0) * (y - iy0))
+                            when {
+                                d < r * 0.2f && x < ix0 && y > iy0 + r * 0.15f -> 0xFFFFFFFF.toInt()
+                                d < r * 0.44f -> 0xFF0E0A0C.toInt()
+                                d < r -> shade(e.iris, if (d > r * 0.86f) 0.6f else 1f - 0.25f * (y - iy0) / r)
+                                // shadow under the upper lid
+                                else -> shade(e.white, if (t - y < 0.16f) 0.82f else 1f)
+                            }
+                        }
+                        // the lash line along the upper lid (heavier at the outer corner), or the closed lids
+                        y >= max(t, l) - (if (open) 0f else 0.06f) && y < max(t, l) + 0.1f + 0.06f * (1f - s(x)) -> e.lash
+                        open && y <= l && y > l - 0.035f -> lowLine
+                        y >= t + 0.1f && y < t + 0.17f && upper < 0.7f -> crease
+                        else -> 0
+                    }
+                }
+                if (c == 0) {
+                    // skin: lids that have come down over where the eye is at rest, or (covering) all round
+                    val lidded = abs(u) <= 1f && y <= topRest(u) + 0.12f && y >= lowRest(u) - 0.06f
+                    if (e.cover || lidded) {
+                        c = lidSkin
+                        if (e.cover && !lidded) {
+                            val q = sqrt((x / (asp * 1.0f)).let { it * it } + y * y)
+                            alpha = ((1f - q) / 0.22f).coerceIn(0f, 1f)
+                        }
+                    }
+                }
+                if (c != 0 && alpha > 0f) { a += alpha; rr += ((c shr 16) and 255) * alpha; gg += ((c shr 8) and 255) * alpha; bb += (c and 255) * alpha }
+            }
+            if (a > 0f) px[py * w + pxi] = ((a / (n * n) * 255).toInt().coerceIn(0, 255) shl 24) or ((rr / a).toInt().coerceIn(0, 255) shl 16) or ((gg / a).toInt().coerceIn(0, 255) shl 8) or (bb / a).toInt().coerceIn(0, 255)
+        }
+        return Picture(w, h, px)
+    }
+
+    /** A soft oval of skin (for covering the model's own painted mouth). */
+    fun patch(color: Int, w: Int, h: Int): Picture {
+        val px = IntArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            val dx = (x + 0.5f) / w * 2f - 1f; val dy = (y + 0.5f) / h * 2f - 1f
+            val q = sqrt(dx * dx + dy * dy)
+            val a = ((1f - q) / 0.3f).coerceIn(0f, 1f)
+            if (a > 0f) px[y * w + x] = ((a * 255).toInt() shl 24) or (color and 0xFFFFFF)
+        }
+        return Picture(w, h, px)
+    }
+
+    private fun inEllipse(x: Float, y: Float, cx: Float, cy: Float, rx: Float, ry: Float): Boolean {
+        if (rx <= 0f || ry <= 0f) return false
+        val dx = (x - cx) / rx; val dy = (y - cy) / ry; return dx * dx + dy * dy <= 1f
+    }
+
+    fun shade(c: Int, f: Float): Int {
+        val r = (((c shr 16) and 255) * f).toInt().coerceIn(0, 255); val g = (((c shr 8) and 255) * f).toInt().coerceIn(0, 255); val b = ((c and 255) * f).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+}
