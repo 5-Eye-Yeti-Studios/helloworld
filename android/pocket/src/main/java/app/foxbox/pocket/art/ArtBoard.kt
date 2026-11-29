@@ -2265,6 +2265,9 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
                 SnesDialog.choose(a, "Mouth on frame ${frame + 1}", all.map { it.second }) { i -> faceDo(l) { it.setMouth(app.foxbox.rig.face.MouthKey(frame, all[i].first, mk?.scale ?: 1f)) }; dlg.dismiss(); facePanel(l, lr) }
             } + k.button("No key here", rigTheme.grey) { faceDo(l) { it.mouth.removeAll { m -> m.frame == frame } }; dlg.dismiss(); facePanel(l, lr) }))
         dlg.view(k.slider({ "Mouth size: ${"%.2f".format(it)}×" }, 0.4f, 2f, mk?.scale ?: 1f) { v, up -> if (up) faceDo(l) { it.setMouth(app.foxbox.rig.face.MouthKey(frame, mk?.what ?: "s:rest", v)) } })
+        dlg.view(k.slider({ v -> val n = v.roundToInt(); if (n == 0) "Mouth in-betweens: none (it snaps)" else "Mouth in-betweens: $n frame${if (n == 1) "" else "s"} easing into each mouth" }, 0f, 4f, rl.face.mouthTween.toFloat()) { v, up ->
+            if (up) faceDo(l) { it.mouthTween = v.roundToInt() }
+        })
         // the eyes
         val ek = eyeHere(rl)
         dlg.view(k.label("Eyes" + (if (rl.face.eyeKey(frame) != null) " · keyed here" else "") + " (a change takes ${ek.change} frame${if (ek.change == 1) "" else "s"})", 12f))

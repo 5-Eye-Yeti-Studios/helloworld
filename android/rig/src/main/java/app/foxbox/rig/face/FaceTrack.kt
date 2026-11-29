@@ -32,8 +32,13 @@ class EyeKey(val frame: Int, val look: String = "open", val gx: Float = 0f, val 
     }
 }
 
-/** How the face is on one frame: the mouth (and its size), and each eye's lids, look, place and size. */
-class FaceState(val mouth: Mouth?, val mouthScale: Float, val eyes: List<EyeNow>) {
+/**
+ * How the face is on one frame: the mouth (and its size), and each eye's lids, look, place and size.
+ * On an in-between frame the mouth is on its way from `mouthFrom` to `mouth`, `mouthT` of the way
+ * (1: there).
+ */
+class FaceState(val mouth: Mouth?, val mouthScale: Float, val eyes: List<EyeNow>,
+                val mouthFrom: Mouth? = null, val mouthFromScale: Float = 1f, val mouthT: Float = 1f) {
     class EyeNow(val upper: Float, val lower: Float, val slant: Float, val curve: Float, val iris: Float, val picture: String?,
                  val gx: Float, val gy: Float, val size: Float, val dx: Float, val dy: Float)
 }
@@ -44,6 +49,11 @@ class FaceTrack {
     val eyes = ArrayList<EyeKey>()
     /** How many frames an eye change takes, for new eye keys. */
     var change = 3
+    /**
+     * In-between frames before each mouth key: the mouth eases from the shape before into the key's
+     * shape over these frames, arriving on the key's own frame (so it still meets the sound). 0 snaps.
+     */
+    var mouthTween = 1
 
     val isEmpty get() = mouth.isEmpty() && eyes.isEmpty()
     fun mouthKey(f: Int) = mouth.firstOrNull { it.frame == f }
@@ -57,11 +67,26 @@ class FaceTrack {
 
     /** The face on a frame. */
     fun state(face: Face, f: Int): FaceState {
-        val mk = mouthAt(f)
-        val m = when {
-            mk == null -> face.mouthFor(Sounds.REST)
-            mk.what.startsWith("m:") -> face.mouth(mk.what.substring(2)) ?: face.mouthFor(Sounds.REST)
-            else -> face.mouthFor(mk.what.removePrefix("s:"))
+        fun resolve(k: MouthKey?): Mouth? = when {
+            k == null -> face.mouthFor(Sounds.REST)
+            k.what.startsWith("m:") -> face.mouth(k.what.substring(2)) ?: face.mouthFor(Sounds.REST)
+            else -> face.mouthFor(k.what.removePrefix("s:"))
+        }
+        val mi = mouth.indexOfLast { it.frame <= f }
+        val mk = mouth.getOrNull(mi)
+        val m = resolve(mk)
+        // an in-between: the frames just before the next mouth key ease towards it
+        var mFrom: Mouth? = null; var fromScale = 1f; var tt = 1f; var mTo = m; var toScale = mk?.scale ?: 1f
+        val next = mouth.getOrNull(mi + 1)
+        if (mouthTween > 0 && next != null) {
+            val first = maxOf(next.frame - mouthTween, (mk?.frame ?: Int.MIN_VALUE / 2) + 1)
+            if (f >= first && f < next.frame) {
+                val nm = resolve(next)
+                if (nm !== m || next.scale != (mk?.scale ?: 1f)) {
+                    val x = (f - (next.frame - mouthTween - 1)).toFloat() / (mouthTween + 1)
+                    mFrom = m; fromScale = mk?.scale ?: 1f; mTo = nm; toScale = next.scale; tt = x * x * (3 - 2 * x)
+                }
+            }
         }
         val i = eyes.indexOfLast { it.frame <= f }
         val to = eyes.getOrNull(i) ?: REST
@@ -77,7 +102,7 @@ class FaceTrack {
             FaceState.EyeNow(lerp(a.upper, b.upper), lerp(a.lower, b.lower), lerp(a.slant, b.slant), lerp(a.curve, b.curve), lerp(a.iris, b.iris),
                 if (e < 0.5f) a.picture else b.picture, lerp(from.gx, to.gx), lerp(from.gy, to.gy), lerp(from.size, to.size), lerp(from.dx, to.dx), lerp(from.dy, to.dy))
         }
-        return FaceState(m, mk?.scale ?: 1f, list)
+        return FaceState(mTo, toScale, list, mFrom, fromScale, tt)
     }
 
     /** Frames put in at `at`: keys from there move later. */
@@ -100,8 +125,8 @@ class FaceTrack {
     /** Mouth keys from `from` to `to` (inclusive) taken out (before a new take's lip sync goes in). */
     fun clearMouth(from: Int, to: Int) { mouth.removeAll { it.frame in from..to } }
 
-    fun copy() = FaceTrack().also { t -> t.mouth += mouth; t.eyes += eyes; t.change = change }
-    fun toJson(): JSONObject = JSONObject().put("change", change)
+    fun copy() = FaceTrack().also { t -> t.mouth += mouth; t.eyes += eyes; t.change = change; t.mouthTween = mouthTween }
+    fun toJson(): JSONObject = JSONObject().put("change", change).put("tween", mouthTween)
         .put("mouth", JSONArray().also { a -> mouth.forEach { a.put(it.toJson()) } })
         .put("eyes", JSONArray().also { a -> eyes.forEach { a.put(it.toJson()) } })
 
@@ -109,7 +134,7 @@ class FaceTrack {
         val REST = EyeKey(0)
         fun fromJson(o: JSONObject?): FaceTrack = FaceTrack().apply {
             if (o == null) return@apply
-            change = o.optInt("change", 3)
+            change = o.optInt("change", 3); mouthTween = o.optInt("tween", 1)
             o.optJSONArray("mouth")?.let { a -> for (i in 0 until a.length()) mouth += MouthKey.fromJson(a.getJSONObject(i)) }
             o.optJSONArray("eyes")?.let { a -> for (i in 0 until a.length()) eyes += EyeKey.fromJson(a.getJSONObject(i)) }
             mouth.sortBy { it.frame }; eyes.sortBy { it.frame }
@@ -138,12 +163,22 @@ class FaceDraw(private val picture: (String) -> Picture?) {
         // the mouth: skin first (over the painted one), then the shape
         face.mouth?.let { sp ->
             if (face.mouthCover) cached("patch:${face.skin}") { MouthArt.patch(face.skin, 48, 32) }?.let { out += decal(sp, it, 1.15f, 1.3f, 0f, 0f) }
-            val m = st.mouth
-            if (m != null) {
-                val pw = 128; val ph = (128 * sp.h / sp.w).toInt().coerceIn(24, 256)
-                val pic = if (m.file != null) cached("file:${m.file}") { picture(m.file!!) } else m.shape?.let { s -> cached("m:${s.key}:${face.lips}:$pw:$ph") { MouthArt.mouth(s, pw, ph, face.lips) } }
-                if (pic != null) { val k = m.scale * st.mouthScale; out += decal(sp, pic, k, k, 0f, 0f) }
-            }
+            val pw = 128; val ph = (128 * sp.h / sp.w).toInt().coerceIn(24, 256)
+            fun pic(m: Mouth): Picture? = if (m.file != null) cached("file:${m.file}") { picture(m.file!!) } else m.shape?.let { s -> cached("m:${s.key}:${face.lips}:$pw:$ph") { MouthArt.mouth(s, pw, ph, face.lips) } }
+            val m = st.mouth; val from = st.mouthFrom; val t = st.mouthT
+            if (from != null && m != null && t < 1f) {
+                // on the way from one mouth to the next: shapes made from numbers turn into each other;
+                // a drawn mouth or a picture fades into the next
+                val k = (from.scale * st.mouthFromScale) * (1 - t) + (m.scale * st.mouthScale) * t
+                val a = from.shape; val b = m.shape
+                if (from.file == null && m.file == null && a != null && b != null) {
+                    val s = MouthArt.Shape.lerp(a, b, t)
+                    cached("m:${s.key}:${face.lips}:$pw:$ph") { MouthArt.mouth(s, pw, ph, face.lips) }?.let { out += decal(sp, it, k, k, 0f, 0f) }
+                } else {
+                    pic(from)?.let { out += decal(sp, it, k, k, 0f, 0f, 1f - t) }
+                    pic(m)?.let { out += decal(sp, it, k, k, 0f, 0f, t) }
+                }
+            } else if (m != null) pic(m)?.let { val k = m.scale * st.mouthScale; out += decal(sp, it, k, k, 0f, 0f) }
         }
         for ((k, e) in face.eyes.withIndex()) {
             val now = st.eyes.getOrNull(k) ?: continue
@@ -162,7 +197,7 @@ class FaceDraw(private val picture: (String) -> Picture?) {
     }
 
     /** A grid laid on the spot's surface, sized sx × sy of it and moved (mx, my) metres along it. */
-    private fun decal(s: Spot, pic: Picture, sx: Float, sy: Float, mx: Float, my: Float): Decal {
+    private fun decal(s: Spot, pic: Picture, sx: Float, sy: Float, mx: Float, my: Float, alpha: Float = 1f): Decal {
         val g = 7
         val pts = FloatArray(g * g * 3); val uv = FloatArray(g * g * 2)
         val ac = s.across; val up = s.up; val n = s.normal
@@ -183,6 +218,6 @@ class FaceDraw(private val picture: (String) -> Picture?) {
             val a = j * g + i; val b = a + 1; val c = a + g; val d = c + 1
             tri[t++] = a; tri[t++] = c; tri[t++] = b; tri[t++] = b; tri[t++] = c; tri[t++] = d
         }
-        return Decal(s.bone, pts, uv, tri, pic, n.x, n.y, n.z)
+        return Decal(s.bone, pts, uv, tri, pic, n.x, n.y, n.z, alpha)
     }
 }

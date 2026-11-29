@@ -43,6 +43,12 @@ object MouthArt {
                 Triple("tongue", "Tongue", 0f to 1f), Triple("tongueUp", "Tongue up / out", 0f to 1.6f), Triple("lip", "Lips", 0f to 1f),
                 Triple("skew", "Lopsided", -1f to 1f), Triple("bite", "Lip under teeth", 0f to 1f), Triple("press", "Pressed", 0f to 1f),
             ).map { (k, l, r) -> Slider(k, l, r.first, r.second) }
+            /** Part of the way from one shape to another (t 0 … 1): an in-between mouth. */
+            fun lerp(a: Shape, b: Shape, t: Float): Shape {
+                fun l(x: Float, y: Float) = x + (y - x) * t
+                return Shape(l(a.width, b.width), l(a.open, b.open), l(a.smile, b.smile), l(a.round, b.round), l(a.teethTop, b.teethTop), l(a.teethBottom, b.teethBottom),
+                    l(a.tongue, b.tongue), l(a.tongueUp, b.tongueUp), l(a.lip, b.lip), l(a.skew, b.skew), l(a.bite, b.bite), l(a.press, b.press))
+            }
             fun fromJson(o: JSONObject) = Shape(o.optDouble("width", 0.72).toFloat(), o.optDouble("open", 0.0).toFloat(), o.optDouble("smile", 0.0).toFloat(),
                 o.optDouble("round", 0.0).toFloat(), o.optDouble("teethTop", 0.0).toFloat(), o.optDouble("teethBottom", 0.0).toFloat(), o.optDouble("tongue", 0.0).toFloat(),
                 o.optDouble("tongueUp", 0.0).toFloat(), o.optDouble("lip", 0.5).toFloat(), o.optDouble("skew", 0.0).toFloat(), o.optDouble("bite", 0.0).toFloat(), o.optDouble("press", 0.0).toFloat())

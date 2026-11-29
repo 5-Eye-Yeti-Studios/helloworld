@@ -87,7 +87,12 @@ follow the curve of the face. They turn, nod and hide behind the nose with the h
 ### In Pocket: Face ☺ on any frame
 
 - **Mouth:** tap a mouth (A, E, O, OO, M B P, F V, smile…) or any sound to key it from this frame.
-  It holds until the next mouth key, as drawn lip sync does, at a size of your choosing.
+  It holds until the next mouth key, at a size of your choosing.
+- **Mouth in-betweens** (0–4 frames; 1 to begin with): the mouth eases from one shape into the next
+  over the frames just before each mouth key, and lands exactly on the key's frame, so it still
+  meets the sound (anticipation). Mouths made from numbers (all the standard ones, and any made
+  with sliders) turn into each other; a drawn mouth or a picture fades into the next. 0 snaps from
+  shape to shape. This works for lip sync and hand-keyed mouths alike.
 - **Eyes:** tap an expression, drag the dot to say where they look, move or resize them along the
   face, and set **Frames to change**: how many frames the eyes take to get there. **Blink here**
   closes and opens them.

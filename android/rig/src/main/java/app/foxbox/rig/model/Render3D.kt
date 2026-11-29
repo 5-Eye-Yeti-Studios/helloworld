@@ -32,7 +32,7 @@ class Picture(val w: Int, val h: Int, val px: IntArray) {
  * (x, y, z, held rigidly by `bone`), each with its place in the picture (u, v: 0–1), and the way the
  * surface faces there (for its light). Drawn after the model, over the parts of it that it lies on.
  */
-class Decal(val bone: Int, val pts: FloatArray, val uv: FloatArray, val tri: IntArray, val pic: Picture, val nx: Float, val ny: Float, val nz: Float)
+class Decal(val bone: Int, val pts: FloatArray, val uv: FloatArray, val tri: IntArray, val pic: Picture, val nx: Float, val ny: Float, val nz: Float, val alpha: Float = 1f)
 
 /**
  * Draws a posed 3D rig's model: every vertex moved by the bones that hold it (skinned), seen from the
@@ -264,7 +264,7 @@ class Render3D {
                 if (z + bias < zb) continue
                 val u = w0 * d.uv[a * 2] + w1 * d.uv[bb * 2] + w2 * d.uv[c * 2]; val v = w0 * d.uv[a * 2 + 1] + w1 * d.uv[bb * 2 + 1] + w2 * d.uv[c * 2 + 1]
                 val col = pic.bilinear(u * pic.w, v * pic.h)
-                val al = (col ushr 24) and 255; if (al == 0) continue
+                val al = if (d.alpha >= 1f) (col ushr 24) and 255 else (((col ushr 24) and 255) * d.alpha).toInt(); if (al == 0) continue
                 val dst = cbuf[row]
                 val rr = (((col shr 16) and 255) * f).toInt().coerceIn(0, 255); val gg = (((col shr 8) and 255) * f).toInt().coerceIn(0, 255); val bl = ((col and 255) * f).toInt().coerceIn(0, 255)
                 cbuf[row] = if (al >= 255 || dst == 0) ((if (dst == 0) al else 255) shl 24) or (rr shl 16) or (gg shl 8) or bl
