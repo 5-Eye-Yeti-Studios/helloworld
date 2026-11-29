@@ -19,8 +19,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * The rigs Pocket knows: each one unpacked from its .5rig into its own folder (rig.json and the
- * pictures of its pieces), shared by every drawing.
+ * The rigs Pocket knows, each in its own folder, shared by every drawing: 3D models brought in whole
+ * (GLB, FBX or USDZ, e.g. from Meshy: rig.json, model.bin and the model's pictures, drawn live in every
+ * pose), and flat 2D rigs made in the Builder (rig.json and the pictures of their pieces).
  */
 object RigLibrary {
     private lateinit var root: File
@@ -31,17 +32,43 @@ object RigLibrary {
         runCatching { Entry(d.name, JSONObject(File(d, "rig.json").readText()).optString("name", d.name)) }.getOrNull()
     }.sortedBy { it.name.lowercase() }
 
-    /** The wooden mannequin that comes with Pocket (drawn the first time it's wanted, in a second or two). */
-    const val MANNEQUIN = "mannequin_builtin"
-    /** Made by this version's Builder (skins, clean cuts and joint underlays): an older carving is carved again. */
-    val hasMannequin get() = File(File(root, MANNEQUIN), "mesh.bin").exists() &&
-        runCatching { JSONObject(File(File(root, MANNEQUIN), "rig.json").readText()).optInt("maker", 2) >= Rig.MAKER }.getOrDefault(false)
+    /** The wooden mannequin that comes with Pocket: the 3D model itself, drawn live (made the first time it's wanted). */
+    const val MANNEQUIN = "mannequin_3d"
+    /** The flat 2D mannequin of earlier versions (drawings made with it still use it). */
+    const val MANNEQUIN_2D = "mannequin_builtin"
+    val hasMannequin get() = File(File(root, MANNEQUIN), "model.bin").exists()
     fun mannequin(): String {
         if (!hasMannequin) {
             synchronized(this) { File(root, MANNEQUIN).deleteRecursively(); loaded.remove(MANNEQUIN) }
-            import(app.foxbox.rig.make.Mannequin.rig().zip(), MANNEQUIN)
+            val scene = app.foxbox.rig.model.FromGltf.read(app.foxbox.rig.make.Mannequin.glb(), "Mannequin")
+            save3d(app.foxbox.rig.model.Model3DMaker.make(scene, "Mannequin"), MANNEQUIN)
         }
         return MANNEQUIN
+    }
+
+    /** A .5rig, or a 3D model (GLB, FBX, USDZ/USDC/USDA, or a zip of one with its pictures): kept; returns its id. */
+    fun importAny(bytes: ByteArray, fileName: String = "Model"): String {
+        val isRig = runCatching { ZipInputStream(bytes.inputStream()).use { z -> generateSequence { z.nextEntry }.any { it.name == "rig.json" } } }.getOrDefault(false)
+        if (isRig) return import(bytes)
+        val scene = app.foxbox.rig.model.ModelFiles.read(bytes, fileName)
+        val res = app.foxbox.rig.model.Model3DMaker.make(scene)
+        lastNotes = res.notes
+        return save3d(res, null)
+    }
+    /** What the last model brought in said about itself (triangles, joints, moves, anything left out). */
+    var lastNotes: List<String> = emptyList()
+
+    private fun save3d(res: app.foxbox.rig.model.Model3DMaker.Result, fixedId: String?): String {
+        val rig = res.rig
+        val same = if (fixedId == null) list().firstOrNull { e -> e.name == rig.name && e.id != MANNEQUIN && load(e.id)?.rig?.let { it.is3d && it.bones.map { b -> b.name } == rig.bones.map { b -> b.name } } == true }?.id else null
+        val id = fixedId ?: same ?: (rig.name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "model" } + "_" + ArtDoc.newId().take(6))
+        val dir = File(root, id)
+        synchronized(this) { if (dir.exists()) dir.deleteRecursively(); loaded.remove(id); skinsDrop(id) }
+        dir.mkdirs()
+        File(dir, "rig.json").writeText(rig.toJson().toString())
+        File(dir, "model.bin").writeBytes(res.model.bytes())
+        for ((n, b) in res.pictures) File(dir, n).apply { parentFile?.mkdirs() }.writeBytes(b)
+        return id
     }
 
     /**
@@ -59,7 +86,8 @@ object RigLibrary {
                 // only the rig's own kinds of file, and nothing that climbs out of its folder
                 if (n.contains("..") || n.startsWith("/")) continue
                 val b = z.readBytes()
-                if (n == "rig.json") json = String(b) else if (n.endsWith(".png") || n == "mesh.bin") files[n] = b
+                if (n == "rig.json") json = String(b)
+                else if (n.endsWith(".png", true) || n.endsWith(".jpg", true) || n.endsWith(".jpeg", true) || n.endsWith(".webp", true) || n == "mesh.bin" || n == "model.bin") files[n] = b
             }
         }
         val rig = Rig.fromJson(JSONObject(json ?: throw IllegalArgumentException("that isn't a 5IY rig (.5rig)")))
@@ -90,6 +118,7 @@ object RigLibrary {
         val dir = File(root, id)
         val rig = Rig.fromJson(JSONObject(File(dir, "rig.json").readText()))
         File(dir, "mesh.bin").takeIf { it.exists() }?.let { rig.mesh = app.foxbox.rig.RigMesh.from(it.readBytes()) }
+        File(dir, "model.bin").takeIf { it.exists() }?.let { rig.model = app.foxbox.rig.model.Model3D.from(it.readBytes()) }
         LoadedRig(id, rig, dir)
     }.getOrNull()?.also { loaded[id] = it }
 
@@ -104,8 +133,62 @@ class LoadedRig(val id: String, val rig: Rig, private val dir: File) {
         return RigLibrary.pictures.get(key) ?: BitmapFactory.decodeFile(File(dir, file).path)?.also { RigLibrary.pictures.put(key, it) }
     }
 
+    /** A 3D rig's materials' pictures, decoded once (at most 1024 pixels across, plenty for a figure on a page). */
+    private val pics3d: List<app.foxbox.rig.model.Picture?> by lazy {
+        rig.model?.materials?.map { m ->
+            m.picture?.let { f ->
+                runCatching {
+                    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(File(dir, f).path, o)
+                    var sample = 1; while (maxOf(o.outWidth, o.outHeight) / sample > 1024) sample *= 2
+                    val bm = BitmapFactory.decodeFile(File(dir, f).path, BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }) ?: return@runCatching null
+                    val px = IntArray(bm.width * bm.height); bm.getPixels(px, 0, bm.width, 0, 0, bm.width, bm.height)
+                    app.foxbox.rig.model.Picture(bm.width, bm.height, px).also { bm.recycle() }
+                }.getOrNull()
+            }
+        } ?: emptyList()
+    }
+
+    /**
+     * Draws the rig into a bitmap (the pose in that bitmap's pixels): a 3D rig is drawn from its model
+     * (`quality` 0 a quick draft while dragging, 1 one sample a pixel, 2 smooth edges); a 2D rig from its
+     * pieces. Any thread: each has its own working space.
+     */
+    fun drawInto(bmp: Bitmap, pose: Pose, quality: Int = 2) {
+        val model = rig.model
+        if (model == null) { draw(Canvas(bmp), pose); return }
+        // only the figure's box is worked on (its outermost points, with room to spare), not the whole picture
+        val sv = RigSolver.solve(rig, pose)
+        var x0 = Float.MAX_VALUE; var y0 = Float.MAX_VALUE; var x1 = -Float.MAX_VALUE; var y1 = -Float.MAX_VALUE
+        for ((b, bone) in rig.bones.withIndex()) for (q in bone.hull + listOf(bone.head, bone.tail)) {
+            val p = sv.art(sv.posed(b, q)); x0 = minOf(x0, p[0]); x1 = maxOf(x1, p[0]); y0 = minOf(y0, p[1]); y1 = maxOf(y1, p[1])
+        }
+        if (x0 > x1) return
+        val pad = 0.06f * RigSolver.heightPx(rig, pose) + 6f
+        val bx = (x0 - pad).toInt().coerceIn(0, bmp.width - 1); val by = (y0 - pad).toInt().coerceIn(0, bmp.height - 1)
+        val bw = ((x1 + pad).toInt() - bx).coerceIn(1, bmp.width - bx); val bh = ((y1 + pad).toInt() - by).coerceIn(1, bmp.height - by)
+        val buf = work.get()!!.let { if (it.size < bw * bh) IntArray(bw * bh).also { n -> work.set(n) } else it }
+        java.util.Arrays.fill(buf, 0, bw * bh, 0)
+        val p = pose.copy(); p.x -= bx; p.y -= by
+        renderer.get()!!.draw(rig, model, pics3d, p, buf, bw, bh, quality) ?: return
+        bmp.setPixels(buf, 0, bw, bx, by, bw, bh)
+    }
+    private val work = ThreadLocal.withInitial { IntArray(0) }
+    private val renderer = ThreadLocal.withInitial { app.foxbox.rig.model.Render3D() }
+
     /** Draws the rig in a pose onto a canvas already set to art space (any thread: nothing shared is changed). */
     fun draw(c: Canvas, pose: Pose) {
+        if (rig.model != null) {
+            // a 3D rig drawn into a picture the canvas's size, through the canvas's own scale and offset
+            val m = FloatArray(9); @Suppress("DEPRECATION") c.matrix.getValues(m)
+            val k = m[0].takeIf { it > 1e-6f } ?: 1f
+            val tmp = Bitmap.createBitmap(c.width.coerceAtLeast(1), c.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            val p = pose.copy(); p.x = pose.x * k + m[2]; p.y = pose.y * k + m[5]; p.size = pose.size * k
+            drawInto(tmp, p, 1)
+            c.save(); val inv = Matrix(); @Suppress("DEPRECATION") c.matrix.invert(inv); c.concat(inv); c.drawBitmap(tmp, 0f, 0f, null); c.restore()
+            tmp.recycle()
+            return
+        }
         val bp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         val mp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         val mtx = Matrix()
@@ -161,9 +244,15 @@ class RigLayer(val rigId: String, var track: RigTrack, var base: Pose) {
             bmp.eraseColor(0)
             val lr = RigLibrary.load(rl.rigId) ?: return
             val pose = rl.track.at(frame, rl.base)
-            val c = Canvas(bmp)
-            c.scale(scale, scale); c.translate(doc.ox, doc.oy)
-            lr.draw(c, pose)
+            if (lr.rig.model != null) {
+                // a 3D model: drawn straight into the layer's picture (a quick draft while a finger drags)
+                val p = pose.copy(); p.x = (pose.x + doc.ox) * scale; p.y = (pose.y + doc.oy) * scale; p.size = pose.size * scale
+                lr.drawInto(bmp, p, if (fast) 0 else 2)
+            } else {
+                val c = Canvas(bmp)
+                c.scale(scale, scale); c.translate(doc.ox, doc.oy)
+                lr.draw(c, pose)
+            }
             if (rl.outline > 0f) {
                 // the outline: the body's shape in the outline colour, nudged out all round, under the body
                 val copy = spare.get()?.takeIf { it.width == bmp.width && it.height == bmp.height && !it.isRecycled }

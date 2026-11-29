@@ -39,6 +39,10 @@ class Rig(
 ) {
     /** The pieces' skin meshes (from mesh.bin beside rig.json), if the rig has them. */
     var mesh: RigMesh? = null
+    /** For a 3D rig (a model brought in whole, drawn live in every pose): the model (model.bin beside rig.json). */
+    var model: app.foxbox.rig.model.Model3D? = null
+    /** A 3D rig: drawn from its model, not from pictures. */
+    val is3d get() = style == "3d"
 
     /** For each view, the direction towards the camera in model space. */
     val viewDirs: List<V3> = views.map { v -> M3.view(v.turn, v.tilt).let { c -> V3(c[2, 0], c[2, 1], c[2, 2]) } }
@@ -65,7 +69,7 @@ class Rig(
 
     /** The same rig with other moves and kept poses (its pictures and skins are shared). */
     fun with(moves: List<RigMove> = this.moves, poses: List<NamedPose> = this.poses): Rig =
-        Rig(name, bones, views, ppm, ground, height, moves, credit, style, poses, maker).also { it.mesh = mesh }
+        Rig(name, bones, views, ppm, ground, height, moves, credit, style, poses, maker).also { it.mesh = mesh; it.model = model }
 
     companion object {
         /** What this version of the Builder makes (see [maker]). */

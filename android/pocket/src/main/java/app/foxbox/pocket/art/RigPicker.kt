@@ -290,7 +290,7 @@ object RigPicker {
             pose.setJoints(f)
             // the preview stays with the figure: no walking out of the box
             pose.lift = V3(0f, f.lift.y, 0f)
-            lr.draw(Canvas(b), pose)
+            lr.drawInto(b, pose, 1)
             val dst = RectF(prevR.left + Px.dp(4f), prevR.top + Px.dp(22f), prevR.left + Px.dp(4f) + pw, prevR.top + Px.dp(22f) + ph)
             val o = Px.dp(2f)
             for (q in 0 until 8) { val an = q * Math.PI / 4; c.drawBitmap(b, null, RectF(dst).apply { offset((cos(an) * o).toFloat(), (sin(an) * o).toFloat()) }, ink) }

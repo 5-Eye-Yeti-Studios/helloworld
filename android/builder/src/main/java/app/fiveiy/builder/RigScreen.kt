@@ -169,7 +169,8 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
     }
 
     private fun load(zip: ByteArray): Pair<Rig, Map<String, Bitmap>> {
-        var json: String? = null; val bm = HashMap<String, Bitmap>(); var mesh: ByteArray? = null
+        var json: String? = null; val bm = HashMap<String, Bitmap>(); var mesh: ByteArray? = null; var model: ByteArray? = null
+        val tex = HashMap<String, ByteArray>()
         ZipInputStream(zip.inputStream()).use { z ->
             while (true) {
                 val e = z.nextEntry ?: break
@@ -177,33 +178,46 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
                 when {
                     e.name == "rig.json" -> json = String(b)
                     e.name == "mesh.bin" -> mesh = b
+                    e.name == "model.bin" -> model = b
+                    e.name.startsWith("tex/") -> tex[e.name] = b
                     e.name.endsWith(".png") && e.name.startsWith("parts/") -> BitmapFactory.decodeByteArray(b, 0, b.size)?.let { bm[e.name] = it }
                 }
             }
         }
         val rig = Rig.fromJson(org.json.JSONObject(json ?: error("not a rig")))
         mesh?.let { rig.mesh = app.foxbox.rig.RigMesh.from(it) }
+        model?.let { rig.model = app.foxbox.rig.model.Model3D.from(it) }
+        // a 3D model's pictures, at most 1024 across
+        pics3d = rig.model?.materials?.map { m -> m.picture?.let { tex[it] }?.let { b ->
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(b, 0, b.size, o)
+            var sample = 1; while (maxOf(o.outWidth, o.outHeight) / sample > 1024) sample *= 2
+            BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = sample })?.let { x ->
+                val px = IntArray(x.width * x.height); x.getPixels(px, 0, x.width, 0, 0, x.width, x.height); app.foxbox.rig.model.Picture(x.width, x.height, px).also { x.recycle() }
+            }
+        } } ?: emptyList()
         return rig to bm
     }
+    private var pics3d: List<app.foxbox.rig.model.Picture?> = emptyList()
 
     private fun release() { bitmaps.values.forEach { it.recycle() }; bitmaps.clear(); rig = null; preview.rig = null }
 
     private fun showInfo() {
         val rg = rig ?: run { info.text = ""; return }
         val kind = when (Body(rg).kind) { Body.Kind.PERSON -> "a person"; Body.Kind.ANIMAL -> "an animal (four legs)"; else -> "not a person or animal" }
-        info.text = "${rg.name}: ${rg.bones.size} bones · ${rg.views.size} angles · ${"%.2f".format(rg.height)} m tall · ${rg.style} · $kind" +
+        info.text = (rg.model?.let { m -> "${rg.name}: a 3D model, drawn live · ${m.triangles} triangles · ${rg.bones.size} joints · ${"%.2f".format(rg.height)} m tall · $kind" }
+            ?: "${rg.name}: ${rg.bones.size} bones · ${rg.views.size} angles · ${"%.2f".format(rg.height)} m tall · ${rg.style} · $kind") +
             (if (rg.poses.isNotEmpty() || rg.moves.isNotEmpty()) " · kept: ${rg.poses.size} poses, ${rg.moves.size} moves" else "") +
-            (if (rg.mesh == null || rg.maker < Rig.MAKER) "\nMade by an older Builder: make it again from its model so joints stay closed and twisted or raised limbs look right." else "") +
+            (if (rg.model == null && (rg.mesh == null || rg.maker < Rig.MAKER)) "\nMade by an older Builder: make it again from its model so joints stay closed and twisted or raised limbs look right." else "") +
             (if (rg.credit.isNotBlank()) "\n${rg.credit}" else "")
     }
 
     // ---------------------------------------------------------------- making one from a 3D model
     private fun chooseModel() {
         io.execute {
-            val models = runCatching { ws.dir("models")?.let { d -> ws.list(d).filter { it.name.endsWith(".glb", true) || it.name.endsWith(".gltf", true) } } }.getOrNull() ?: emptyList()
+            val models = runCatching { ws.dir("models")?.let { d -> ws.list(d).filter { f -> app.foxbox.rig.model.ModelFiles.ENDINGS.any { f.name.endsWith(".$it", true) } } } }.getOrNull() ?: emptyList()
             main.post {
                 val items = models.map { it.name } + "Pick a file on the phone…" + "The wooden mannequin (comes with the Builder)"
-                AlertDialog.Builder(a).setTitle("Which 3D model? (rigged, glTF 2.0)").setItems(items.toTypedArray()) { _, i ->
+                AlertDialog.Builder(a).setTitle("Which 3D model? (GLB, FBX or USDZ, e.g. from Meshy)").setItems(items.toTypedArray()) { _, i ->
                     if (i == models.size + 1) options("Mannequin.glb", app.foxbox.rig.make.Mannequin.glb()) { null }
                     else if (i < models.size) {
                         val e = models[i]
@@ -230,7 +244,9 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
     }
 
     private fun options(fileName: String, bytes: ByteArray, sibling: (String) -> ByteArray?) {
-        val g = runCatching { Gltf.read(bytes, sibling) }.getOrElse { a.toastIt("Not a model I can read: ${it.message}"); return }
+        val scene = runCatching { app.foxbox.rig.model.ModelFiles.read(bytes, fileName, sibling) }.getOrElse { a.toastIt("Not a model I can read: ${it.message}"); return }
+        // flat 2D pieces can only be drawn from glTF (GLB)
+        val g = runCatching { Gltf.read(bytes, sibling) }.getOrNull()
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(20f), dpi(8f), dpi(20f), 0) }
         fun cap(s: String) = TextView(a).apply { text = s; textSize = 13f; setPadding(0, dpi(10f), 0, dpi(2f)) }
         val name = EditText(a).apply { setText(fileName.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9 _-]"), "_")); inputType = InputType.TYPE_CLASS_TEXT }
@@ -239,6 +255,9 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
             box.addView(cap(title))
             return RadioGroup(a).apply { orientation = RadioGroup.VERTICAL; opts.forEachIndexed { i, s -> addView(RadioButton(a).apply { text = s; id = 1000 + i; isChecked = i == sel }) } }.also { box.addView(it) }
         }
+        val kind = radios("Kind", listOf("3D model, drawn live in Pocket: any angle, any pose (recommended)", "Flat 2D pieces drawn from every angle (the older way; GLB only)"), 0)
+        if (g == null) kind.getChildAt(1).isEnabled = false
+        box.addView(cap("For flat 2D pieces only:").apply { setPadding(0, dpi(14f), 0, 0) })
         val look = radios("Look", listOf("Cel-shaded (bands of shade, like the game's art)", "Smooth shading", "Pixel art (blocky, few colours)"), 0)
         val angles = radios("Angles (every piece is drawn from all of them)", listOf(
             "All round: 8 turns × 5 heights, and from above and below (best for twisting and bending any way)",
@@ -248,10 +267,16 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         box.addView(cap("Real height in metres (empty = work it out)"))
         val height = EditText(a).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL; hint = "e.g. 1.75" }
         box.addView(height)
-        val moves = CheckBox(a).apply { text = "Bring in the model's moves (${g.anims.size}: ${g.anims.take(4).joinToString { it.name }}${if (g.anims.size > 4) "…" else ""})"; isChecked = g.anims.isNotEmpty(); isEnabled = g.anims.isNotEmpty() }
+        val moves = CheckBox(a).apply { text = "Bring in the model's moves (${scene.anims.size}: ${scene.anims.take(4).joinToString { it.name }}${if (scene.anims.size > 4) "…" else ""})"; isChecked = scene.anims.isNotEmpty(); isEnabled = scene.anims.isNotEmpty() }
         box.addView(moves)
-        AlertDialog.Builder(a).setTitle("Make a 2D rig").setView(ScrollView(a).apply { addView(box) })
+        AlertDialog.Builder(a).setTitle("Make a rig").setView(ScrollView(a).apply { addView(box) })
             .setPositiveButton("Make it") { _, _ ->
+                val nm = name.text.toString().trim().ifEmpty { "Rig" }
+                if (kind.checkedRadioButtonId == 1000 || g == null) {
+                    if (!moves.isChecked) scene.anims.clear()
+                    make3d(scene, nm, height.text.toString().toFloatOrNull() ?: 0f)
+                    return@setPositiveButton
+                }
                 val o = RigMaker.Options(
                     name = name.text.toString().trim().ifEmpty { "Rig" },
                     style = listOf("cel", "smooth", "pixel")[look.checkedRadioButtonId - 1000],
@@ -264,6 +289,34 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
                 )
                 make(g, o)
             }.setNegativeButton("Cancel", null).show()
+    }
+
+    /** A 3D rig: the model itself, its skeleton and moves, packed as a .5rig for Pocket to draw live. */
+    private fun make3d(scene: app.foxbox.rig.model.Scene3D, name: String, realHeight: Float) {
+        val msg = TextView(a).apply { setPadding(dpi(24f), dpi(18f), dpi(24f), dpi(18f)); textSize = 15f; text = "Making $name…" }
+        val dlg = AlertDialog.Builder(a).setTitle("Making $name").setView(msg).setCancelable(false).show()
+        io.execute {
+            val r = runCatching {
+                val res = app.foxbox.rig.model.Model3DMaker.make(scene, name, realHeight)
+                val bo = java.io.ByteArrayOutputStream()
+                ZipOutputStream(bo).use { z ->
+                    fun put(n: String, b: ByteArray) { z.putNextEntry(ZipEntry(n)); z.write(b); z.closeEntry() }
+                    put("rig.json", res.rig.toJson().toString().toByteArray())
+                    put("model.bin", res.model.bytes())
+                    for ((n, b) in res.pictures) put(n, b)
+                }
+                val file = name.replace(Regex("[^A-Za-z0-9 _-]"), "_") + ".5rig"
+                ws.write(rigsDir() ?: error("no rigs folder"), file, "application/octet-stream", bo.toByteArray())
+                file to res.notes
+            }
+            main.post {
+                dlg.dismiss()
+                r.onSuccess { (file, notes) ->
+                    AlertDialog.Builder(a).setTitle("Made rigs/$file").setMessage(notes.joinToString("\n\n") + "\n\nIt's the 3D model itself: Pocket draws it live in every pose. Turn it, pose it and keep poses here, then SEND TO POCKET.").setPositiveButton("OK", null).show()
+                    rigFile = file; open(file)
+                }.onFailure { AlertDialog.Builder(a).setTitle("Couldn't make the rig").setMessage(it.message ?: it.toString()).setPositiveButton("OK", null).show() }
+            }
+        }
     }
 
     private fun make(g: Gltf, o: RigMaker.Options) {
@@ -605,6 +658,12 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
             val bc = Canvas(b)
             val mesh = r.mesh
             val sv = RigSolver.solve(r, pose)
+            r.model?.let { model ->
+                // the 3D model itself, drawn live (quickly while it moves, smoothly when it's still)
+                if (px3d.size != width * height) px3d = IntArray(width * height) else java.util.Arrays.fill(px3d, 0)
+                render3d.draw(r, model, pics3d, pose, px3d, width, height, if (frames != null || dragBone >= 0 || dragging) 1 else 2)
+                b.setPixels(px3d, 0, width, 0, 0, width, height)
+            }
             for (d in RigSolver.layout(sv)) {
                 val img = bitmaps[d.img.file] ?: continue
                 val pts = d.pts; val mi = d.img.mesh
@@ -636,13 +695,17 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         }
 
         private var dragBone = -1; private var dragEnd = false; private var lastX = 0f
+        private var dragging = false
+        private var px3d = IntArray(0)
+        private val render3d = app.foxbox.rig.model.Render3D()
         override fun onTouchEvent(e: MotionEvent): Boolean {
             val r = rig ?: return false
             if (!posing) {
                 if (!dragTurns) return false
                 when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { lastX = e.x; parent?.requestDisallowInterceptTouchEvent(true) }
+                    MotionEvent.ACTION_DOWN -> { lastX = e.x; dragging = true; parent?.requestDisallowInterceptTouchEvent(true) }
                     MotionEvent.ACTION_MOVE -> { turn += (e.x - lastX) / width * 360f; lastX = e.x }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { dragging = false; invalidate() }
                 }
                 return true
             }

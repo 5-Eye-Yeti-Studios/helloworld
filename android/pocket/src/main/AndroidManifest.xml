@@ -31,6 +31,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/x-5iy-rig" />
             </intent-filter>
+            <!-- 3D models shared from other apps (Meshy, file managers…): GLB, glTF, USDZ, FBX, or a zip of one -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="model/*" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>

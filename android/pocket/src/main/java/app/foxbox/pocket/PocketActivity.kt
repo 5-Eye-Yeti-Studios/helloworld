@@ -90,7 +90,7 @@ class PocketActivity : Activity(), RadioHost {
         val v = app.foxbox.pocket.art.ArtBoard(this, doc, object : app.foxbox.pocket.art.ArtBoard.Host {
             override fun pickImage(then: (Bitmap) -> Unit) = this@PocketActivity.pickImage(then)
             override fun closed() = closeBoard()
-            override fun pickRig(then: (ByteArray) -> Unit) = this@PocketActivity.pickRig(then)
+            override fun pickRig(then: (ByteArray, String) -> Unit) = this@PocketActivity.pickRig(then)
         })
         board = v; boardSketch = s
         // the drawing board turns with the phone, whichever way suits the picture
@@ -206,30 +206,35 @@ class PocketActivity : Activity(), RadioHost {
         }, REQ_IMAGE)
     }
 
-    // ---- rigs: a .5rig file picked here, or sent from 5IY Builder
-    private var pickedRig: ((ByteArray) -> Unit)? = null
-    private fun pickRig(then: (ByteArray) -> Unit) {
+    // ---- rigs: a .5rig or a 3D model (GLB, FBX, USDZ…) picked here, or sent from 5IY Builder or another app
+    private var pickedRig: ((ByteArray, String) -> Unit)? = null
+    private fun pickRig(then: (ByteArray, String) -> Unit) {
         pickedRig = then
         @Suppress("DEPRECATION")
         startActivityForResult(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(android.content.Intent.CATEGORY_OPENABLE); type = "*/*" }, REQ_RIG)
     }
 
-    private fun readUri(uri: android.net.Uri, then: (ByteArray?) -> Unit) {
+    private fun readUri(uri: android.net.Uri, then: (ByteArray?, String) -> Unit) {
         Thread {
-            val b = runCatching { contentResolver.openInputStream(uri)?.use { s -> s.readBytes().takeIf { it.size < 200 shl 20 } } }.getOrNull()
-            runOnUiThread { then(b) }
+            val name = runCatching { contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull() ?: "Model"
+            val b = runCatching { contentResolver.openInputStream(uri)?.use { s -> s.readBytes().takeIf { it.size < 300 shl 20 } } }.getOrNull()
+            runOnUiThread { then(b, name) }
         }.start()
     }
 
-    /** A rig sent from 5IY Builder (Share › 5IY Pocket): kept, ready for any drawing. */
+    /** A rig sent from 5IY Builder, or a 3D model shared from another app (Share › 5IY Pocket): kept, ready for any drawing. */
     private fun takeSharedRig(i: android.content.Intent?) {
         if (i?.action != android.content.Intent.ACTION_SEND) return
         @Suppress("DEPRECATION")
         val uri = i.getParcelableExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM) ?: return
-        readUri(uri) { b ->
-            val msg = if (b == null) "Couldn't read that rig" else runCatching { app.foxbox.pocket.art.RigLibrary.import(b) }
-                .fold({ "Rig added: in a drawing, choose Rig ✥ to bring it in" }, { "Not a rig Pocket can use: ${it.message}" })
-            android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
+        android.widget.Toast.makeText(this, "Bringing it in…", android.widget.Toast.LENGTH_SHORT).show()
+        readUri(uri) { b, name ->
+            if (b == null) { android.widget.Toast.makeText(this, "Couldn't read that file", android.widget.Toast.LENGTH_LONG).show(); return@readUri }
+            Thread {
+                val msg = runCatching { app.foxbox.pocket.art.RigLibrary.importAny(b, name) }
+                    .fold({ "Added: in a drawing, choose Rig ✥ to bring it in" }, { "Not a rig or 3D model Pocket can use: ${it.message}" })
+                runOnUiThread { android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show() }
+            }.start()
         }
     }
     override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); takeSharedRig(intent) }
@@ -240,7 +245,7 @@ class PocketActivity : Activity(), RadioHost {
         if (requestCode == REQ_RIG) {
             val then = pickedRig; pickedRig = null
             val uri = data?.data
-            if (resultCode == RESULT_OK && uri != null && then != null) readUri(uri) { b -> if (b == null) android.widget.Toast.makeText(this, "Couldn't read that file", android.widget.Toast.LENGTH_SHORT).show() else then(b) }
+            if (resultCode == RESULT_OK && uri != null && then != null) readUri(uri) { b, name -> if (b == null) android.widget.Toast.makeText(this, "Couldn't read that file", android.widget.Toast.LENGTH_SHORT).show() else then(b, name) }
             return
         }
         if (requestCode != REQ_IMAGE) return

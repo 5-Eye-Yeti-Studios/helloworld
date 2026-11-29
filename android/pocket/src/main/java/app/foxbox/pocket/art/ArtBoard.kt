@@ -62,8 +62,8 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         fun pickImage(then: (Bitmap) -> Unit)
         /** The board is finished (it has saved). */
         fun closed()
-        /** Let the person choose a rig file (.5rig); `then` gets its bytes. */
-        fun pickRig(then: (ByteArray) -> Unit) {}
+        /** Let the person choose a rig (.5rig) or a 3D model file (GLB, FBX, USDZ…); `then` gets its bytes and its name. */
+        fun pickRig(then: (ByteArray, String) -> Unit) {}
     }
 
     private val d = Px.dp(1f)
@@ -1442,6 +1442,14 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     /** The box round the whole rig (art pixels), from where its pieces land now. */
     private fun rigBox(lr: LoadedRig, pz: Pose): RectF? {
         var x0 = Float.MAX_VALUE; var y0 = Float.MAX_VALUE; var x1 = -Float.MAX_VALUE; var y1 = -Float.MAX_VALUE
+        if (lr.rig.model != null) {
+            // a 3D model: the outermost points of each bone's part, where they are now
+            val sv = RigSolver.solve(lr.rig, pz)
+            for ((b, bone) in lr.rig.bones.withIndex()) for (q in bone.hull + listOf(bone.head, bone.tail)) {
+                val p = sv.art(sv.posed(b, q)); x0 = min(x0, p[0]); x1 = max(x1, p[0]); y0 = min(y0, p[1]); y1 = max(y1, p[1])
+            }
+            return if (x0 > x1) null else RectF(x0, y0, x1, y1)
+        }
         for (dr in RigSolver.layout(RigSolver.solve(lr.rig, pz))) {
             val pts = dr.pts
             if (pts != null) for (i in pts.indices step 2) { x0 = min(x0, pts[i]); x1 = max(x1, pts[i]); y0 = min(y0, pts[i + 1]); y1 = max(y1, pts[i + 1]) }
@@ -1639,16 +1647,17 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         rigPut(l, pz)
     }
 
-    /** Bring a rig into the drawing: one already in Pocket, or a .5rig file. */
+    /** Bring a rig into the drawing: one already in Pocket, a 3D model file (GLB, FBX, USDZ…), or a .5rig. */
     private fun rigStart() {
-        val list = RigLibrary.list().filter { it.id != RigLibrary.MANNEQUIN }
+        val list = RigLibrary.list().filter { it.id != RigLibrary.MANNEQUIN && it.id != RigLibrary.MANNEQUIN_2D }
         val dlg = SnesDialog(a, "Bring in a rig")
         dlg.item("Wooden mannequin (comes with Pocket)", Snes.GREEN) { bringMannequin() }
         list.forEachIndexed { i, e -> dlg.item(e.name, Snes.accent(i)) { addRigLayer(e.id) } }
-        dlg.item("From a file (.5rig)…", Snes.GREEN) { host.pickRig { bytes -> runCatching { RigLibrary.import(bytes) }.onSuccess { addRigLayer(it) }.onFailure { toast("Couldn't bring it in: ${it.message}") } } }
-        dlg.item("How do I make a rig?", Snes.YELLOW) {
-            SnesDialog.ask(a, "Rigs", "A rig is a character you can pose and animate without redrawing it. Make one in 5IY Builder: 3D ➜ RIG turns a rigged 3D model " +
-                "(.glb, e.g. from Mixamo, Blender or Sketchfab) into a 2D rig drawn from every angle. Then SEND TO POCKET, or bring the .5rig file in here.", "OK" to null)
+        dlg.item("A 3D model: GLB, FBX or USDZ (e.g. from Meshy)…", Snes.GREEN) { host.pickRig { bytes, name -> bringFile(bytes, name) } }
+        dlg.item("How do I bring in a character?", Snes.YELLOW) {
+            SnesDialog.ask(a, "3D models and rigs", "Bring in a rigged 3D model: Meshy, Mixamo, Blender, Sketchfab and most 3D tools export GLB, FBX or USDZ (a zip holding one and its pictures works too). " +
+                "Pocket draws the model itself in every pose, from any angle: drag its joints, use the sliders, key poses on frames, and pick standard poses and moves (walk, run, jump…). " +
+                "A model with no skeleton can still be turned, tilted, sized and moved; rig it (Meshy's Rig, Mixamo or Blender) to pose it. Rigs from 5IY Builder (.5rig) come in the same way.", "OK" to null)
         }
         if (list.isNotEmpty()) dlg.item("Delete a rig from Pocket…", Snes.RED) {
             SnesDialog.choose(a, "Delete which rig? (drawings using it lose it)", list.map { it.name }) { i -> RigLibrary.delete(list[i].id); for (l in doc.layers) if (l.rig?.rigId == list[i].id) rebuild(l); invalidate() }
@@ -1656,10 +1665,24 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         dlg.key("Close", Snes.PURPLE, then = null).show()
     }
 
-    /** The mannequin, drawn the first time (a second or two), then brought in. */
+    /** A model or rig file: read in the background (a big model takes a few seconds), then brought in. */
+    private fun bringFile(bytes: ByteArray, name: String) {
+        busy = "Bringing in ${name.substringBeforeLast('.')}…"; invalidate()
+        Thread {
+            val r = runCatching { RigLibrary.importAny(bytes, name) }
+            main.post {
+                busy = null
+                r.onSuccess { id -> addRigLayer(id); RigLibrary.lastNotes.takeIf { it.isNotEmpty() && RigLibrary.load(id)?.rig?.is3d == true }?.let { toast(it.joinToString(" ")) } }
+                    .onFailure { toast("Couldn't bring it in: ${it.message}") }
+                invalidate()
+            }
+        }.start()
+    }
+
+    /** The mannequin, made the first time, then brought in. */
     private fun bringMannequin(then: () -> Unit = {}) {
         if (RigLibrary.hasMannequin) { addRigLayer(RigLibrary.MANNEQUIN); then(); return }
-        busy = "Carving the mannequin…"; invalidate()
+        busy = "Making the mannequin…"; invalidate()
         Thread {
             val ok = runCatching { RigLibrary.mannequin() }.isSuccess
             main.post { busy = null; if (ok) { addRigLayer(RigLibrary.MANNEQUIN); then() } else toast("Couldn't make the mannequin"); invalidate() }
@@ -1801,7 +1824,8 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         if (lr.rig.moves.isNotEmpty() || lr.rig.poses.isNotEmpty()) dlg.item("Poses and moves kept with this rig (${lr.rig.poses.size + lr.rig.moves.size})…", Snes.GREEN) { rigLibrary(l, 2) }
         dlg.item("Copy this frame onto a drawing layer (to draw over)", Snes.accent(1)) { bakeFrame(l) }
         dlg.item("About this rig", Snes.accent(2)) {
-            SnesDialog.ask(a, lr.rig.name, "${lr.rig.bones.size} bones · drawn from ${lr.rig.views.size} angles · ${"%.2f".format(lr.rig.height)} m tall · ${lr.rig.style} look" +
+            SnesDialog.ask(a, lr.rig.name, (lr.rig.model?.let { m -> "A 3D model, drawn live: ${m.triangles} triangles · ${lr.rig.bones.size} joints · ${"%.2f".format(lr.rig.height)} m tall" }
+                ?: "${lr.rig.bones.size} bones · drawn from ${lr.rig.views.size} angles · ${"%.2f".format(lr.rig.height)} m tall · ${lr.rig.style} look") +
                 (if (lr.rig.moves.isNotEmpty()) "\nMoves: " + lr.rig.moves.joinToString { it.name } else "") +
                 (if (lr.rig.credit.isNotBlank()) "\n\nModel: ${lr.rig.credit}\nKeep this credit with anything you make from it." else ""), "OK" to null)
         }

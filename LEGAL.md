@@ -16,6 +16,7 @@ This is a checklist, not legal advice: have an IP lawyer look over the items mar
 | Cabinet impulses | Original (designed from a speaker model, not captured). |
 | Starter sprites, sounds, music, the mannequin | Original to 5IY. |
 | 3D → 2D rigs | glTF is a royalty-free Khronos standard. The test models used while building this (Khronos samples) are **not** in the apps or the repository. |
+| 3D model files (GLB, FBX, USDZ) | Read by code written for these apps: no Autodesk FBX SDK, no OpenUSD and no other library is included. glTF and USD are open formats; FBX is Autodesk's (reading FBX files is widely done by independent tools). "FBX", "USD/USDZ" and "Meshy" are named only to say which files work, which is nominative use. |
 | Screen and feature names | No third-party brands in what users read (the Clibbins/Fire Escape names are gone; "Bass Station" and similar were removed earlier). |
 | Crash reports | Only shared if the person chooses to; nothing is sent automatically. |
 | Jam relay | Stores nothing; codes expire. |

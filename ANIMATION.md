@@ -3,7 +3,47 @@
 A character made once in 3D can be posed, turned and animated as 2D art on a phone, then used
 in the game. This page covers the whole path, the tools, and the file format.
 
-## The idea
+## 3D models: GLB, FBX and USDZ (e.g. from Meshy)
+
+Pocket brings in a rigged 3D model whole and **draws the model itself, live, in every pose**: real 3D,
+seen from any angle, with its own pictures and colours, a depth buffer, and light from the upper
+left. Nothing is cut into pieces, so there are no seams, no gaps at the joints and no missing angles.
+
+- **The three formats Meshy exports a rigged, animated character in all work:**
+  - **GLB** (also `.gltf`, with its files in a zip);
+  - **FBX** (binary FBX 7.x, with pictures inside it or beside it in a zip);
+  - **USDZ** (with a binary `.usdc` or a text `.usda` scene inside), plus a lone `.usdc` or `.usda`.
+
+  Blender, Mixamo, Sketchfab and most 3D tools write these too. A zip holding one model and its
+  pictures works: the model's base-colour picture is found by name.
+- **What's read:** meshes, normals, picture coordinates, base colours and base-colour pictures, the
+  skeleton, how the mesh is skinned to it (up to 4 joints a point), and the model's animations
+  (each becomes a move). Units and axes are sorted out: centimetres → metres, z-up → y-up. Each
+  joint rests where the mesh was bound to it (its T- or A-pose).
+- **Not read:** Draco-compressed GLB (export again without it), ASCII FBX (export as binary), blend
+  shapes, and the PBR extras (normal, roughness and metal maps): the model is lit simply, as 2D
+  art usually is.
+- **Bring it in:** in a drawing, **Rig ✥ › A 3D model: GLB, FBX or USDZ…**, or share the file to
+  5IY Pocket from Meshy or a file manager. It's kept in Pocket for every drawing.
+- **Pose and animate it** exactly as any rig:
+  - drag joints, and use the joint sliders (forwards/back, up/down, twist, size);
+  - turn, tilt, resize and rotate the figure;
+  - key frames;
+  - use **Poses…** for the standard poses and moves, and the model's own animations under Kept.
+- **No skeleton?** It can still be turned, tilted, sized and moved as a whole. Rig it first
+  (Meshy's Rig, Mixamo or Blender) to pose it.
+- **Speed:** it draws as a quick draft while a finger drags, then smoothly. On a computer a
+  1,300-pixel-tall figure takes about 15 ms as a draft and 30–55 ms smooth, even with 100,000
+  triangles. A phone is a few times slower.
+
+The wooden mannequin that comes with Pocket is now a 3D model too. Drawings made with the older,
+flat 2D mannequin keep it.
+
+**5IY Builder › 3D ➜ RIG** also takes GLB, FBX and USDZ. Its default makes a 3D rig (a `.5rig`
+holding `rig.json`, `model.bin` and the model's pictures, in `tex/`) to pose, keep poses with and
+send to Pocket. The older flat 2D pieces (below) can still be made, from GLB only.
+
+## Flat 2D rigs (the older way)
 
 A **2D rig** is a character cut into pieces: one per bone (upper arm, forearm, head, and so on).
 Each piece is drawn ahead of time from many angles: turned all the way round, and seen from a
