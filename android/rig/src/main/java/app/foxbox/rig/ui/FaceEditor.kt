@@ -170,7 +170,8 @@ object FaceEditor {
                     }
                 }.start()
             })
-            top.put(button("WHOLE / HEAD", t.grey) { mv.head = !mv.head })
+            top.put(button("WHOLE / HEAD", t.grey) { mv.head = !mv.head; mv.resetView() })
+            top.put(button("RESET VIEW", t.grey) { mv.resetView() })
             top.put(button("?", t.grey) { note("Setting up the face", HELP) })
         }
         root.addView(HorizontalScrollView(a).apply { addView(top) })
@@ -364,6 +365,23 @@ object FaceEditor {
             styl("Veins", 0f, 1f, { it.veins }, { s, v -> s.veins = v })
             styl("Lashes standing up", 0f, 1f, { it.spikes }, { s, v -> s.spikes = v })
             styl("Eyeshadow", 0f, 1f, { it.shadow }, { s, v -> s.shadow = v })
+            styl("Lines on the lids (creases, wrinkles)", 0f, 1f, { it.lidLines }, { s, v -> s.lidLines = v })
+            styl("Lids' skin texture", 0f, 1f, { it.lidTex }, { s, v -> s.lidTex = v })
+            panel.addView(k.label("Drawn on by hand", 13f).apply { setTextColor(t.gold) })
+            panel.addView(line(
+                k.button(if (e.detail == null) "DRAW ON THE EYES…" else "CHANGE THE DRAWING…", t.purple) {
+                    val pw = 192; val ph = (192 * e.spot.h * MouthArt.EYE_MY / (e.spot.w * MouthArt.EYE_MX)).toInt().coerceIn(40, 260)
+                    val inner = if (face.eyes.size >= 2) (if (FaceTrack.sideOf(face, picked) == 0) -1f else 1f) else -1f
+                    // drawn over the eye as it is now (closed, if it's for the lids)
+                    val guide = MouthArt.eye(e, if (e.detailWhen == 1) 1f else 0f, 0f, 0f, 0f, 1f, 0f, 0f, inner, pw, ph)
+                    val start = e.detail?.let { load(it) }?.let { p0 -> if (e.detailInner != inner) Picture(p0.w, p0.h, IntArray(p0.w * p0.h) { i -> p0.px[(i / p0.w) * p0.w + (p0.w - 1 - i % p0.w)] }) else p0 }
+                    MouthPad.show(a, t, "On the eye" + if (e.detailWhen == 1) " (the closed lid)" else "", pw, ph, e.skin, e.lash, start, guide) { pic ->
+                        val file = "face/eyedetail_${System.currentTimeMillis() % 1000000}.png"; files[file] = Kit.png(pic); made[file] = pic
+                        es.forEach { it.detail = file; it.detailInner = inner }; refresh(); fill()
+                    }
+                },
+                k.button("SHOWN: " + listOf("ALWAYS", "ONLY WHEN CLOSED", "ONLY WHEN OPEN")[e.detailWhen], t.blue) { val w = (e.detailWhen + 1) % 3; es.forEach { it.detailWhen = w }; if (w == 1) eyesTo("blink") else eyesTo("open"); fill() },
+                k.button("CLEAR THE DRAWING", t.red) { es.forEach { it.detail = null }; refresh(); fill() }))
             panel.addView(k.button(if (e.cover) "PAINTED EYE COVERED (tap: draw over it)" else "DRAWN OVER THE PAINTED EYE (tap: cover it)", t.purple) { each { it.cover = !e.cover }; fill() })
             panel.addView(k.label("Colours", 13f).apply { setTextColor(t.gold) })
             panel.addView(line(
@@ -418,6 +436,20 @@ object FaceEditor {
             }
             panel.addView(k.button(if (face.mouthCover) "PAINTED MOUTH COVERED WITH SKIN (tap: don't)" else "MOUTH DRAWN OVER THE MODEL (tap: cover the painted one)", t.purple) { face.mouthCover = !face.mouthCover; refresh(); fill() })
             panel.addView(line(colourKey("Skin round the mouth", face.skin, skins()) { c -> face.skin = c }, colourKey("Lips", face.lips, lipsCols) { c -> face.lips = c }))
+            if (m != null) panel.addView(line(
+                k.button(if (face.mouthDetail == null) "DRAW ROUND THE MOUTH…" else "CHANGE THE DRAWING…", t.purple) {
+                    val pw = 200; val ph = (200 * m.h * FaceDraw.DETAIL_MY / (m.w * FaceDraw.DETAIL_MX)).toInt().coerceIn(40, 300)
+                    // the mouth at rest, in the middle of the drawing's area, as a guide
+                    val mw = (pw / FaceDraw.DETAIL_MX).toInt(); val mh = (ph / FaceDraw.DETAIL_MY).toInt()
+                    val rest = face.mouthFor(Sounds.REST)?.let { mm -> mm.file?.let { load(it) } ?: mm.shape?.let { MouthArt.mouth(it, face.style, face.lips, mw, mh) } }
+                    val guide = Picture(pw, ph, IntArray(pw * ph)).also { g -> rest?.let { r -> val ox = (pw - mw) / 2; val oy = (ph - mh) / 2
+                        for (y in 0 until mh) for (x in 0 until mw) { val sx = x * r.w / mw; val sy = y * r.h / mh; g.px[(oy + y) * pw + ox + x] = r.px[sy * r.w + sx] } } }
+                    MouthPad.show(a, t, "Round the mouth (dimples, stubble, a scar…)", pw, ph, face.skin, face.lips, face.mouthDetail?.let { load(it) }, guide) { pic ->
+                        val file = "face/mouthdetail_${System.currentTimeMillis() % 1000000}.png"; files[file] = Kit.png(pic); made[file] = pic
+                        face.mouthDetail = file; refresh(); fill()
+                    }
+                },
+                k.button("CLEAR THE DRAWING", t.red) { face.mouthDetail = null; refresh(); fill() }))
         }
 
         fun insideTab() {
@@ -499,6 +531,8 @@ object FaceEditor {
         "• Eyes, brows and the mouth are rigid parts lying on a smooth fit of the face: they follow its curve, never its polygons, keep their shape and size wherever they move along it, and turn and hide with the head. 'Stands out' raises them off the face; 'Sinks in' is how far into the mesh they may go before it hides them.\n" +
         "• CHANGING: ALL EYES or one eye: size, height, depth, style and colours for every eye at once, or the picked eye alone.\n" +
         "• EYES: almond or round, tilt, lash line and flick, lower lashes, lashes standing up, outline, the coloured ring (smooth, fibres, rings, two-tone, sparkle, toon; a glow), the pupil (round, cat's slit, star, heart, none, button), shine, whites shaded at the corners and veins, eyeshadow; colours of each. Lids take the face's own colour round each eye, so a blink matches the face.\n" +
+        "• DRAWN ON BY HAND: draw on the eyes (shown always, only when closed — marks on the lids — or only when open; mirrored for the other eye) and round the mouth (dimples, stubble, scars). The eye or mouth shows behind as a guide.\n" +
+        "• VIEW: pinch to zoom, drag with two fingers to move; RESET VIEW goes back.\n" +
         "• BROWS: bushy, length, arch, tilt, taper, hairy, height, in towards the nose; shape (natural, straight, angled, round, tadpole); drawn as hairs, solid, soft powder, sketched or dotted; an outline; a colour fading to a second one. They move with every expression.\n" +
         "• MOUTH PLACE: drag a box across the face. Its skin covers the model's painted mouth (or not).\n" +
         "• INSIDE THE MOUTH: black to pink inside, the throat's depth, lips (smooth, glossy, matte, creased, toon; edge, shine, a liner), teeth (how many show, square or rounded, pointed, gaps, length, fangs, gums; plain, shaded, outlined or with braces; tooth by tooth: take one out, change its length or make it gold, silver, dark or diamond), the tongue (size, groove and bumps) and the uvula, and every colour.\n" +

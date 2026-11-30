@@ -270,6 +270,37 @@ object MouthArt {
         val lashW = 0.05f + 0.12f * st.lash
         val ringK = 1f - 0.5f * st.ring
         val outlineC = shade(e.white, 1f - 0.35f * st.outline)
+        /**
+         * The lid's skin at (x, y): lines across it following the lid's curve (more and deeper with `lidLines`; a line
+         * under the eye too when they're strong), and a fine grain (`lidTex`). Seen best when the eye closes.
+         */
+        fun grain(x: Float, y: Float): Float { var q = (x * 520f).toInt() * 73856093 xor (y * 520f).toInt() * 19349663; q = (q xor (q ushr 13)) * 1274126177; return ((q xor (q ushr 16)) and 0xFFFF) / 65535f }
+        fun lidSkinAt(x: Float, y: Float, u: Float): Int {
+            var c = lidSkin
+            val edge = max(top(x), low(x))
+            val above = y - edge
+            if (st.lidLines > 0f && above > 0.03f) {
+                val n = 1 + (st.lidLines * 4).toInt()
+                val gap = 0.075f + 0.035f * (1f - st.lidLines)
+                for (k in 1..n) {
+                    val span = 0.95f - k * 0.09f
+                    if (abs(u) > span) continue
+                    // each crease a little flatter than the one below, with a slow wander
+                    val at = k * gap * (1f + 0.25f * k * u * u) + 0.01f * sin(x * 5f + k * 2.3f)
+                    val wdt = (0.008f + 0.009f * st.lidLines) * (1f - (abs(u) / span).pow(2f))
+                    if (abs(above - at) < wdt) { c = shade(c, 1f - (0.16f + 0.2f * st.lidLines) * (1f - k * 0.1f) * (1f - abs(above - at) / wdt * 0.5f)); break }
+                    // the skin just above each line catches the light a little
+                    if (above - at in wdt..(wdt * 2.4f)) { c = shade(c, 1f + 0.07f * st.lidLines); break }
+                }
+            }
+            // a line under the eye (bags), for strong wrinkles
+            if (st.lidLines > 0.45f && abs(u) < 0.65f) {
+                val below = lowRest(x) - y - (0.07f + 0.012f * sin(x * 17f))
+                if (abs(below) < 0.006f + 0.006f * st.lidLines) c = shade(c, 1f - 0.12f * st.lidLines)
+            }
+            if (st.lidTex > 0f) c = shade(c, 1f + st.lidTex * 0.14f * (grain(x, y) - 0.5f) - (if (grain(x * 0.37f, y * 0.37f) < 0.05f * st.lidTex) 0.08f else 0f))
+            return c
+        }
         /** How much eyeshadow at (x, y): strongest just above the lashes, fading up the lid, a little more at the outer corner. */
         fun shadowAt(x: Float, y: Float, u: Float): Float {
             if (abs(u) >= 1f) return 0f
@@ -358,6 +389,7 @@ object MouthArt {
                     val lidded = abs(u) <= 1f && y <= topRest(x) + 0.12f && y >= lowRest(x) - 0.06f
                     if (e.cover || lidded) {
                         c = lidSkin
+                        if (lidded && abs(u) < 1f) c = lidSkinAt(x, y, u)
                         // eyeshadow: strongest at the lash line, fading upwards, a little more towards the outer corner
                         if (st.shadow > 0f) c = mix(c, st.shadowColor, shadowAt(x, y, u))
                         if (e.cover && !lidded) {

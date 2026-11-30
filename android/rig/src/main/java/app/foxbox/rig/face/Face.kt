@@ -133,13 +133,16 @@ class EyeStyle(
     var shadow: Float = 0f, var shadowColor: Int = 0xFF7A4E7E.toInt(),
     /** The coloured ring lit from within (fantasy eyes). */
     var glow: Float = 0f,
+    /** Lines across the lids (creases and wrinkles: 0 none … 1 deep and many), and the skin's grain on them. */
+    var lidLines: Float = 0.25f, var lidTex: Float = 0.2f,
 ) {
     fun copy() = fromJson(toJson())
     fun toJson(): JSONObject = JSONObject().put("round", round.toDouble()).put("tilt", tilt.toDouble()).put("lash", lash.toDouble()).put("wing", wing.toDouble())
         .put("lower", lower.toDouble()).put("outline", outline.toDouble()).put("pupil", pupil.toDouble()).put("shine", shine.toDouble()).put("ring", ring.toDouble())
         .put("pupilShape", pupilShape).put("irisTex", irisTex).put("iris2", iris2).put("sclera", sclera.toDouble()).put("veins", veins.toDouble())
         .put("spikes", spikes.toDouble()).put("shadow", shadow.toDouble()).put("shadowC", shadowColor).put("glow", glow.toDouble())
-    val key get() = listOf(round, tilt, lash, wing, lower, outline, pupil, shine, ring, sclera, veins, spikes, shadow, glow).joinToString(",") { "%.2f".format(it) } +
+        .put("lidLines", lidLines.toDouble()).put("lidTex", lidTex.toDouble())
+    val key get() = listOf(round, tilt, lash, wing, lower, outline, pupil, shine, ring, sclera, veins, spikes, shadow, glow, lidLines, lidTex).joinToString(",") { "%.2f".format(it) } +
         ":$pupilShape:$irisTex:$iris2:$shadowColor"
     companion object {
         /** Pupil shapes. */
@@ -150,7 +153,7 @@ class EyeStyle(
             o.optDouble("wing", 0.25).toFloat(), o.optDouble("lower", 0.3).toFloat(), o.optDouble("outline", 0.4).toFloat(), o.optDouble("pupil", 0.45).toFloat(),
             o.optDouble("shine", 0.5).toFloat(), o.optDouble("ring", 0.5).toFloat(), o.optInt("pupilShape", 0), o.optInt("irisTex", 0), o.optInt("iris2", 0),
             o.optDouble("sclera", 0.3).toFloat(), o.optDouble("veins", 0.0).toFloat(), o.optDouble("spikes", 0.0).toFloat(), o.optDouble("shadow", 0.0).toFloat(),
-            o.optInt("shadowC", 0xFF7A4E7E.toInt()), o.optDouble("glow", 0.0).toFloat())
+            o.optInt("shadowC", 0xFF7A4E7E.toInt()), o.optDouble("glow", 0.0).toFloat(), o.optDouble("lidLines", 0.25).toFloat(), o.optDouble("lidTex", 0.2).toFloat())
     }
 }
 
@@ -202,16 +205,27 @@ class Eye(var spot: Spot) {
     var lidsFromModel = true
     var style = EyeStyle()
     var brow = Brow()
+    /**
+     * Details drawn over the eye by hand (a picture the size of the eye's picture), drawn for an eye whose inner
+     * corner is on `detailInner`'s side (mirrored for the other eye); shown always (0), only while closed (1:
+     * marks on the lids), or only while open (2).
+     */
+    var detail: String? = null
+    var detailInner = -1f
+    var detailWhen = 0
 
-    fun copyLook(o: Eye) { iris = o.iris; white = o.white; skin = o.skin; lash = o.lash; irisSize = o.irisSize; cover = o.cover; lidsFromModel = o.lidsFromModel; style = o.style.copy(); brow = o.brow.copy() }
+    fun copyLook(o: Eye) { iris = o.iris; white = o.white; skin = o.skin; lash = o.lash; irisSize = o.irisSize; cover = o.cover; lidsFromModel = o.lidsFromModel; style = o.style.copy(); brow = o.brow.copy()
+        detail = o.detail; detailInner = o.detailInner; detailWhen = o.detailWhen }
 
     fun toJson(): JSONObject = JSONObject().put("spot", spot.toJson()).put("iris", iris).put("white", white).put("skin", skin).put("lash", lash)
         .put("irisSize", irisSize.toDouble()).put("cover", cover).put("lidsModel", lidsFromModel).put("style", style.toJson()).put("brow", brow.toJson())
+        .also { o -> detail?.let { o.put("detail", it).put("detailInner", detailInner.toDouble()).put("detailWhen", detailWhen) } }
     companion object {
         fun fromJson(o: JSONObject) = Eye(Spot.fromJson(o.getJSONObject("spot"))).apply {
             iris = o.optInt("iris", iris); white = o.optInt("white", white); skin = o.optInt("skin", skin); lash = o.optInt("lash", lash)
             irisSize = o.optDouble("irisSize", irisSize.toDouble()).toFloat(); cover = o.optBoolean("cover", true); lidsFromModel = o.optBoolean("lidsModel", true)
             style = EyeStyle.fromJson(o.optJSONObject("style")); brow = Brow.fromJson(o.optJSONObject("brow"))
+            detail = o.optString("detail").ifEmpty { null }; detailInner = o.optDouble("detailInner", -1.0).toFloat(); detailWhen = o.optInt("detailWhen", 0)
         }
     }
 }
@@ -318,6 +332,8 @@ class Face {
     var mouth: Spot? = null
     /** Cover the model's own painted mouth with skin under the drawn one. */
     var mouthCover = true
+    /** Details drawn round the mouth by hand (over the mouth's place: they stay put while the mouth moves). */
+    var mouthDetail: String? = null
     var skin = 0xFFD9A685.toInt()
     var lips = 0xFFA4544E.toInt()
     var style = MouthStyle()
@@ -342,6 +358,7 @@ class Face {
     fun toJson(): JSONObject = JSONObject().put("eyes", JSONArray().also { a -> eyes.forEach { a.put(it.toJson()) } })
         .also { o -> mouth?.let { o.put("mouth", it.toJson()) } }
         .put("cover", mouthCover).put("skin", skin).put("lips", lips).put("style", style.toJson())
+        .also { o -> mouthDetail?.let { o.put("mouthDetail", it) } }
         .put("mouths", JSONArray().also { a -> mouths.forEach { a.put(it.toJson()) } })
         .put("sounds", JSONObject().also { o -> sounds.forEach { (k, v) -> o.put(k, v) } })
         .put("looks", JSONArray().also { a -> looks.forEach { a.put(it.toJson()) } })
@@ -353,6 +370,7 @@ class Face {
             o.optJSONArray("eyes")?.let { a -> for (i in 0 until a.length()) eyes += Eye.fromJson(a.getJSONObject(i)) }
             mouth = o.optJSONObject("mouth")?.let { Spot.fromJson(it) }
             mouthCover = o.optBoolean("cover", true); skin = o.optInt("skin", skin); lips = o.optInt("lips", lips)
+            mouthDetail = o.optString("mouthDetail").ifEmpty { null }
             style = MouthStyle.fromJson(o.optJSONObject("style"))
             o.optJSONArray("mouths")?.let { a -> for (i in 0 until a.length()) mouths += Mouth.fromJson(a.getJSONObject(i)) }
             o.optJSONObject("sounds")?.let { so -> so.keys().forEach { k -> sounds[k] = so.getString(k) } }

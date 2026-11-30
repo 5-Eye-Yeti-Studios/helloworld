@@ -25,11 +25,13 @@ import app.foxbox.rig.model.Picture
  * from one of the drawn mouths to change it. Gives back the picture.
  */
 object MouthPad {
-    fun show(a: Activity, t: Theme, title: String, w: Int, h: Int, skin: Int, lips: Int, start: Picture?, done: (Picture) -> Unit) {
+    /** `guide`, if given, is shown behind the drawing (what it's drawn over: an eye, a mouth) but isn't part of it. */
+    fun show(a: Activity, t: Theme, title: String, w: Int, h: Int, skin: Int, lips: Int, start: Picture?, guide: Picture? = null, done: (Picture) -> Unit) {
         val k = Kit(a, t)
         val dlg = Dialog(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val pad = Pad(a, w, h, skin)
+        guide?.let { pad.guide = Kit.bitmap(it) }
         start?.let { pad.load(it) }
         val root = k.col().apply { setBackgroundColor(t.bg) }
         val top = k.row()
@@ -74,6 +76,8 @@ object MouthPad {
         var grid = 8
         /** Whatever's drawn on one side is drawn on the other too (a mouth is the same both sides). */
         var mirror = false
+        /** Shown behind the drawing as a guide. */
+        var guide: Bitmap? = null
         private val gp = Paint().apply { strokeWidth = 1f }
         private val img = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         private val c = Canvas(img)
@@ -94,6 +98,7 @@ object MouthPad {
             val s = minOf(width / w.toFloat(), height / h.toFloat()) * 0.94f
             shown.set((width - w * s) / 2, (height - h * s) / 2, (width + w * s) / 2, (height + h * s) / 2)
             cv.drawRoundRect(shown, 12f, 12f, Paint().apply { color = skin })
+            guide?.let { cv.drawBitmap(it, null, shown, Paint(Paint.FILTER_BITMAP_FLAG)) }
             cv.drawBitmap(img, null, shown, Paint(Paint.FILTER_BITMAP_FLAG))
             if (grid > 0) {
                 // fine lines, the halves stronger, the middle lines strongest

@@ -135,7 +135,7 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         r2.put(button("☺ FACE", MainActivity.GOLD) { face() })
         r2.put(button("✋ HANDS", MainActivity.GOLD) { hands() })
         r2.put(button("■ STILL", MainActivity.GREY) { still() })
-        r2.put(button("RESET", MainActivity.GREY) { preview.still = null; heldProps = emptyList(); heldModel = null; still(); preview.invalidate() })
+        r2.put(button("RESET", MainActivity.GREY) { preview.still = null; heldProps = emptyList(); heldModel = null; preview.resetView(); still(); preview.invalidate() })
         root.addView(HorizontalScrollView(a).apply { addView(r2) })
         refreshList()
         return root
@@ -734,7 +734,32 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
                 // stays in view: a move that walks forwards walks on the spot here
                 pose.lift = V3(0f, f[k].lift.y, 0f)
             } else still?.let { pose.setJoints(it) }
+            if (zoom != 1f || panX != 0f || panY != 0f) {
+                val cx = width / 2f; val cy = height / 2f
+                pose.size *= zoom; pose.x = cx + (pose.x - cx) * zoom + panX; pose.y = cy + (pose.y - cy) * zoom + panY
+            }
             return pose
+        }
+
+        // two fingers: pinch to zoom, drag to pan
+        var zoom = 1f; private var panX = 0f; private var panY = 0f
+        fun resetView() { zoom = 1f; panX = 0f; panY = 0f; invalidate() }
+        private var pinching = false; private var lastSpan = 0f; private var lastFx = 0f; private var lastFy = 0f
+        private fun pinch(e: MotionEvent): Boolean {
+            if (e.pointerCount < 2 && !pinching) return false
+            fun span() = kotlin.math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1))
+            when (e.actionMasked) {
+                MotionEvent.ACTION_POINTER_DOWN -> if (!pinching) { pinching = true; dragBone = -1; dragging = true; lastSpan = span(); lastFx = (e.getX(0) + e.getX(1)) / 2; lastFy = (e.getY(0) + e.getY(1)) / 2 }
+                MotionEvent.ACTION_MOVE -> if (pinching && e.pointerCount >= 2) {
+                    val sp = span(); val fx = (e.getX(0) + e.getX(1)) / 2; val fy = (e.getY(0) + e.getY(1)) / 2
+                    val nz = (zoom * (if (lastSpan > 10f) sp / lastSpan else 1f)).coerceIn(0.4f, 12f)
+                    val cx = width / 2f; val cy = height / 2f
+                    panX = fx - cx - (lastFx - cx - panX) * nz / zoom; panY = fy - cy - (lastFy - cy - panY) * nz / zoom
+                    zoom = nz; lastSpan = sp; lastFx = fx; lastFy = fy; invalidate()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { pinching = false; dragging = false; invalidate() }
+            }
+            return true
         }
 
         /** The pose shown (joints only), to keep. */
@@ -798,8 +823,10 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         private val render3d = app.foxbox.rig.model.Render3D()
         override fun onTouchEvent(e: MotionEvent): Boolean {
             val r = rig ?: return false
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) parent?.requestDisallowInterceptTouchEvent(true)
+            if (pinch(e)) return true
             if (!posing) {
-                if (!dragTurns) return false
+                if (!dragTurns) return true   // (kept, so a second finger can pinch)
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> { lastX = e.x; dragging = true; parent?.requestDisallowInterceptTouchEvent(true) }
                     MotionEvent.ACTION_MOVE -> { turn += (e.x - lastX) / width * 360f; lastX = e.x }

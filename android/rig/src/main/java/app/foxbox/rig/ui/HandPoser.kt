@@ -102,6 +102,7 @@ object HandPoser {
                 for (s in sides()) { holds.remove(s); holds0.firstOrNull { it.first.side == s }?.let { holds[s] = it } }
                 hp = null; look(); say()
             })
+            top.put(button("RESET VIEW", t.grey) { mv.resetView() })
             top.put(button("?", t.grey) { note("Hands", HELP) })
         }
         root.addView(HorizontalScrollView(a).apply { addView(top) })

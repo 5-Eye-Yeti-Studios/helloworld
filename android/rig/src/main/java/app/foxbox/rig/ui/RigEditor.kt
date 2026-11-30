@@ -114,6 +114,7 @@ object RigEditor {
             top.put(button("✓ SAVE", t.green) { save(cur.rig, cur.model) { dlg.dismiss() } })
             top.put(button("CANCEL", t.grey) { dlg.dismiss() })
             top.put(button("UNDO", t.grey) { undo.removeLastOrNull()?.let { set(it, keep = false); say() } })
+            top.put(button("RESET VIEW", t.grey) { mv.resetView() })
             top.put(button("?", t.grey) { note("Rigging", HELP) })
         }
         root.addView(HorizontalScrollView(a).apply { addView(top) })

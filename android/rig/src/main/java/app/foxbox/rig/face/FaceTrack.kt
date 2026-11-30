@@ -223,6 +223,8 @@ class FaceDraw(private val picture: (String) -> Picture?) {
                     pic(m)?.let { out += card(sp, it, 0f, 0f, sp.w * k, sp.h * k, sp.depth, t) }
                 }
             } else if (m != null) pic(m)?.let { val k = m.scale * st.mouthScale; out += card(sp, it, 0f, 0f, sp.w * k, sp.h * k, sp.depth) }
+            // what's drawn round the mouth by hand, over it, where the mouth's place is
+            face.mouthDetail?.let { f -> cached("file:$f") { picture(f) } }?.let { out += card(sp, it, 0f, 0f, sp.w * DETAIL_MX, sp.h * DETAIL_MY, sp.depth * 1.05f + sp.h * 0.01f) }
         }
         for ((k, e) in face.eyes.withIndex()) {
             val now = st.eyes.getOrNull(k) ?: continue
@@ -239,6 +241,16 @@ class FaceDraw(private val picture: (String) -> Picture?) {
             val drawn = now.picture == null
             val sw = sp.w * now.size * (if (drawn) MouthArt.EYE_MX else 1f); val sh = sp.h * now.size * (if (drawn) MouthArt.EYE_MY else 1f)
             out += card(sp, pic, cx, cy, sw, sh, sp.depth)
+            // what's drawn on it by hand (mirrored for an eye facing the other way), when it's shown
+            e.detail?.let { f ->
+                val closed = now.upper >= 0.85f
+                if (e.detailWhen == 0 || (e.detailWhen == 1 && closed) || (e.detailWhen == 2 && !closed)) {
+                    val flip = e.detailInner != inner
+                    cached("file:$f:${if (flip) "flip" else ""}") { picture(f)?.let { p -> if (flip) mirror(p) else p } }?.let {
+                        out += card(sp, it, cx, cy, sp.w * now.size * MouthArt.EYE_MX, sp.h * now.size * MouthArt.EYE_MY, sp.depth * 1.05f + sp.h * 0.01f)
+                    }
+                }
+            }
             // its brow, above it, moving with it
             val b = e.brow
             if (b.show) {
@@ -254,6 +266,13 @@ class FaceDraw(private val picture: (String) -> Picture?) {
             }
         }
         return out
+    }
+
+    private fun mirror(p: Picture) = Picture(p.w, p.h, IntArray(p.w * p.h) { i -> val y = i / p.w; val x = i % p.w; p.px[y * p.w + (p.w - 1 - x)] })
+
+    companion object {
+        /** How much of the mouth's place a drawing round it covers (room for a dimple, a scar, stubble), across and up. */
+        const val DETAIL_MX = 1.4f; const val DETAIL_MY = 1.6f
     }
 
     /**

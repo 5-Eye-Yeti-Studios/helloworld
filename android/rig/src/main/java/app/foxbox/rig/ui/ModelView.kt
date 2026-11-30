@@ -56,8 +56,23 @@ class ModelView(ctx: Context, private val bg: Int) : View(ctx) {
     private var headSize = -1f
     private var headBone = 0
 
-    /** The pose as drawn now (where it stands on screen, its turn, tilt and size, and its joints). */
+    /** The view chosen by pinching (zoom about the middle of the view) and dragging with two fingers (pan). */
+    var zoom = 1f; private set
+    private var panX = 0f; private var panY = 0f
+    /** Back to the view worked out for it. */
+    fun resetView() { zoom = 1f; panX = 0f; panY = 0f; invalidate() }
+
+    /** The pose as drawn now (where it stands on screen, its turn, tilt and size, and its joints), in the view chosen. */
     fun pose(): Pose {
+        val p = basePose()
+        if (zoom != 1f || panX != 0f || panY != 0f) {
+            val cx = width / 2f; val cy = height / 2f
+            p.size *= zoom; p.x = cx + (p.x - cx) * zoom + panX; p.y = cy + (p.y - cy) * zoom + panY
+        }
+        return p
+    }
+
+    private fun basePose(): Pose {
         val r = rig ?: return Pose(0)
         val p = Pose(r.bones.size)
         still?.let { p.setJoints(it) }
@@ -119,9 +134,37 @@ class ModelView(ctx: Context, private val bg: Int) : View(ctx) {
         overlay?.invoke(c, p, RigSolver.solve(r, p))
     }
 
+    // two fingers: pinch to zoom, drag to pan (one finger stays the screen's own: picking, dragging, turning)
+    private var pinching = false
+    private var lastSpan = 0f; private var lastFx = 0f; private var lastFy = 0f
+    private fun span(e: MotionEvent): Float { val dx = e.getX(0) - e.getX(1); val dy = e.getY(0) - e.getY(1); return kotlin.math.sqrt(dx * dx + dy * dy) }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        val r = rig ?: return false
+        rig ?: return false
         if (e.actionMasked == MotionEvent.ACTION_DOWN) parent?.requestDisallowInterceptTouchEvent(true)
+        if (e.pointerCount >= 2 || pinching) {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_POINTER_DOWN -> if (!pinching && e.pointerCount >= 2) {
+                    // what one finger had started is called off
+                    val cancel = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
+                    touch?.invoke(cancel, pose()); cancel.recycle()
+                    pinching = true; quick = true
+                    lastSpan = span(e); lastFx = (e.getX(0) + e.getX(1)) / 2; lastFy = (e.getY(0) + e.getY(1)) / 2
+                }
+                MotionEvent.ACTION_MOVE -> if (pinching && e.pointerCount >= 2) {
+                    val sp = span(e); val fx = (e.getX(0) + e.getX(1)) / 2; val fy = (e.getY(0) + e.getY(1)) / 2
+                    val nz = (zoom * (if (lastSpan > 10f) sp / lastSpan else 1f)).coerceIn(0.4f, 12f)
+                    // the point under the fingers stays under them
+                    val cx = width / 2f; val cy = height / 2f
+                    panX = fx - cx - (lastFx - cx - panX) * nz / zoom
+                    panY = fy - cy - (lastFy - cy - panY) * nz / zoom
+                    zoom = nz; lastSpan = sp; lastFx = fx; lastFy = fy
+                    invalidate()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { pinching = false; quick = false; invalidate() }
+            }
+            return true
+        }
         return touch?.invoke(e, pose()) ?: false
     }
 }

@@ -128,6 +128,13 @@ follow the curve of the face. They turn, nod and hide behind the nose with the h
 
   The grid is only a guide: it isn't part of the picture.
 
+### Zooming in, drawing on, and eyelid wrinkles
+
+- **Pinch to zoom, drag with two fingers to move** on every 3D view in the Builder: the face screen, rigging, hands and the rig preview. The face finder's view is only a starting point. **RESET VIEW** goes back to it, and so does WHOLE / HEAD on the face screen.
+- **Draw on the eyes** (Eyes tab › Drawn on by hand › DRAW ON THE EYES…): the eye shows faintly behind as a guide, and you draw over it (freckles, a scar, lid marks, glitter). **SHOWN** sets when the drawing appears: always, only when the eye is closed (marks on the lids), or only when it's open. A drawing made on one eye is mirrored for the other. CLEAR THE DRAWING takes it off.
+- **Draw round the mouth** (Mouth tab › DRAW ROUND THE MOUTH…): the mouth at rest shows behind as a guide. Use it for dimples, stubble, smile lines or a scar. The drawing sits on the face around the mouth and moves with it.
+- **Eyelids** have two new sliders in the eye style. **Lines on the lids** adds creases that follow the lid, from one soft fold to deep wrinkles, with a line under the eye at the strong end. **Lids' skin texture** adds fine grain and pores. Both show most when the eye is closed or half closed.
+
 ### In Pocket: Face ☺ on any frame
 
 - **Mouth:** tap a mouth (A, E, O, OO, M B P, F V, smile…) or any sound to key it from this frame.
