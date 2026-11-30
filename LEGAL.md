@@ -14,7 +14,7 @@ This is a checklist, not legal advice: have an IP lawyer look over the items mar
 | Fonts | Press Start 2P, Pixelify Sans, Covered By Your Grace: SIL Open Font License. The two modified fonts were renamed (as the OFL requires for Reserved Font Names) and their licence files ship with the apps. |
 | Amp-model player | Follows the published design of Neural Amp Modeler (MIT licence, Steven Atkinson). Now credited in the code and the notices. |
 | Cabinet impulses | Original (designed from a speaker model, not captured). |
-| Starter sprites, sounds, music, the mannequin | Original to 5IY. |
+| Starter sprites, sounds, music, the mannequin, the props (baseball, sword, pencil) and the face parts (eyes, brows, mouths, teeth) | Original to 5IY, made in code. |
 | 3D → 2D rigs | glTF is a royalty-free Khronos standard. The test models used while building this (Khronos samples) are **not** in the apps or the repository. |
 | 3D model files (GLB, FBX, USDZ) | Read by code written for these apps: no Autodesk FBX SDK, no OpenUSD and no other library is included. glTF and USD are open formats; FBX is Autodesk's (reading FBX files is widely done by independent tools). "FBX", "USD/USDZ" and "Meshy" are named only to say which files work, which is nominative use. |
 | Faces, lip sync and rigging | Eye finding, mouth and eye drawing, English letter-to-sound rules, lip-sync timing, automatic skin weights and the fitted skeleton are all written for these apps. The realistic test characters used while building them (Mixamo and Ready Player Me models from the three.js examples) are **not** in the apps or the repository. |

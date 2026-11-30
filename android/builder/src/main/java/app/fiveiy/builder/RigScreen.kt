@@ -134,7 +134,7 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         r2.put(button("☺ FACE", MainActivity.GOLD) { face() })
         r2.put(button("✋ HANDS", MainActivity.GOLD) { hands() })
         r2.put(button("■ STILL", MainActivity.GREY) { still() })
-        r2.put(button("RESET", MainActivity.GREY) { preview.still = null; still(); preview.invalidate() })
+        r2.put(button("RESET", MainActivity.GREY) { preview.still = null; heldProps = emptyList(); heldModel = null; still(); preview.invalidate() })
         root.addView(HorizontalScrollView(a).apply { addView(r2) })
         refreshList()
         return root
@@ -163,7 +163,7 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
             }
             main.post {
                 r.onSuccess { (rg, bm) ->
-                    release(); rig = rg; rigFile = name; bitmaps.putAll(bm); synchronized(facePics) { facePics.clear() }
+                    release(); rig = rg; rigFile = name; heldProps = emptyList(); heldModel = null; bitmaps.putAll(bm); synchronized(facePics) { facePics.clear() }
                     preview.rig = rg; preview.still = null; still(); posing(false)
                     showInfo(); preview.invalidate(); refreshList()
                 }.onFailure { a.toastIt("Couldn't open $name: ${it.message}") }
@@ -401,6 +401,10 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         }
     }
 
+    /** Props in the hands, to try out (Pocket keeps them with the frames). */
+    private var heldProps: List<Pair<app.foxbox.rig.model.Grasp.Hold, app.foxbox.rig.model.Props.Prop>> = emptyList()
+    private var heldModel: Pair<app.foxbox.rig.model.Model3D, Pair<app.foxbox.rig.model.Model3D, List<app.foxbox.rig.model.Picture?>>>? = null
+
     /** Hand poses (only the hands change), and the fingers rigged for a model whose hands came without them. */
     private fun hands() {
         val r = rig ?: run { a.toastIt("Make or pick a rig first"); return }
@@ -416,7 +420,9 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
                     else saveRig(res.rig.also { it.model = res.model }, res.model) { then(rig); a.toastIt("Fingers rigged and kept with ${cur.name}: SEND TO POCKET takes them along") }
                 }
             }
-        }) { pz -> preview.still = pz; preview.invalidate(); showJoint(); a.toastIt("Hands posed: KEEP POSE keeps the whole pose with the rig") }
+        }, heldProps) { pz, hs -> preview.still = pz; heldProps = hs; heldModel = null; preview.invalidate(); showJoint()
+            a.toastIt(if (hs.isEmpty()) "Hands posed: KEEP POSE keeps the whole pose with the rig" else "Holding ${hs.joinToString(" and ") { it.second.name.lowercase() }} (here to try out; in Pocket it's kept with the frame)")
+        }
     }
 
     /** The face: find or place the eyes, draw the mouth's place, a mouth for every sound, eye expressions. */
@@ -749,7 +755,9 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
                 // the 3D model itself, drawn live (quickly while it moves, smoothly when it's still)
                 if (px3d.size != width * height) px3d = IntArray(width * height) else java.util.Arrays.fill(px3d, 0)
                 val decals = r.face?.let { f -> faceDraw.decals(f, restFace.state(f, 0)) } ?: emptyList()
-                render3d.draw(r, model, pics3d, pose, px3d, width, height, if (frames != null || dragBone >= 0 || dragging) 1 else 2, decals)
+                val (m3, p3) = if (heldProps.isEmpty()) model to pics3d
+                    else (heldModel?.takeIf { it.first === model }?.second ?: app.foxbox.rig.model.Grasp.withProps(r, model, pics3d, heldProps).also { heldModel = model to it })
+                render3d.draw(r, m3, p3, pose, px3d, width, height, if (frames != null || dragBone >= 0 || dragging) 1 else 2, decals)
                 b.setPixels(px3d, 0, width, 0, 0, width, height)
             }
             for (d in RigSolver.layout(sv)) {

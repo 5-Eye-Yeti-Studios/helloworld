@@ -82,7 +82,27 @@ follow the curve of the face. They turn, nod and hide behind the nose with the h
     picture. Each mouth has its own size.
 - **Eye expressions:** open, blink, happy, sad, angry, surprised, scared, sleepy, squint, worried,
   suspicious, and a wink with each eye. Change any with sliders (upper and lower lids, slant, the
-  smiling lower lid, the coloured ring's size, which eyes), make new ones, or draw one.
+  smiling lower lid, the coloured ring's size, which eyes, and where the brows go), make new ones, or
+  draw one.
+- **Parts that keep their shape:** each eye, brow and the mouth is a stiff card laid on a smooth fit
+  of the face round it, not stretched over the face's own triangles. Moved or resized along the face,
+  it keeps its shape and size and follows the face's curve.
+  - **Stands out** sets how far it sits proud of the skin.
+  - **Sinks into it** sets how far into the skin it may still show.
+  - Between them, a part never flickers in and out of the face's polygons.
+- **Each character's own style**
+  - **Eyes:** roundness, tilt, lashes and a wing, a lower lash line, an outline, the pupil, the
+    shine and a ring round the coloured part. Colours for the coloured ring, the whites, the lids
+    and the lashes. The lids take the skin colour from the model itself, so a blink is the
+    character's own skin.
+  - **Eyebrows:** shown or not, bushiness, length, arch, tilt, taper, hairiness, height and how far
+    in they start, with their own colour (to begin with, the darkest colour above the eyes). They
+    move with the expressions: raised, frowning (inner ends down and squeezed together) or worried
+    (inner ends up).
+  - **The mouth's inside:** from black to pink.
+    - **Teeth:** how many top and bottom, their shape (round to pointed), the gaps between them,
+      their length and fangs. Teeth can be taken out or lengthened one by one.
+    - **Gums, tongue and uvula,** each with its own colour, plus the lip edge and its shine.
 
 ### In Pocket: Face ☺ on any frame
 
@@ -93,9 +113,13 @@ follow the curve of the face. They turn, nod and hide behind the nose with the h
   meets the sound (anticipation). Mouths made from numbers (all the standard ones, and any made
   with sliders) turn into each other; a drawn mouth or a picture fades into the next. 0 snaps from
   shape to shape. This works for lip sync and hand-keyed mouths alike.
-- **Eyes:** tap an expression, drag the dot to say where they look, move or resize them along the
-  face, and set **Frames to change**: how many frames the eyes take to get there. **Blink here**
-  closes and opens them.
+- **Eyes:**
+  - Tap an expression, drag the dot to say where they look, and move or resize them along the face.
+  - **Frames to change** sets how many frames the eyes take to get there. **Blink here** closes and
+    opens them.
+  - **All eyes** or **Eye 1, Eye 2…:** an eye picked on its own gets keys of its own (look, where it
+    looks, size and place) and keeps them until **back with the others**.
+- **Brows:** up or down, and their inner ends (worried or cross), on any eye key.
 - **Undo and copy/paste:** every change is a key, with undo. Copy/paste of several frames carries
   the mouths and eyes, and the rig's pose on every frame.
 
@@ -137,8 +161,67 @@ follow the curve of the face. They turn, nod and hide behind the nose with the h
 - **RIG AS A PERSON** fits a whole skeleton to a model with none: hips, a back of three, neck, head,
   collarbones, arms, hands, legs and feet, placed from where the legs part and how far the arms
   reach. Then the weights are worked out.
+- **RIG THE FINGERS** gives fingers to hands that came without them (a "mitten" model, or one made
+  without finger bones). See **Hands** below.
 - **Kept poses and moves carry on:** a new bone starts at rest in them, and a removed bone's turn
   passes to its children. UNDO steps back; SAVE keeps it in the `.5rig`.
+
+## Hands (3D rigs)
+
+**Builder › ✋ HANDS** · **Pocket › Poses… › Hands** (or **More… › Hands**)
+
+- **Finding the fingers:** a hand's fingers and thumb are known by their bones' names, or by where
+  they start from the hand.
+- **Rigging fingers a model doesn't have** (**RIG THE FINGERS**, in Builder's rigging screen, on the
+  hands screen, or Pocket's **More…**):
+  - **The ends:** the hand's ends are the points farthest over the skin from the wrist.
+  - **Each finger** is followed back from its end until its slices widen into the hand. A finger's
+    joints go at its natural proportions along the middle of those slices, the first knuckle a
+    little past where the finger meets the hand.
+  - **The thumb** is the part that meets the hand nearest the wrist, reaches least far along it,
+    points most off its line and is thickest.
+  - **Mittens:** fingers joined in a mitten are shared out across its width.
+  - **Weights:** the hand's hold on the skin passes along each finger, blending at every joint, and
+    is smoothed over the skin so nothing tears between fingers or across a coarse joint.
+  - **Robots:** a hand of separate pieces (a robot's finger segments) is joined where its pieces come
+    closest, and each small piece moves whole.
+  - Tried on hands of several kinds: dense skin, low-poly gloves, a cartoon hand and a robot's
+    segments. The new bones sit within about a centimetre of an artist's own.
+- **Hand poses that only move the hands:**
+  - **The poses:** relaxed, open, spread wide, fist, point, thumbs up, peace, OK, pinch, grip,
+    claw, flat, horns, call me and counting.
+  - **Which hand:** its left, its right or both.
+  - **Curl and Spread** bend the fingers more or less, and fan them apart or together.
+  - **OK and Pinch** bend the thumb and first finger until their tips meet, whatever the hand's
+    size.
+  - The thumb curls across the palm towards the fingers, as a thumb does.
+
+## Holding things (3D rigs)
+
+On the hands screen, **HOLD:** puts something in the hand, and the hand closes round it.
+
+- **The props:** a regulation baseball (7.3 cm, stitched along its figure-eight seam), a sword
+  (diamond blade, cross guard, leather grip, pommel) and a yellow pencil (six-sided, sharpened, with
+  its band and eraser).
+- **Bringing one in:** **A MODEL…** brings in any GLB, FBX or USDZ as a prop. It's held as its
+  shape suggests:
+  - round: in the whole hand;
+  - a handle or shaft: wrapped round its slimmest steady stretch, the other end forward;
+  - thin like a pen: pinched a fifth of the way back from its point.
+
+  A model made in centimetres or inches is brought to a size a hand can hold.
+- **How each kind is held:**
+  - **A ball** sits in the palm.
+  - **A handle** crosses the base of the fingers, from the heel of the little finger out past the
+    thumb.
+  - **A pen** lies between the thumb and first-finger tips, resting back over the thumb's web.
+- **Closing the hand:** each finger and the thumb bend, all their joints together. Where a part
+  touches, it stops and the joints past it carry on, so the fingers wrap round whatever shape it is.
+- **Adjusting:** sliders size it, slide it along and turn it in the hand. **LET GO** puts it down.
+- **In Pocket,** a prop held is kept from that frame on: it moves with the hand, and the grip
+  carries through the hand's later keys until it lets go on a later frame. It's drawn in the
+  animation and in every export.
+- A hand with no finger bones holds a prop against its palm.
 
 ## Flat 2D rigs (the older way)
 
@@ -367,7 +450,10 @@ Researched against Spine, DragonBones, Moho, Rive, Live2D and Toon Boom Harmony.
 | Mesh deformation (bending art smoothly) | Yes: skins weighted from the 3D model, two bones per point, turns blended round each joint (no pinching), and an underlay at every joint |
 | Twist (torsion) and full 3-axis joint rotation | Yes: every joint swings forwards/back and up/down and twists about its own length |
 | Pose and motion library (presets) | Yes: 18 poses and 21 moves for people, 10 for animals, 6 for anything else, each with sliders |
-| Skins / swapping a piece's drawing (hands, mouths) | Not yet: next for lip-sync and expressions |
+| Swapping mouths and expressions (lip sync) | Yes: a mouth for every sound and feeling, eased between, put on frames from a voice-over |
+| Face rigging: eyes, brows, mouth styles | Yes: eyes keyed together or one by one, articulated brows, teeth, gums, tongue and uvula, per character |
+| Hand poses and finger rigging | Yes: 16 hand poses on the hands alone; fingers found and rigged on models without them |
+| Props held in the hand (attach to a bone) | Yes: a ball, a sword, a pencil or any model, the fingers closed round it |
 | Draw-order keys | Not yet (order follows depth automatically) |
 | Physics / follow-through (tails, hair, capes) | Not yet: planned as a "Wobble" on chosen bones |
 | Pins (keep a foot planted) | Not yet |

@@ -1326,7 +1326,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     }
 
     private fun moveFrame(i: Int, j: Int) {
-        fun swap() { for (l in doc.layers) if (l.animated) { l.cel(max(i, j)); java.util.Collections.swap(l.cels, i, j); l.rig?.track?.swapFrames(i, j); l.rig?.face?.swapFrames(i, j) }; thumbs.clear(); for (l in doc.layers) if (l.animated) rebuild(l); onionDirty = true }
+        fun swap() { for (l in doc.layers) if (l.animated) { l.cel(max(i, j)); java.util.Collections.swap(l.cels, i, j); l.rig?.track?.swapFrames(i, j); l.rig?.face?.swapFrames(i, j); l.rig?.heldSwap(i, j) }; thumbs.clear(); for (l in doc.layers) if (l.animated) rebuild(l); onionDirty = true }
         swap(); frame = j; for (l in doc.layers) if (l.animated) rebuild(l)
         did(object : Act() { override fun undo() { swap() }; override fun redo() { swap() } })
         invalidate()
@@ -1822,6 +1822,21 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
                     }
                 }.start()
             }
+            // a sword in the right hand: on the board (keyed on the frame), or with the hands screen open
+            "props", "hands" -> bringMannequin {
+                val l = rigLayer() ?: return@bringMannequin; val lr = loaded(l) ?: return@bringMannequin
+                val rl = l.rig ?: return@bringMannequin
+                val sword = app.foxbox.rig.model.Props.builtIn("sword") ?: return@bringMannequin
+                val g = app.foxbox.rig.model.Grasp.grasp(lr.rig, 1, sword) ?: return@bringMannequin
+                rigBegin(l)
+                val pz = rigPose(l); pz.turn = 35f; pz.tilt = 8f
+                lr.rig.bones.forEachIndexed { i, b -> when (b.name) { "RightUpperArm" -> pz.joints[i].bend = -25f; "RightForeArm" -> pz.joints[i].bend = -60f } }
+                app.foxbox.rig.model.Grasp.apply(pz, g)
+                rigPut(l, pz)
+                rl.setHeld(RigLayer.HeldKey(frame, 1, g.hold))
+                rigEnd(l); rigSel = -1; invalidate()
+                if (what == "hands") handPoses(l, lr)
+            }
             "measure" -> {
                 tool = Tool.MEASURE
                 val m = doc.measure
@@ -1876,7 +1891,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             3 -> {
                 val kept = lr.rig.poses.size + lr.rig.moves.size
                 SnesDialog.choose(a, "Poses", listOf("Standard poses (with sliders)…", "Standard moves: walk, run, jump… (with sliders)…",
-                    "Kept with this rig ($kept)…", "Hand poses (only the hands)…", "Copy this pose", if (poseClip != null) "Paste the copied pose here" else "Paste (copy a pose first)")) { k ->
+                    "Kept with this rig ($kept)…", "Hands: poses, holding things…", "Copy this pose", if (poseClip != null) "Paste the copied pose here" else "Paste (copy a pose first)")) { k ->
                     when (k) {
                         0, 1, 2 -> rigLibrary(l, k)
                         3 -> handPoses(l, lr)
@@ -1899,13 +1914,54 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         invalidate()
     }
 
-    /** Hand poses on this frame (only the hands change), and the fingers rigged for a model whose hands came without them. */
+    /**
+     * Hand poses on this frame (only the hands change), something for a hand to hold (from this frame on, the
+     * grip carried through the keys after it until that hand lets go), and the fingers rigged for a model whose
+     * hands came without them.
+     */
     private fun handPoses(l: Layer, lr: LoadedRig) {
         if (lr.rig.model == null) { toast("Hand poses are for 3D rigs (a model brought in from GLB, FBX or USDZ)"); return }
-        app.foxbox.rig.ui.HandPoser.show(a, rigTheme, lr.rig, lr.pictures3d, rigPose(l), "Hands on frame ${frame + 1}", { then -> rigFingers(l) { then(it) } }) { pz ->
-            val n = loaded(l)?.rig?.bones?.size ?: pz.joints.size
-            rigBegin(l); rigPut(l, Pose.fromJson(pz.toJson(), n)); rigEnd(l)
-            toast("Hands posed and keyed on frame ${frame + 1}")
+        val rl = l.rig ?: return
+        val before = rl.holdsAt(frame)
+        val props = object : app.foxbox.rig.ui.PropHost {
+            override fun list() = PropLibrary.list()
+            override fun load(id: String) = PropLibrary.load(id)
+            override val bringIn: ((then: (String?) -> Unit) -> Unit) = { then ->
+                host.pickRig { bytes, name ->
+                    busy = "Bringing in ${name.substringBeforeLast('.')}…"; invalidate()
+                    Thread {
+                        val r = runCatching { PropLibrary.importAny(bytes, name) }
+                        main.post { busy = null; r.onFailure { toast("Couldn't bring it in: ${it.message}") }; invalidate(); then(r.getOrNull()) }
+                    }.start()
+                }
+            }
+        }
+        app.foxbox.rig.ui.HandPoser.show(a, rigTheme, lr.rig, lr.pictures3d, rigPose(l), "Hands on frame ${frame + 1}", { then -> rigFingers(l) { then(it) } },
+            PropLibrary.with(before), props) { pz, hs ->
+            val cur = loaded(l) ?: return@show
+            val n = cur.rig.bones.size
+            rigBegin(l)
+            val pose = Pose.fromJson(pz.toJson(), n)
+            rigPut(l, pose)
+            val body = app.foxbox.rig.Body(cur.rig)
+            for (s in 0..1) {
+                val now = hs.firstOrNull { it.first.side == s }?.first
+                val was = before.firstOrNull { it.side == s }
+                if (now == null && was == null) continue
+                if (now != null && was != null && now.toJson().toString() == was.toJson().toString()) continue
+                rl.setHeld(RigLayer.HeldKey(frame, s, now))
+                if (now != null) {
+                    // the grip carries on through this hand's later keys, until it next takes hold or lets go
+                    val next = rl.held.filter { it.side == s && it.frame > frame }.minOfOrNull { it.frame } ?: Int.MAX_VALUE
+                    for (k in rl.track.keys) if (k.frame > frame && k.frame < next) for ((b, d) in body.digits) if (d.side == s && b in k.pose.joints.indices) k.pose.joints[b].set(pose.joints[b])
+                }
+            }
+            rigEnd(l)
+            toast(when {
+                hs.isNotEmpty() -> "Holding ${hs.joinToString(" and ") { it.second.name.lowercase() }} from frame ${frame + 1} on (Let go on a later frame to put it down)"
+                before.isNotEmpty() -> "Let go on frame ${frame + 1}"
+                else -> "Hands posed and keyed on frame ${frame + 1}"
+            })
             invalidate()
         }
     }
@@ -1955,7 +2011,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         dlg.item("Bring in a move: walk, run, jump… (with sliders)…", Snes.GREEN) { rigLibrary(l, 1) }
         if (lr.rig.moves.isNotEmpty() || lr.rig.poses.isNotEmpty()) dlg.item("Poses and moves kept with this rig (${lr.rig.poses.size + lr.rig.moves.size})…", Snes.GREEN) { rigLibrary(l, 2) }
         dlg.item("Face: eyes and mouth on this frame…", Snes.GREEN) { faceMenu(l, lr) }
-        if (lr.rig.model != null) dlg.item("Hands: poses that only move the hands…", Snes.GREEN) { handPoses(l, lr) }
+        if (lr.rig.model != null) dlg.item("Hands: poses that only move the hands, and holding things…", Snes.GREEN) { handPoses(l, lr) }
         if (lr.rig.model != null && app.foxbox.rig.model.Hands.missingFingers(lr.rig).isNotEmpty()) dlg.item("Rig the fingers (its hands have none)…", Snes.accent(3)) {
             SnesDialog.ask(a, "Find the fingers?", "The fingers and thumb are found in the model's shape, each given three bones, and the hand's hold on the skin passed along them. ${lr.rig.name} changes in every drawing that uses it (the new bones start at rest).",
                 "Not now" to null, "Find them" to { rigFingers(l) { r -> if (r == null) toast("No fingers could be found in the hands' shape") } })

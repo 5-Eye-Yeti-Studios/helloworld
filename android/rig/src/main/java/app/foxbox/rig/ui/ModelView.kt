@@ -24,7 +24,7 @@ import app.foxbox.rig.model.Render3D
  */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 class ModelView(ctx: Context, private val bg: Int) : View(ctx) {
-    var rig: Rig? = null; set(v) { field = v; headSize = -1f; invalidate() }
+    var rig: Rig? = null; set(v) { field = v; headSize = -1f; withProps = null; invalidate() }
     var pictures: List<Picture?> = emptyList()
     var turn = 0f; set(v) { field = v; invalidate() }
     var tilt = 0f; set(v) { field = v; invalidate() }
@@ -40,6 +40,9 @@ class ModelView(ctx: Context, private val bg: Int) : View(ctx) {
     var faceDraw: FaceDraw? = null
     /** Draw quickly (a finger is moving something). */
     var quick = false
+    /** Props in its hands. */
+    var props: List<Pair<app.foxbox.rig.model.Grasp.Hold, app.foxbox.rig.model.Props.Prop>> = emptyList(); set(v) { field = v; withProps = null; invalidate() }
+    private var withProps: Pair<app.foxbox.rig.model.Model3D, List<Picture?>>? = null
     /** A bone whose hold on the body shows in orange. */
     var highlight = -1; set(v) { field = v; invalidate() }
     /** Marks drawn over the model. */
@@ -107,7 +110,9 @@ class ModelView(ctx: Context, private val bg: Int) : View(ctx) {
         if (px.size != width * height) px = IntArray(width * height) else java.util.Arrays.fill(px, 0)
         val decals = face?.let { st -> r.face?.let { f -> faceDraw?.decals(f, st) } } ?: emptyList()
         r3.highlight = highlight
-        r3.draw(r, model, pictures, p, px, width, height, if (quick) 1 else 2, decals)
+        val (m, pics) = if (props.isEmpty()) model to pictures
+            else withProps ?: app.foxbox.rig.model.Grasp.withProps(r, model, pictures, props).also { withProps = it }
+        r3.draw(r, m, pics, p, px, width, height, if (quick) 1 else 2, decals)
         val b = bmp?.takeIf { it.width == width && it.height == height } ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bmp?.recycle(); bmp = it }
         b.setPixels(px, 0, width, 0, 0, width, height)
         c.drawBitmap(b, 0f, 0f, null)

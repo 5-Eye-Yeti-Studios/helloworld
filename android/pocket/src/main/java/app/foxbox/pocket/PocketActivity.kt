@@ -38,6 +38,7 @@ class PocketActivity : Activity(), RadioHost {
         Notes.init(this)
         Radio.init(this)
         app.foxbox.pocket.art.RigLibrary.init(filesDir)
+        app.foxbox.pocket.art.PropLibrary.init(filesDir)
         getSharedPreferences("pocket", 0).getString("whisper", null)?.let { app.foxbox.pocket.art.Whisper.address = it }
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }

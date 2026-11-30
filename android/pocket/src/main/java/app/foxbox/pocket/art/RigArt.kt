@@ -164,14 +164,30 @@ class LoadedRig(val id: String, val rig: Rig, val dir: File) {
     /** The model's own pictures (for the face screen). */
     val pictures3d: List<app.foxbox.rig.model.Picture?> get() = pics3d
 
-    fun drawInto(bmp: Bitmap, pose: Pose, quality: Int = 2, face: app.foxbox.rig.face.FaceState? = null) {
-        val model = rig.model
-        if (model == null) { draw(Canvas(bmp), pose); return }
+    fun drawInto(bmp: Bitmap, pose: Pose, quality: Int = 2, face: app.foxbox.rig.face.FaceState? = null, holds: List<app.foxbox.rig.model.Grasp.Hold> = emptyList()) {
+        val model0 = rig.model
+        if (model0 == null) { draw(Canvas(bmp), pose); return }
+        val held = if (holds.isEmpty()) emptyList() else PropLibrary.with(holds)
+        val (model, pics) = if (held.isEmpty()) model0 to pics3d else withProps(model0, held)
         // only the figure's box is worked on (its outermost points, with room to spare), not the whole picture
         val sv = RigSolver.solve(rig, pose)
         var x0 = Float.MAX_VALUE; var y0 = Float.MAX_VALUE; var x1 = -Float.MAX_VALUE; var y1 = -Float.MAX_VALUE
         for ((b, bone) in rig.bones.withIndex()) for (q in bone.hull + listOf(bone.head, bone.tail)) {
             val p = sv.art(sv.posed(b, q)); x0 = minOf(x0, p[0]); x1 = maxOf(x1, p[0]); y0 = minOf(y0, p[1]); y1 = maxOf(y1, p[1])
+        }
+        // and what the hands hold (a sword reaches well past the body)
+        if (held.isNotEmpty()) {
+            val body = app.foxbox.rig.Body(rig)
+            for ((h, p) in held) {
+                val hb = body.hand.getOrNull(h.side)?.takeIf { it >= 0 } ?: continue
+                val m = p.model
+                var lo = app.foxbox.rig.V3(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE); var hi = app.foxbox.rig.V3(-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
+                for (i in 0 until m.vertices) { lo = app.foxbox.rig.V3(minOf(lo.x, m.pos[i * 3]), minOf(lo.y, m.pos[i * 3 + 1]), minOf(lo.z, m.pos[i * 3 + 2])); hi = app.foxbox.rig.V3(maxOf(hi.x, m.pos[i * 3]), maxOf(hi.y, m.pos[i * 3 + 1]), maxOf(hi.z, m.pos[i * 3 + 2])) }
+                for (cx in listOf(lo.x, hi.x)) for (cy in listOf(lo.y, hi.y)) for (cz in listOf(lo.z, hi.z)) {
+                    val q = h.rot * (app.foxbox.rig.V3(cx, cy, cz) * h.scale) + h.at
+                    val pp = sv.art(sv.posed(hb, q)); x0 = minOf(x0, pp[0]); x1 = maxOf(x1, pp[0]); y0 = minOf(y0, pp[1]); y1 = maxOf(y1, pp[1])
+                }
+            }
         }
         if (x0 > x1) return
         val pad = 0.06f * RigSolver.heightPx(rig, pose) + 6f
@@ -181,10 +197,19 @@ class LoadedRig(val id: String, val rig: Rig, val dir: File) {
         java.util.Arrays.fill(buf, 0, bw * bh, 0)
         val p = pose.copy(); p.x -= bx; p.y -= by
         val decals = rig.face?.let { f -> faceDraw.decals(f, face ?: restFace.state(f, 0)) } ?: emptyList()
-        renderer.get()!!.draw(rig, model, pics3d, p, buf, bw, bh, quality, decals) ?: return
+        renderer.get()!!.draw(rig, model, pics, p, buf, bw, bh, quality, decals) ?: return
         bmp.setPixels(buf, 0, bw, bx, by, bw, bh)
     }
     private val restFace = app.foxbox.rig.face.FaceTrack()
+    /** The body's model with props in its hands, the last few kept (a held prop stays the same frame to frame). */
+    private val propModels = LinkedHashMap<String, Pair<app.foxbox.rig.model.Model3D, List<app.foxbox.rig.model.Picture?>>>()
+    private fun withProps(model: app.foxbox.rig.model.Model3D, held: List<Pair<app.foxbox.rig.model.Grasp.Hold, app.foxbox.rig.model.Props.Prop>>): Pair<app.foxbox.rig.model.Model3D, List<app.foxbox.rig.model.Picture?>> {
+        val key = held.joinToString("|") { (h, _) -> h.side.toString() + h.propId + h.rot.m.joinToString(",") + h.at + h.scale }
+        synchronized(propModels) { propModels[key]?.let { return it } }
+        val made = app.foxbox.rig.model.Grasp.withProps(rig, model, pics3d, held)
+        synchronized(propModels) { propModels[key] = made; while (propModels.size > 4) propModels.remove(propModels.keys.first()) }
+        return made
+    }
     private val work = ThreadLocal.withInitial { IntArray(0) }
     private val renderer = ThreadLocal.withInitial { app.foxbox.rig.model.Render3D() }
 
@@ -239,15 +264,31 @@ class RigLayer(val rigId: String, var track: RigTrack, var base: Pose) {
     var face = app.foxbox.rig.face.FaceTrack()
     /** Voice-over takes spoken for this rig. */
     val voice = ArrayList<VoiceTake>()
+    /** What its hands hold over time: from a key's frame on, that hand holds a prop (or, with none, lets go). */
+    var held = ArrayList<HeldKey>()
+    class HeldKey(var frame: Int, val side: Int, val hold: app.foxbox.rig.model.Grasp.Hold?) {
+        fun toJson(): JSONObject = JSONObject().put("f", frame).put("s", side).also { o -> hold?.let { o.put("h", it.toJson()) } }
+        companion object { fun fromJson(o: JSONObject) = HeldKey(o.optInt("f"), o.optInt("s"), o.optJSONObject("h")?.let { app.foxbox.rig.model.Grasp.Hold.fromJson(it) }) }
+    }
+    /** What each hand holds on a frame. */
+    fun holdsAt(frame: Int): List<app.foxbox.rig.model.Grasp.Hold> = (0..1).mapNotNull { s -> held.filter { it.side == s && it.frame <= frame }.maxByOrNull { it.frame }?.hold }
+    /** Puts a hold (or a letting go) on a frame, replacing one for that hand there. */
+    fun setHeld(k: HeldKey) { held.removeAll { it.frame == k.frame && it.side == k.side }; held += k; held.sortBy { it.frame } }
+    fun heldInserted(at: Int) { for (k in held) if (k.frame >= at) k.frame++ }
+    fun heldDeleted(at: Int) { held.removeAll { it.frame == at }; for (k in held) if (k.frame > at) k.frame-- }
+    fun heldSwap(i: Int, j: Int) { for (k in held) { if (k.frame == i) k.frame = j else if (k.frame == j) k.frame = i }; held.sortBy { it.frame } }
+    private fun heldJson() = org.json.JSONArray().also { a -> held.forEach { a.put(it.toJson()) } }
+    private fun heldFrom(a: org.json.JSONArray?) = ArrayList<HeldKey>().also { l -> if (a != null) for (i in 0 until a.length()) l += HeldKey.fromJson(a.getJSONObject(i)) }
 
     fun toJson(): JSONObject = JSONObject().put("id", rigId).put("track", track.toJson()).put("base", base.toJson())
         .put("outline", outline.toDouble()).put("oc", outlineColor)
         .also { o -> if (!face.isEmpty || face.change != 3) o.put("face", face.toJson()) }
         .also { o -> if (voice.isNotEmpty()) o.put("voice", org.json.JSONArray().also { a -> voice.forEach { a.put(it.toJson()) } }) }
+        .also { o -> if (held.isNotEmpty()) o.put("held", heldJson()) }
 
     /** The keys and face as text, for undo. */
-    fun snapshot(): String = JSONObject().put("t", track.toJson()).put("f", face.toJson()).toString()
-    fun restore(s: String, bones: Int) { val o = JSONObject(s); track = RigTrack.fromJson(o.optJSONArray("t"), bones); face = app.foxbox.rig.face.FaceTrack.fromJson(o.optJSONObject("f")) }
+    fun snapshot(): String = JSONObject().put("t", track.toJson()).put("f", face.toJson()).put("h", heldJson()).toString()
+    fun restore(s: String, bones: Int) { val o = JSONObject(s); track = RigTrack.fromJson(o.optJSONArray("t"), bones); face = app.foxbox.rig.face.FaceTrack.fromJson(o.optJSONObject("f")); held = heldFrom(o.optJSONArray("h")) }
 
     companion object {
         fun fromJson(o: JSONObject): RigLayer? {
@@ -257,6 +298,7 @@ class RigLayer(val rigId: String, var track: RigTrack, var base: Pose) {
                 outline = o.optDouble("outline", 3.0).toFloat(); outlineColor = o.optInt("oc", 0xFF1A1420.toInt())
                 face = app.foxbox.rig.face.FaceTrack.fromJson(o.optJSONObject("face"))
                 o.optJSONArray("voice")?.let { a -> for (i in 0 until a.length()) voice += VoiceTake.fromJson(a.getJSONObject(i)) }
+                held = heldFrom(o.optJSONArray("held"))
             }
         }
 
@@ -271,7 +313,7 @@ class RigLayer(val rigId: String, var track: RigTrack, var base: Pose) {
             if (lr.rig.model != null) {
                 // a 3D model: drawn straight into the layer's picture (a quick draft while a finger drags)
                 val p = pose.copy(); p.x = (pose.x + doc.ox) * scale; p.y = (pose.y + doc.oy) * scale; p.size = pose.size * scale
-                lr.drawInto(bmp, p, if (fast) 0 else 2, lr.rig.face?.let { rl.face.state(it, frame) })
+                lr.drawInto(bmp, p, if (fast) 0 else 2, lr.rig.face?.let { rl.face.state(it, frame) }, rl.holdsAt(frame))
             } else {
                 val c = Canvas(bmp)
                 c.scale(scale, scale); c.translate(doc.ox, doc.oy)

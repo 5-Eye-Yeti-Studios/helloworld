@@ -94,7 +94,7 @@ class ArtDoc(val dir: File) {
 
     // ---------------------------------------------------------------- frames
     fun insertFrame(at: Int, copyOf: Int?) {
-        for (l in layers) l.rig?.let { r -> r.track.framesInserted(at); r.face.framesInserted(at); r.voice.forEach { v -> if (v.start >= at) v.start++ } }
+        for (l in layers) l.rig?.let { r -> r.track.framesInserted(at); r.face.framesInserted(at); r.heldInserted(at); r.voice.forEach { v -> if (v.start >= at) v.start++ } }
         for (l in layers) if (l.animated) {
             while (l.cels.size < frames) l.cels.add(ArrayList())
             val src = copyOf?.let { ArrayList(l.cel(it)) } ?: ArrayList()
@@ -104,7 +104,7 @@ class ArtDoc(val dir: File) {
     }
     fun deleteFrame(at: Int): List<Pair<Layer, MutableList<Op>>> {
         val removed = ArrayList<Pair<Layer, MutableList<Op>>>()
-        for (l in layers) l.rig?.let { r -> r.track.frameDeleted(at); r.face.frameDeleted(at); r.voice.forEach { v -> if (v.start > at) v.start-- } }
+        for (l in layers) l.rig?.let { r -> r.track.frameDeleted(at); r.face.frameDeleted(at); r.heldDeleted(at); r.voice.forEach { v -> if (v.start > at) v.start-- } }
         for (l in layers) if (l.animated && at < l.cels.size) removed += l to l.cels.removeAt(at)
         frames = max(1, frames - 1)
         return removed
