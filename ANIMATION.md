@@ -205,6 +205,25 @@ follow the curve of the face. They turn, nod and hide behind the nose with the h
 - **Whisper in Termux** still works, if you'd rather: see `tools/pocket-whisper/README.md`. Pocket
   uses Whisper on the phone first, then Termux, then typed words or loudness.
 
+### Sound levels (the mixer)
+
+Open it from Voice-over › **Sound levels**, a take's menu, or a rig's menu.
+
+- **The whole film**: one fader for everything.
+- **Each character**: a fader for all of their takes.
+- **Each take**: its own level, plus **fade in** and **fade out**.
+
+Levels are in dB: 0 is as recorded, −6 is about half as loud, +6 about twice. Double-tap a fader to
+put it back to 0.
+
+Each fader's bar shows how loud it is (average, with a mark for the loudest moment), in red where it
+would clip. The line at the top says how loud the whole film is and whether it clips.
+
+The **limiter** is on by default. It brings the loudest moments under full scale (with 5 ms
+look-ahead, so it doesn't crackle). **Mute** keeps a take's mouths but silences it.
+
+The levels apply when you play, in MP4s, and in the shared voice WAV.
+
 ## Rigging (Builder › 3D ➜ RIG › 🦴 RIGGING)
 
 - **The bones** show over the model. Tap a joint to pick it; what it moves turns orange.

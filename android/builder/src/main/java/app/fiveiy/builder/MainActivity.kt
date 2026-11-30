@@ -194,6 +194,7 @@ class MainActivity : Activity() {
         top.put(button("✎ PIXEL", GOLD) { openStudio(null) })
         top.put(button("▦ PIXEL LAB", GOLD) { openLab(null) })
         top.put(button("✂ CUT & STITCH", GOLD) { openCut(null) })
+        top.put(button("🎮 GAME MAKER", GREEN) { openGames() })
         top.put(button("3D ➜ RIG", PURPLE) { openRigs() })
         top.put(button("?", GREY) { help() })
         root.addView(scroll(top))
@@ -253,6 +254,15 @@ class MainActivity : Activity() {
         val cs = CutStitch(this, l, w, { cut = null; backToMain() }) { px, pw, ph, n -> openLab(Triple(px, pw, ph), n) }.also { cut = it }
         setContentView(padded(cs.build()))
         if (start != null) cs.setSheet(start.first, start.second, start.third, name)
+    }
+
+    // ---- the game maker, over the whole screen
+    private var games: app.fiveiy.builder.game.GameMaker? = null
+    private fun openGames() {
+        val l = lib ?: return; val w = ws ?: return
+        if (view.play) toggleMode()
+        val gm = app.fiveiy.builder.game.GameMaker(this, l, w) { games = null; backToMain() }.also { games = it }
+        setContentView(padded(gm.build()))
     }
 
     // ---- 3D models → 2D rigs, over the whole screen
@@ -610,6 +620,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         if (studio != null) { closeStudio(); return }
         if (lab != null) { lab = null; backToMain(); return }
+        games?.let { if (it.back()) return }
         if (cut != null) { cut = null; backToMain(); return }
         if (rigs != null) { closeRigs(); return }
         if (::view.isInitialized && view.play) { toggleMode(); return }

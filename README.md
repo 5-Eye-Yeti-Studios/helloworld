@@ -6,9 +6,10 @@ audio takes from a class-compliant interface, then **perform** it all in the
 Clip Launcher.
 
 The same repository holds the rest of the 5IY family: **5IY Pocket** (notebook, radio and a
-drawing and animation board), **5IY Builder** (worlds, sprites, and 3D models turned into 2D
-rigs), **Little Eye Yeti** (for ages 5–10) and the game. See **[ANIMATION.md](ANIMATION.md)** for
-rigs, faces, hands and props, animation and measuring, and **[LEGAL.md](LEGAL.md)** for what to square away before selling.
+drawing and animation board), **5IY Builder** (worlds, sprites, a pixel lab, cut & stitch, a
+game maker, and 3D models turned into 2D rigs), **Little Eye Yeti** (for ages 5–10) and the game. See **[ANIMATION.md](ANIMATION.md)** for
+rigs, faces, hands and props, animation and measuring, **[GAMES.md](GAMES.md)** for the pixel lab,
+cut & stitch and the game maker (with its script language and file format), and **[LEGAL.md](LEGAL.md)** for what to square away before selling.
 
 ## How it works
 
