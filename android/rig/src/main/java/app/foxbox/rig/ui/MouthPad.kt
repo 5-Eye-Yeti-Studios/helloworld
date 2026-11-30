@@ -43,7 +43,7 @@ object MouthPad {
             })
         }
         root.addView(HorizontalScrollView(a).apply { addView(top) })
-        root.addView(k.label(title + " · draw with a finger; the skin colour behind is only a guide", 12f))
+        root.addView(k.label(title + " · draw with a finger; the skin colour behind and the grid are only guides", 12f))
         root.addView(pad, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val inks = listOf(lips, MouthArt.shade(lips, 0.55f), 0xFF3B1519.toInt(), 0xFFF3EFE4.toInt(), 0xFFC95A64.toInt(), 0xFF1A1418.toInt(), skin)
         root.addView(HorizontalScrollView(a).apply { addView(k.swatches(inks) { c -> pad.ink = c; pad.erase = false }) })
@@ -51,16 +51,30 @@ object MouthPad {
         with(k) {
             tools.put(button("ERASER", t.grey) { pad.erase = true })
             tools.put(button("FILL", t.blue) { pad.fill = !pad.fill; a.runOnUiThread { } })
+            // a grid over the drawing (not part of it), so every mouth sits and sizes the same
+            val sizes = listOf(0, 4, 8, 16)
+            fun gridName() = if (pad.grid == 0) "GRID: OFF" else "GRID: ${pad.grid}×${pad.grid}"
+            lateinit var gb: android.widget.TextView
+            gb = button(gridName(), t.purple) { pad.grid = sizes[(sizes.indexOf(pad.grid) + 1) % sizes.size]; gb.text = gridName(); pad.invalidate() }
+            tools.put(gb)
+            lateinit var mb: android.widget.TextView
+            mb = button("MIRROR: OFF", t.purple) { pad.mirror = !pad.mirror; mb.text = if (pad.mirror) "MIRROR: ON" else "MIRROR: OFF"; pad.invalidate() }
+            tools.put(mb)
         }
         root.addView(HorizontalScrollView(a).apply { addView(tools) })
         root.addView(k.slider({ "Brush: ${it.toInt()} px" }, 2f, 40f, pad.size) { v, _ -> pad.size = v })
         dlg.setContentView(root)
-        dlg.show()
+        Bars.show(dlg)
     }
 
     @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
     private class Pad(a: Activity, val w: Int, val h: Int, val skin: Int) : View(a) {
         var ink = 0xFFA4544E.toInt(); var erase = false; var size = 8f; var fill = false
+        /** Squares across the grid shown over the drawing (0: none). */
+        var grid = 8
+        /** Whatever's drawn on one side is drawn on the other too (a mouth is the same both sides). */
+        var mirror = false
+        private val gp = Paint().apply { strokeWidth = 1f }
         private val img = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         private val c = Canvas(img)
         private val undo = ArrayList<Bitmap>()
@@ -81,6 +95,17 @@ object MouthPad {
             shown.set((width - w * s) / 2, (height - h * s) / 2, (width + w * s) / 2, (height + h * s) / 2)
             cv.drawRoundRect(shown, 12f, 12f, Paint().apply { color = skin })
             cv.drawBitmap(img, null, shown, Paint(Paint.FILTER_BITMAP_FLAG))
+            if (grid > 0) {
+                // fine lines, the halves stronger, the middle lines strongest
+                for (i in 1 until grid) {
+                    val x = shown.left + shown.width() * i / grid; val y = shown.top + shown.height() * i / grid
+                    gp.color = when { i * 2 == grid -> 0xAAFFFFFF.toInt(); grid >= 8 && (i * 4) % grid == 0 -> 0x66FFFFFF; else -> 0x2EFFFFFF }
+                    gp.strokeWidth = if (i * 2 == grid) 2f else 1f
+                    cv.drawLine(x, shown.top, x, shown.bottom, gp); cv.drawLine(shown.left, y, shown.right, y, gp)
+                }
+                gp.color = 0x66FFFFFF; gp.style = Paint.Style.STROKE; cv.drawRect(shown, gp); gp.style = Paint.Style.FILL
+            }
+            if (mirror) { gp.color = 0xCCF2C14E.toInt(); gp.strokeWidth = 2f; cv.drawLine(shown.centerX(), shown.top, shown.centerX(), shown.bottom, gp) }
         }
 
         override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -88,10 +113,15 @@ object MouthPad {
             p.strokeWidth = size
             p.xfermode = if (erase) PorterDuffXfermode(PorterDuff.Mode.CLEAR) else null
             p.color = ink
+            fun mx(v: Float) = w - v
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { parent?.requestDisallowInterceptTouchEvent(true); save(); path.reset(); path.moveTo(x, y); lx = x; ly = y; c.drawPoint(x, y, p) }
-                MotionEvent.ACTION_MOVE -> { c.drawLine(lx, ly, x, y, p); path.lineTo(x, y); lx = x; ly = y }
-                MotionEvent.ACTION_UP -> if (fill && !erase) { path.close(); c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.FILL }) }
+                MotionEvent.ACTION_DOWN -> { parent?.requestDisallowInterceptTouchEvent(true); save(); path.reset(); path.moveTo(x, y); lx = x; ly = y; c.drawPoint(x, y, p); if (mirror) c.drawPoint(mx(x), y, p) }
+                MotionEvent.ACTION_MOVE -> { c.drawLine(lx, ly, x, y, p); if (mirror) c.drawLine(mx(lx), ly, mx(x), y, p); path.lineTo(x, y); lx = x; ly = y }
+                MotionEvent.ACTION_UP -> if (fill && !erase) {
+                    path.close(); val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.FILL }
+                    c.drawPath(path, fp)
+                    if (mirror) { val m = android.graphics.Matrix().apply { setScale(-1f, 1f, w / 2f, 0f) }; val mp = Path(path); mp.transform(m); c.drawPath(mp, fp) }
+                }
             }
             invalidate()
             return true

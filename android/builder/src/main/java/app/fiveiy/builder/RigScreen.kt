@@ -1,5 +1,6 @@
 package app.fiveiy.builder
 
+import app.foxbox.rig.ui.showBarless
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.Dialog
@@ -239,7 +240,7 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
                             main.post { if (bytes == null) a.toastIt("Couldn't read ${e.name}") else options(e.name, bytes) { n -> dirId?.let { d -> ws.list(d).firstOrNull { it.name.equals(n.substringAfterLast('/'), true) }?.let { ws.read(it.id, 300L shl 20) } } } }
                         }
                     } else a.pickModel()
-                }.show()
+                }.showBarless()
             }
         }
     }
@@ -300,13 +301,13 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
                     realHeight = height.text.toString().toFloatOrNull() ?: 0f,
                 )
                 make(g, o)
-            }.setNegativeButton("Cancel", null).show()
+            }.setNegativeButton("Cancel", null).showBarless()
     }
 
     /** A 3D rig: the model itself, its skeleton and moves, packed as a .5rig for Pocket to draw live. */
     private fun make3d(scene: app.foxbox.rig.model.Scene3D, name: String, realHeight: Float) {
         val msg = TextView(a).apply { setPadding(dpi(24f), dpi(18f), dpi(24f), dpi(18f)); textSize = 15f; text = "Making $name…" }
-        val dlg = AlertDialog.Builder(a).setTitle("Making $name").setView(msg).setCancelable(false).show()
+        val dlg = AlertDialog.Builder(a).setTitle("Making $name").setView(msg).setCancelable(false).showBarless()
         io.execute {
             val r = runCatching {
                 val res = app.foxbox.rig.model.Model3DMaker.make(scene, name, realHeight)
@@ -324,16 +325,16 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
             main.post {
                 dlg.dismiss()
                 r.onSuccess { (file, notes) ->
-                    AlertDialog.Builder(a).setTitle("Made rigs/$file").setMessage(notes.joinToString("\n\n") + "\n\nIt's the 3D model itself: Pocket draws it live in every pose. Turn it, pose it and keep poses here, then SEND TO POCKET.").setPositiveButton("OK", null).show()
+                    AlertDialog.Builder(a).setTitle("Made rigs/$file").setMessage(notes.joinToString("\n\n") + "\n\nIt's the 3D model itself: Pocket draws it live in every pose. Turn it, pose it and keep poses here, then SEND TO POCKET.").setPositiveButton("OK", null).showBarless()
                     rigFile = file; open(file)
-                }.onFailure { AlertDialog.Builder(a).setTitle("Couldn't make the rig").setMessage(it.message ?: it.toString()).setPositiveButton("OK", null).show() }
+                }.onFailure { AlertDialog.Builder(a).setTitle("Couldn't make the rig").setMessage(it.message ?: it.toString()).setPositiveButton("OK", null).showBarless() }
             }
         }
     }
 
     private fun make(g: Gltf, o: RigMaker.Options) {
         val msg = TextView(a).apply { setPadding(dpi(24f), dpi(18f), dpi(24f), dpi(18f)); textSize = 15f; text = "Starting…" }
-        val dlg = AlertDialog.Builder(a).setTitle("Making ${o.name}").setView(msg).setCancelable(false).show()
+        val dlg = AlertDialog.Builder(a).setTitle("Making ${o.name}").setView(msg).setCancelable(false).showBarless()
         io.execute {
             val r = runCatching {
                 val res = RigMaker(g) { b -> BitmapFactory.decodeByteArray(b, 0, b.size)?.let { bm -> Img(bm.width, bm.height).also { bm.getPixels(it.px, 0, bm.width, 0, 0, bm.width, bm.height); bm.recycle() } } }
@@ -345,9 +346,9 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
             main.post {
                 dlg.dismiss()
                 r.onSuccess { (file, notes) ->
-                    AlertDialog.Builder(a).setTitle("Made rigs/$file").setMessage(notes.joinToString("\n\n") + "\n\nTurn and tilt it below, play its moves, then SEND TO POCKET to animate it.").setPositiveButton("OK", null).show()
+                    AlertDialog.Builder(a).setTitle("Made rigs/$file").setMessage(notes.joinToString("\n\n") + "\n\nTurn and tilt it below, play its moves, then SEND TO POCKET to animate it.").setPositiveButton("OK", null).showBarless()
                     rigFile = file; open(file)
-                }.onFailure { AlertDialog.Builder(a).setTitle("Couldn't make the rig").setMessage(it.message ?: it.toString()).setPositiveButton("OK", null).show() }
+                }.onFailure { AlertDialog.Builder(a).setTitle("Couldn't make the rig").setMessage(it.message ?: it.toString()).setPositiveButton("OK", null).showBarless() }
             }
         }
     }
@@ -370,7 +371,7 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         AlertDialog.Builder(a).setMessage("Delete rigs/$rigFile? (The 3D model stays.)").setPositiveButton("Delete") { _, _ ->
             val f = rigFile
             io.execute { runCatching { rigsDir()?.let { d -> ws.list(d).firstOrNull { it.name == f }?.let { ws.delete(it.id) } } }; main.post { release(); rigFile = ""; refreshList(); preview.invalidate(); info.text = "" } }
-        }.setNegativeButton("Cancel", null).show()
+        }.setNegativeButton("Cancel", null).showBarless()
     }
 
     private fun help() {
@@ -384,7 +385,7 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
             "• 🦴 RIGGING (3D rigs): see the bones over the model, move joints, add bones (a jaw, a tail, ears, hair, fingers) that take over the body round them, take bones out, work out the skin weights again, or fit a person's skeleton to a model with none.\n" +
             "• ☺ FACE (3D rigs): the eyes are found on the head (or put where they go, any number), drag a box for the mouth's place, then give every sound (each vowel and consonant, a breath, hmm, a laugh, smile, frown…) a mouth: standard, made with sliders, drawn by hand, from another rig or the mouths/ folder, or a picture. Eye expressions too. Pocket keys them on frames and lip-syncs voice-overs with them.\n" +
             "• Only use models you have the right to use. Many free models need you to credit their maker: the rig keeps the credit the model carries.")
-            .setPositiveButton("OK", null).show()
+            .setPositiveButton("OK", null).showBarless()
     }
 
     // ---------------------------------------------------------------- rigging and the face (3D rigs)
@@ -553,7 +554,7 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
     private fun askName(title: String, start: String, then: (String) -> Unit) {
         val box = EditText(a).apply { setText(start); setSelection(start.length); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS }
         AlertDialog.Builder(a).setTitle(title).setView(LinearLayout(a).apply { setPadding(dpi(20f), dpi(8f), dpi(20f), 0); addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) })
-            .setPositiveButton("OK") { _, _ -> then(box.text.toString().trim().ifEmpty { start }) }.setNegativeButton("Cancel", null).show()
+            .setPositiveButton("OK") { _, _ -> then(box.text.toString().trim().ifEmpty { start }) }.setNegativeButton("Cancel", null).showBarless()
     }
 
     private fun keepPose() {
@@ -581,8 +582,8 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
                     }
                     else -> saveRig(if (isPose) r.with(poses = r.poses.filterIndexed { j, _ -> j != i }) else r.with(moves = r.moves.filterIndexed { j, _ -> j != i - r.poses.size }))
                 }
-            }.show()
-        }.setNegativeButton("Close", null).show()
+            }.showBarless()
+        }.setNegativeButton("Close", null).showBarless()
     }
 
     // ---------------------------------------------------------------- standard poses and moves, with sliders
@@ -692,7 +693,7 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         root.addView(HorizontalScrollView(a).apply { addView(keys) })
         dlg.setContentView(root)
         dlg.setOnDismissListener { pv.stopped = true }
-        dlg.show()
+        app.foxbox.rig.ui.Bars.show(dlg)
         fill()
     }
 

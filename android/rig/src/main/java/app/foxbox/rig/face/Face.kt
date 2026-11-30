@@ -119,15 +119,38 @@ class Spot(var bone: Int, var at: V3, var normal: V3, var up: V3, var w: Float, 
 class EyeStyle(
     var round: Float = 0.3f, var tilt: Float = 0f, var lash: Float = 0.5f, var wing: Float = 0.25f, var lower: Float = 0.3f,
     var outline: Float = 0.4f, var pupil: Float = 0.45f, var shine: Float = 0.5f, var ring: Float = 0.5f,
+    /** The pupil's shape: see [PUPILS]. */
+    var pupilShape: Int = 0,
+    /** The coloured ring's texture: see [IRISES]. */
+    var irisTex: Int = 0,
+    /** The coloured ring's second colour (towards the pupil, for two-tone and rings); 0: a lighter shade of the first. */
+    var iris2: Int = 0,
+    /** The whites shaded towards the corners (0 flat … 1 deep), and veins in them. */
+    var sclera: Float = 0.3f, var veins: Float = 0f,
+    /** Separate lashes standing up from the upper lid (0 none … 1 long and many). */
+    var spikes: Float = 0f,
+    /** Eyeshadow on the lids, and its colour. */
+    var shadow: Float = 0f, var shadowColor: Int = 0xFF7A4E7E.toInt(),
+    /** The coloured ring lit from within (fantasy eyes). */
+    var glow: Float = 0f,
 ) {
-    fun copy() = EyeStyle(round, tilt, lash, wing, lower, outline, pupil, shine, ring)
+    fun copy() = fromJson(toJson())
     fun toJson(): JSONObject = JSONObject().put("round", round.toDouble()).put("tilt", tilt.toDouble()).put("lash", lash.toDouble()).put("wing", wing.toDouble())
         .put("lower", lower.toDouble()).put("outline", outline.toDouble()).put("pupil", pupil.toDouble()).put("shine", shine.toDouble()).put("ring", ring.toDouble())
-    val key get() = listOf(round, tilt, lash, wing, lower, outline, pupil, shine, ring).joinToString(",") { "%.2f".format(it) }
+        .put("pupilShape", pupilShape).put("irisTex", irisTex).put("iris2", iris2).put("sclera", sclera.toDouble()).put("veins", veins.toDouble())
+        .put("spikes", spikes.toDouble()).put("shadow", shadow.toDouble()).put("shadowC", shadowColor).put("glow", glow.toDouble())
+    val key get() = listOf(round, tilt, lash, wing, lower, outline, pupil, shine, ring, sclera, veins, spikes, shadow, glow).joinToString(",") { "%.2f".format(it) } +
+        ":$pupilShape:$irisTex:$iris2:$shadowColor"
     companion object {
+        /** Pupil shapes. */
+        val PUPILS = listOf("Round", "Cat's slit", "Star", "Heart", "None", "Button (all dark)")
+        /** Textures for the coloured ring. */
+        val IRISES = listOf("Smooth", "Fibres", "Rings", "Two-tone", "Sparkle", "Flat (toon)")
         fun fromJson(o: JSONObject?) = if (o == null) EyeStyle() else EyeStyle(o.optDouble("round", 0.3).toFloat(), o.optDouble("tilt", 0.0).toFloat(), o.optDouble("lash", 0.5).toFloat(),
             o.optDouble("wing", 0.25).toFloat(), o.optDouble("lower", 0.3).toFloat(), o.optDouble("outline", 0.4).toFloat(), o.optDouble("pupil", 0.45).toFloat(),
-            o.optDouble("shine", 0.5).toFloat(), o.optDouble("ring", 0.5).toFloat())
+            o.optDouble("shine", 0.5).toFloat(), o.optDouble("ring", 0.5).toFloat(), o.optInt("pupilShape", 0), o.optInt("irisTex", 0), o.optInt("iris2", 0),
+            o.optDouble("sclera", 0.3).toFloat(), o.optDouble("veins", 0.0).toFloat(), o.optDouble("spikes", 0.0).toFloat(), o.optDouble("shadow", 0.0).toFloat(),
+            o.optInt("shadowC", 0xFF7A4E7E.toInt()), o.optDouble("glow", 0.0).toFloat())
     }
 }
 
@@ -139,15 +162,27 @@ class EyeStyle(
 class Brow(
     var show: Boolean = true, var thick: Float = 0.55f, var length: Float = 1.15f, var arch: Float = 0.45f, var tilt: Float = 0.05f,
     var taper: Float = 0.6f, var hair: Float = 0.45f, var height: Float = 0.95f, var inward: Float = 0.08f, var color: Int = 0xFF3A281E.toInt(),
+    /** Its shape: see [SHAPES]. */
+    var shape: Int = 0,
+    /** How it's drawn: see [TEXTURES]. */
+    var tex: Int = 0,
+    /** A dark outline round it (toon looks). */
+    var outline: Float = 0f,
+    /** Fading from its colour at the inner end to `color2` at the outer (0 none … 1 all the way). */
+    var ombre: Float = 0f, var color2: Int = 0xFF8A6A4E.toInt(),
 ) {
-    fun copy() = Brow(show, thick, length, arch, tilt, taper, hair, height, inward, color)
+    fun copy() = Brow(show, thick, length, arch, tilt, taper, hair, height, inward, color, shape, tex, outline, ombre, color2)
     fun toJson(): JSONObject = JSONObject().put("show", show).put("thick", thick.toDouble()).put("length", length.toDouble()).put("arch", arch.toDouble())
         .put("tilt", tilt.toDouble()).put("taper", taper.toDouble()).put("hair", hair.toDouble()).put("height", height.toDouble()).put("inward", inward.toDouble()).put("color", color)
-    val key get() = listOf(thick, length, arch, tilt, taper, hair).joinToString(",") { "%.2f".format(it) } + ":$color"
+        .put("shape", shape).put("tex", tex).put("outline", outline.toDouble()).put("ombre", ombre.toDouble()).put("color2", color2)
+    val key get() = listOf(thick, length, arch, tilt, taper, hair, outline, ombre).joinToString(",") { "%.2f".format(it) } + ":$color:$shape:$tex:$color2"
     companion object {
+        val SHAPES = listOf("Natural", "Straight", "Angled", "Round", "Tadpole")
+        val TEXTURES = listOf("Hairs", "Solid", "Soft (powder)", "Sketched", "Dotted")
         fun fromJson(o: JSONObject?) = if (o == null) Brow() else Brow(o.optBoolean("show", true), o.optDouble("thick", 0.55).toFloat(), o.optDouble("length", 1.15).toFloat(),
             o.optDouble("arch", 0.45).toFloat(), o.optDouble("tilt", 0.05).toFloat(), o.optDouble("taper", 0.6).toFloat(), o.optDouble("hair", 0.45).toFloat(),
-            o.optDouble("height", 0.95).toFloat(), o.optDouble("inward", 0.08).toFloat(), o.optInt("color", 0xFF3A281E.toInt()))
+            o.optDouble("height", 0.95).toFloat(), o.optDouble("inward", 0.08).toFloat(), o.optInt("color", 0xFF3A281E.toInt()),
+            o.optInt("shape", 0), o.optInt("tex", 0), o.optDouble("outline", 0.0).toFloat(), o.optDouble("ombre", 0.0).toFloat(), o.optInt("color2", 0xFF8A6A4E.toInt()))
     }
 }
 
@@ -191,11 +226,21 @@ class MouthStyle(
     var inside: Float = 0.35f, var teethUp: Int = 8, var teethDown: Int = 8, var round: Float = 0.5f, var point: Float = 0f, var gap: Float = 0.08f,
     var length: Float = 1f, var fangs: Float = 0f, var gum: Float = 0.25f, var tongue: Float = 1f, var uvula: Float = 0.5f, var edge: Float = 0.5f, var shine: Float = 0.5f,
     var teethColor: Int = 0xFFF3EFE4.toInt(), var gumColor: Int = 0xFFD9787E.toInt(), var tongueColor: Int = 0xFFC95A64.toInt(),
+    /** The lips' texture: see [LIPS]. */
+    var lipTex: Int = 0,
+    /** A lip liner round the lips (0 none … 1 bold), and its colour. */
+    var liner: Float = 0f, var linerColor: Int = 0xFF5A2630.toInt(),
+    /** How the teeth are drawn: see [TEETH]. */
+    var teethTex: Int = 0,
+    /** The tongue's texture (its middle groove and bumps), and how dark the throat is at the back. */
+    var tongueTex: Float = 0.3f, var throat: Float = 0.8f,
 ) {
     /** Missing teeth (upper row: 0 … teethUp − 1 from the character's right; lower row: 100 + i). */
     val missing = HashSet<Int>()
     /** A tooth's own length (×), by the same numbers. */
     val toothLength = HashMap<Int, Float>()
+    /** A tooth's own colour (a gold or silver tooth), by the same numbers. */
+    val toothColor = HashMap<Int, Int>()
 
     fun copy() = fromJson(toJson())
     fun toJson(): JSONObject = JSONObject().put("inside", inside.toDouble()).put("up", teethUp).put("down", teethDown).put("round", round.toDouble()).put("point", point.toDouble())
@@ -203,8 +248,14 @@ class MouthStyle(
         .put("uvula", uvula.toDouble()).put("edge", edge.toDouble()).put("shine", shine.toDouble())
         .put("teethC", teethColor).put("gumC", gumColor).put("tongueC", tongueColor)
         .put("missing", JSONArray(missing.sorted())).put("lens", JSONObject().also { o -> toothLength.forEach { (k, v) -> o.put(k.toString(), v.toDouble()) } })
+        .put("lipTex", lipTex).put("liner", liner.toDouble()).put("linerC", linerColor).put("teethTex", teethTex).put("tongueTex", tongueTex.toDouble()).put("throat", throat.toDouble())
+        .put("toothC", JSONObject().also { o -> toothColor.forEach { (k, v) -> o.put(k.toString(), v) } })
     val key get() = toJson().toString().hashCode()
     companion object {
+        val LIPS = listOf("Smooth", "Glossy", "Matte", "Creased", "Flat (toon)")
+        val TEETH = listOf("Plain", "Shaded", "Outlined (toon)", "Braces")
+        /** Colours a single tooth can be. */
+        val TOOTH_COLOURS = listOf("Natural" to 0, "Gold" to 0xFFE2B33C.toInt(), "Silver" to 0xFFC8CCD2.toInt(), "Dark" to 0xFF4A3A30.toInt(), "Diamond" to 0xFFD8F4FF.toInt())
         fun fromJson(o: JSONObject?): MouthStyle = if (o == null) MouthStyle() else MouthStyle(o.optDouble("inside", 0.35).toFloat(), o.optInt("up", 8), o.optInt("down", 8),
             o.optDouble("round", 0.5).toFloat(), o.optDouble("point", 0.0).toFloat(), o.optDouble("gap", 0.08).toFloat(), o.optDouble("length", 1.0).toFloat(),
             o.optDouble("fangs", 0.0).toFloat(), o.optDouble("gum", 0.25).toFloat(), o.optDouble("tongue", 1.0).toFloat(), o.optDouble("uvula", 0.5).toFloat(),
@@ -212,6 +263,9 @@ class MouthStyle(
             o.optInt("tongueC", 0xFFC95A64.toInt())).also { s ->
             o.optJSONArray("missing")?.let { a -> for (i in 0 until a.length()) s.missing += a.getInt(i) }
             o.optJSONObject("lens")?.let { l -> l.keys().forEach { k -> k.toIntOrNull()?.let { s.toothLength[it] = l.getDouble(k).toFloat() } } }
+            s.lipTex = o.optInt("lipTex", 0); s.liner = o.optDouble("liner", 0.0).toFloat(); s.linerColor = o.optInt("linerC", 0xFF5A2630.toInt())
+            s.teethTex = o.optInt("teethTex", 0); s.tongueTex = o.optDouble("tongueTex", 0.3).toFloat(); s.throat = o.optDouble("throat", 0.8).toFloat()
+            o.optJSONObject("toothC")?.let { l -> l.keys().forEach { k -> k.toIntOrNull()?.let { s.toothColor[it] = l.getInt(k) } } }
         }
     }
 }

@@ -1,5 +1,6 @@
 package app.fiveiy.builder
 
+import app.foxbox.rig.ui.showBarless
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
@@ -73,6 +74,10 @@ class MainActivity : Activity() {
         val tree = prefs.getString("tree", null)?.let { Uri.parse(it) }
         if (tree != null && contentResolver.persistedUriPermissions.any { it.uri == tree && it.isWritePermission }) openFolder(tree) else welcome()
     }
+
+    // full screen: the status and navigation bars stay hidden (a swipe from the edge shows them for a moment)
+    override fun onStart() { super.onStart(); app.foxbox.rig.ui.Bars.apply(window) }
+    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) app.foxbox.rig.ui.Bars.apply(window) }
 
     private fun padded(v: View): View {
         v.setOnApplyWindowInsetsListener { vv, insets ->
@@ -395,7 +400,7 @@ class MainActivity : Activity() {
                 }
                 o.sound = sounds.getOrNull(soundSpin.selectedItemPosition)?.takeIf { it != "(default)" }
                 changed(); refreshInspector()
-            }.setNegativeButton("Cancel", null).show()
+            }.setNegativeButton("Cancel", null).showBarless()
     }
 
     // =====================================================================================
@@ -419,7 +424,7 @@ class MainActivity : Activity() {
             if (!w.rooms.containsKey(k)) { pushUndo(w.toJson()); w.addRoom(gx, gy, "Room ${w.rooms.size + 1}"); changed() }
             goRoom(k); d.dismiss()
         }
-        d.show()
+        app.foxbox.rig.ui.Bars.show(d)
     }
     private fun goRoom(k: String) {
         if (view.play) toggleMode()
@@ -438,7 +443,7 @@ class MainActivity : Activity() {
                 pushUndo(w.toJson()); w.rooms.remove(r.key)
                 if (w.startRoom == r.key) w.startRoom = w.rooms.keys.first()
                 changed(); goRoom(w.rooms.keys.first())
-            }.setNegativeButton("Cancel", null).show()
+            }.setNegativeButton("Cancel", null).showBarless()
     }
 
     private fun worldMenu() {
@@ -447,16 +452,16 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle(world?.name ?: "World").setItems(opts) { _, i ->
             when (i) {
                 0 -> ask("Name of the new world", "World ${listWorlds().size + 1}") { s -> saveNow(); val w = World(s).starter(); setWorld(w, fileFor(s)); saveNow() }
-                1 -> { val names = listWorlds(); if (names.isEmpty()) toast("No saved worlds") else AlertDialog.Builder(this).setItems(names.toTypedArray()) { _, k -> saveNow(); loadWorld(names[k]) }.show() }
+                1 -> { val names = listWorlds(); if (names.isEmpty()) toast("No saved worlds") else AlertDialog.Builder(this).setItems(names.toTypedArray()) { _, k -> saveNow(); loadWorld(names[k]) }.showBarless() }
                 2 -> ask("World name", world?.name ?: "") { s -> renameWorld(s) }
                 3 -> { val w = world ?: return@setItems; pushUndo(w.toJson()); w.startRoom = view.roomKey; changed(); toast("The game starts in ${view.room?.name}") }
-                4 -> AlertDialog.Builder(this).setTitle("Problems").setMessage(if (l.problems.isEmpty()) "None: every file in the folder can be used." else l.problems.entries.joinToString("\n\n") { "${it.key}\n  ${it.value}" }).setPositiveButton("OK", null).show()
+                4 -> AlertDialog.Builder(this).setTitle("Problems").setMessage(if (l.problems.isEmpty()) "None: every file in the folder can be used." else l.problems.entries.joinToString("\n\n") { "${it.key}\n  ${it.value}" }).setPositiveButton("OK", null).showBarless()
                 5 -> io.execute { val n = runCatching { ws?.installStarter() ?: 0 }.getOrDefault(0); main.post { toast(if (n == 0) "Nothing was missing" else "Put back $n files"); lib?.rescan() } }
                 6 -> pickFolder()
                 7 -> help()
-                8 -> AlertDialog.Builder(this).setTitle("Open-source licences").setMessage(runCatching { assets.open("licenses/NOTICES.txt").bufferedReader().readText() }.getOrDefault("")).setPositiveButton("OK", null).show()
+                8 -> AlertDialog.Builder(this).setTitle("Open-source licences").setMessage(runCatching { assets.open("licenses/NOTICES.txt").bufferedReader().readText() }.getOrDefault("")).setPositiveButton("OK", null).showBarless()
             }
-        }.show()
+        }.showBarless()
     }
 
     private fun help() {
@@ -474,7 +479,7 @@ class MainActivity : Activity() {
             "• ▶ TO ◀ makes the left-facing row by mirroring the right. OUTLINE rims everything in the current colour.\n• SAVE puts it in your folder; the palette picks it up.\n\n" +
             "YOUR FILES\n• Put PNGs, sounds and music in the matching folders (each has a README). They show up within two seconds, even while you're here.\n" +
             "• Save over a file to update it everywhere. Files that can't be used are listed under WORLD → Problems.\n\nEverything saves by itself, and UNDO steps back.")
-            .setPositiveButton("OK", null).show()
+            .setPositiveButton("OK", null).showBarless()
     }
 
     // ---- undo and saving
@@ -566,7 +571,7 @@ class MainActivity : Activity() {
     private fun ask(title: String, value: String, ok: (String) -> Unit) {
         val e = EditText(this).apply { setText(value); setSelection(value.length); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS }
         AlertDialog.Builder(this).setTitle(title).setView(LinearLayout(this).apply { setPadding(dpi(20f), dpi(6f), dpi(20f), 0); addView(e, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) })
-            .setPositiveButton("OK") { _, _ -> e.text.toString().trim().takeIf { it.isNotEmpty() }?.let(ok) }.setNegativeButton("Cancel", null).show()
+            .setPositiveButton("OK") { _, _ -> e.text.toString().trim().takeIf { it.isNotEmpty() }?.let(ok) }.setNegativeButton("Cancel", null).showBarless()
     }
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 

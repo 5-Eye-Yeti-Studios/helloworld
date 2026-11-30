@@ -1,5 +1,6 @@
 package app.fiveiy.builder
 
+import app.foxbox.rig.ui.showBarless
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Context
@@ -398,7 +399,7 @@ class PixelStudio(private val act: MainActivity, private val lib: Library, priva
             color = if (typed != null && (typed and 0xFFFFFF) != (cur and 0xFFFFFF)) typed or (0xFF shl 24) else cur
             remember(color); if (tool == Tool.ERASE || tool == Tool.PICK) tool = Tool.PEN
             refreshColors(); refreshTools()
-        }.setNegativeButton("Cancel", null).show()
+        }.setNegativeButton("Cancel", null).showBarless()
     }
 
     // ---- drawing
@@ -577,7 +578,7 @@ class PixelStudio(private val act: MainActivity, private val lib: Library, priva
                     soft = true; refreshTools()
                 }
                 canvas.fit(); refreshTitle()
-            }.show()
+            }.showBarless()
     }
 
     private fun smoothDialog() {
@@ -587,7 +588,7 @@ class PixelStudio(private val act: MainActivity, private val lib: Library, priva
                     val cells = if (i == 2) doc.cells.flatMap { it } else listOf(doc.cell(dir, frame))
                     cells.forEach { c -> PixelOps.smoothEdges(c, doc.w, doc.h, if (i == 1) 0.8f else 0.5f); if (i == 1) PixelOps.smoothEdges(c, doc.w, doc.h, 0.5f) }
                 }
-            }.show()
+            }.showBarless()
     }
 
     /** A picture from anywhere on the phone, turned into a sprite with a live preview. */
@@ -655,7 +656,7 @@ class PixelStudio(private val act: MainActivity, private val lib: Library, priva
                 val pic = PixelOps.convert(src, doc.w, doc.h, oo)
                 edit { val c = doc.cell(dir, frame); for (i in c.indices) if (PixelOps.a(pic[i]) > 0) c[i] = PixelOps.over(c[i], pic[i], 1f) }
             }
-            .setNegativeButton("Cancel", null).show()
+            .setNegativeButton("Cancel", null).showBarless()
     }
 
     private fun outlineDialog() {
@@ -672,7 +673,7 @@ class PixelStudio(private val act: MainActivity, private val lib: Library, priva
                         else -> all.forEach { innerLines(it) }
                     }
                 }
-            }.show()
+            }.showBarless()
     }
     /** An outline that takes the darkest tone of what it borders (softer than black; very 90s). */
     private fun selOutline(c: IntArray) {
@@ -720,7 +721,7 @@ class PixelStudio(private val act: MainActivity, private val lib: Library, priva
                     c[k] = (Color.HSVToColor(hsv) and 0xFFFFFF) or (Color.alpha(v) shl 24)
                 }
             }
-        }.show()
+        }.showBarless()
     }
     private fun rampDialog() {
         AlertDialog.Builder(act).setTitle("Colour ramps (tap one to use it)").setItems(RAMPS.map { it.first }.toTypedArray()) { _, i ->
@@ -729,7 +730,7 @@ class PixelStudio(private val act: MainActivity, private val lib: Library, priva
             prefs.edit().putString("recent", recent.joinToString(",") { (it.toLong() and 0xFFFFFFFFL).toString() }).apply()
             color = r[2]; if (tool == Tool.ERASE || tool == Tool.PICK) tool = Tool.PEN
             refreshColors(); refreshTools()
-        }.show()
+        }.showBarless()
     }
     private fun monsterHelp() {
         AlertDialog.Builder(act).setTitle("Making a monster (or a tree)").setMessage(
@@ -742,7 +743,7 @@ class PixelStudio(private val act: MainActivity, private val lib: Library, priva
             "Trees and bushes: BLOB the crown in LEAF, three or four blobs overlapping; a trunk in BARK with PEN; SHADE under the crown. " +
             "Tiles: FILL with GRASS or DIRT PATH, then dab LIGHT and SHADE about for texture.\n\n" +
             "The packs/wildwood folder in your world folder has examples of all of these: open them here, and SAVE AS to make your own."
-        ).setPositiveButton("OK", null).show()
+        ).setPositiveButton("OK", null).showBarless()
     }
     private fun outline(c: IntArray, col: Int) {
         val w = doc.w; val h = doc.h; val src = c.copyOf()
@@ -791,7 +792,7 @@ class PixelStudio(private val act: MainActivity, private val lib: Library, priva
             push(); doc = d; dir = 0; frame = 0; cat = kinds[k].second; openedKey = null; dirty = true
             name = nm.text.toString().lowercase().replace(Regex("[^a-z0-9_]+"), "_").trim('_').ifEmpty { "my_sprite" }
             canvas.fit(); refreshAll()
-        }.setNegativeButton("Cancel", null).show()
+        }.setNegativeButton("Cancel", null).showBarless()
     }
 
     private fun openDialog() {
@@ -799,7 +800,7 @@ class PixelStudio(private val act: MainActivity, private val lib: Library, priva
         if (all.isEmpty()) { act.toastIt("No sprites in the folder yet"); return }
         AlertDialog.Builder(act).setTitle("Open a sprite (Save As keeps the original)").setItems(all.map { "${it.cat}/${it.name}  (${it.frameW}×${it.frameH})" }.toTypedArray()) { _, i ->
             push(); open(all[i].key)
-        }.show()
+        }.showBarless()
     }
 
     private fun sizeDialog() {
@@ -813,14 +814,14 @@ class PixelStudio(private val act: MainActivity, private val lib: Library, priva
                     AlertDialog.Builder(act).setTitle("Width × height").setView(box).setPositiveButton("OK") { _, _ ->
                         val nw = (w.text.toString().toIntOrNull() ?: doc.w).coerceIn(4, Library.MAX_PX); val nh = (h.text.toString().toIntOrNull() ?: doc.h).coerceIn(4, Library.MAX_PX)
                         edit { doc.resize(nw, nh) }; canvas.fit()
-                    }.setNegativeButton("Cancel", null).show()
+                    }.setNegativeButton("Cancel", null).showBarless()
                 }
                 1, 2, 3 -> { val k = floatArrayOf(2f, 1.5f, 0.5f)[i - 1]; if (doc.density > 1) { act.toastIt("Use DETAIL to change a detail sprite's resolution"); return@setItems }; if (doc.w * k > Library.MAX_PX || doc.h * k > Library.MAX_PX) act.toastIt("Too big") else { edit { doc.scale(k) }; canvas.fit() } }
                 4 -> if (doc.dirs == 1) { edit { val base = doc.cells[0]; doc.cells = Array(4) { d -> ArrayList(base.map { it.copyOf() }) }; doc.dirs = 4; if (cat != "characters") cat = "characters" } }
                 5 -> if (doc.dirs == 4) { edit { doc.cells = arrayOf(doc.cells[0]); doc.dirs = 1; dir = 0 } }
             }
             refreshAll()
-        }.show()
+        }.showBarless()
     }
 
     private fun fileName() = name + (if (doc.dirs == 4) "_4dir" else "") + (if (doc.frames > 1) "_f${doc.frames}" else "") + (if (doc.density > 1) "@${doc.density}x" else "") + ".png"
@@ -835,7 +836,7 @@ class PixelStudio(private val act: MainActivity, private val lib: Library, priva
             AlertDialog.Builder(act).setTitle("Save as").setView(box).setPositiveButton("Save") { _, _ ->
                 name = nm.text.toString().lowercase().replace(Regex("[^a-z0-9_]+"), "_").trim('_').ifEmpty { "my_sprite" }
                 cat = cats[cs.selectedItemPosition]; openedKey = null; write()
-            }.setNegativeButton("Cancel", null).show()
+            }.setNegativeButton("Cancel", null).showBarless()
         } else write()
     }
 
@@ -861,6 +862,6 @@ class PixelStudio(private val act: MainActivity, private val lib: Library, priva
     private fun close() {
         if (!dirty) { onClose(); return }
         AlertDialog.Builder(act).setMessage("Leave without saving?").setPositiveButton("Save first") { _, _ -> save(false); onClose() }
-            .setNegativeButton("Leave") { _, _ -> onClose() }.setNeutralButton("Stay", null).show()
+            .setNegativeButton("Leave") { _, _ -> onClose() }.setNeutralButton("Stay", null).showBarless()
     }
 }

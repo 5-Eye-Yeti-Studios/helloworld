@@ -71,8 +71,16 @@ class FaceTrack {
     fun setEyes(k: EyeKey) { eyes.removeAll { it.frame == k.frame && it.eye == k.eye }; eyes += k; eyes.sortBy { it.frame } }
     /** The mouth key in force on a frame (the last at or before it). */
     fun mouthAt(f: Int): MouthKey? = mouth.lastOrNull { it.frame <= f }
-    /** The eye key in force on a frame for these eyes (a one-eye key that hands back counts as none). */
-    fun eyesAt(f: Int, eye: Int = -1): EyeKey? = eyes.lastOrNull { it.frame <= f && it.eye == eye }?.takeIf { !it.follow }
+    /**
+     * The eye key in force on a frame for these eyes. A one-eye key counts as none when it hands back, or when a
+     * key for all the eyes has come since (the latest key wins).
+     */
+    fun eyesAt(f: Int, eye: Int = -1): EyeKey? {
+        val k = eyes.lastOrNull { it.frame <= f && it.eye == eye }?.takeIf { !it.follow } ?: return null
+        if (eye < 0) return k
+        val all = eyes.lastOrNull { it.frame <= f && it.eye < 0 }
+        return if (all != null && all.frame > k.frame) null else k
+    }
     /** Whether one eye has keys of its own in force on a frame. */
     fun ownEye(f: Int, eye: Int) = eyesAt(f, eye) != null
 
@@ -109,14 +117,25 @@ class FaceTrack {
             return Triple(from, to, t * t * (3 - 2 * t))
         }
         val both = between(all, null)
+        val allNow = all.lastOrNull { it.frame <= f }
         val list = face.eyes.indices.map { k ->
             val own = eyes.filter { it.eye == k }
             val inForce = own.lastOrNull { it.frame <= f }
-            val (from, to, e) = if (inForce != null && !inForce.follow) {
-                // from what the keys for all eyes had it doing when its own key began
-                val before = all.lastOrNull { it.frame < inForce.frame }
-                between(own.filter { !it.follow || it.frame <= f }, before)
-            } else both
+            val ownActive = inForce != null && !inForce.follow
+            val (from, to, e) = when {
+                // its own keys, until a key for all the eyes comes after them (the latest key wins)
+                ownActive && (allNow == null || inForce!!.frame >= allNow.frame) -> {
+                    // from what the keys for all eyes had it doing when its own key began
+                    val before = all.lastOrNull { it.frame < inForce!!.frame }
+                    between(own.filter { !it.follow || it.frame <= f }, before)
+                }
+                // a key for all the eyes taking over from this eye's own: it eases from where it was
+                ownActive && allNow != null && all.lastOrNull { it.frame < allNow.frame }.let { prev -> prev == null || inForce!!.frame > prev.frame } -> {
+                    val t = if (allNow.change <= 0) 1f else ((f - allNow.frame + 1).toFloat() / allNow.change).coerceIn(0f, 1f)
+                    Triple(inForce!!, allNow, t * t * (3 - 2 * t))
+                }
+                else -> both
+            }
             val side = if (face.eyes.size >= 2) sideOf(face, k) else -1
             fun lids(l: EyeLook) = if (l.only < 0 || l.only == side) l else EyeLooks.ALL[0]
             val a = lids(face.look(from.look)); val b = lids(face.look(to.look))

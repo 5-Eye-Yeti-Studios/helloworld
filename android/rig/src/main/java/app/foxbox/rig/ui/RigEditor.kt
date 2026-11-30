@@ -149,7 +149,7 @@ object RigEditor {
         }
         root.addView(HorizontalScrollView(a).apply { addView(tools) })
         dlg.setContentView(root)
-        dlg.show()
+        Bars.show(dlg)
         say()
         if (rig0.bones.size <= 1) info.text = "This model has no skeleton yet: RIG AS A PERSON fits one to it (or + BONE to build one)."
     }

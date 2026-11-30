@@ -35,13 +35,16 @@ class VoiceTake(val id: String, var start: Int, var name: String) {
     var muted = false
 
     fun wav(dir: File) = File(File(dir, "voice"), "$id.wav")
+    /** The take as recorded (the rate and bits of the input), if it was kept. */
+    fun original(dir: File) = File(File(dir, "voice"), "$id.original.wav")
+    var origRate = 0; var origBits = 0
     fun script(dir: File) = File(File(dir, "voice"), "$id.txt")
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("start", start).put("name", name).put("words", LipSync.wordsJson(words))
-        .put("text", text).put("how", how).put("sec", seconds.toDouble()).put("muted", muted)
+        .put("text", text).put("how", how).put("sec", seconds.toDouble()).put("muted", muted).put("oRate", origRate).put("oBits", origBits)
     companion object {
         fun fromJson(o: JSONObject) = VoiceTake(o.getString("id"), o.optInt("start", 0), o.optString("name", "Take")).apply {
-            words = LipSync.wordsFrom(o.optJSONArray("words")); text = o.optString("text"); how = o.optString("how"); seconds = o.optDouble("sec", 0.0).toFloat(); muted = o.optBoolean("muted")
+            words = LipSync.wordsFrom(o.optJSONArray("words")); text = o.optString("text"); how = o.optString("how"); seconds = o.optDouble("sec", 0.0).toFloat(); muted = o.optBoolean("muted"); origRate = o.optInt("oRate"); origBits = o.optInt("oBits")
         }
     }
 }
@@ -56,6 +59,22 @@ object Voice {
         b.put("RIFF".toByteArray()); b.putInt(36 + pcm.size * 2); b.put("WAVE".toByteArray())
         b.put("fmt ".toByteArray()); b.putInt(16); b.putShort(1); b.putShort(1); b.putInt(rate); b.putInt(rate * 2); b.putShort(2); b.putShort(16)
         b.put("data".toByteArray()); b.putInt(pcm.size * 2); pcm.forEach { b.putShort(it) }
+        f.writeBytes(b.array())
+    }
+
+    /** A mono WAV as recorded: 16- or 24-bit, or 32-bit float. */
+    fun writeWavHQ(f: File, x: FloatArray, rate: Int, bits: Int) {
+        f.parentFile?.mkdirs()
+        val bps = when (bits) { 24 -> 3; 32 -> 4; else -> 2 }
+        val b = ByteBuffer.allocate(44 + x.size * bps).order(ByteOrder.LITTLE_ENDIAN)
+        b.put("RIFF".toByteArray()); b.putInt(36 + x.size * bps); b.put("WAVE".toByteArray())
+        b.put("fmt ".toByteArray()); b.putInt(16); b.putShort(if (bits == 32) 3 else 1); b.putShort(1); b.putInt(rate); b.putInt(rate * bps); b.putShort(bps.toShort()); b.putShort((bps * 8).toShort())
+        b.put("data".toByteArray()); b.putInt(x.size * bps)
+        for (v in x) when (bits) {
+            32 -> b.putFloat(v)
+            24 -> { val q = (v.coerceIn(-1f, 1f) * 8388607f).toInt(); b.put((q and 255).toByte()); b.put(((q shr 8) and 255).toByte()); b.put(((q shr 16) and 255).toByte()) }
+            else -> b.putShort((v.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+        }
         f.writeBytes(b.array())
     }
 
@@ -175,43 +194,52 @@ object Whisper {
 /**
  * Recording a take: the count-in beeps and then everything already spoken play out loud (headphones
  * keep them out of the microphone) while the microphone records; the animation follows the sound's
- * own clock. Stop gives the take from the moment the count-in ended, lined up by both clocks.
+ * own clock. The input, sample rate, bits and buffer are as [AudioSetup] has them (an audio interface or
+ * USB mic works). Stop gives the take from the moment the count-in ended, lined up by both clocks: as
+ * recorded, and as a 48 kHz 16-bit copy for Pocket to work with.
  */
-class VoiceSession(private val beats: Int, private val beat: Float, private val behind: ShortArray) {
-    private val rate = Voice.RATE
-    private var rec: AudioRecord? = null
+class VoiceSession(private val ctx: android.content.Context, private val beats: Int, private val beat: Float, private val behind: ShortArray) {
+    private val outRate = Voice.RATE
+    private var input: AudioSetup.Opened? = null
     private var out: AudioTrack? = null
     @Volatile private var running = false
-    private val got = java.io.ByteArrayOutputStream()
+    private var got = FloatArray(1 shl 20); private var gotN = 0
     private val outTs = AudioTimestamp(); private val inTs = AudioTimestamp()
     @Volatile private var haveOut = false; @Volatile private var haveIn = false
-    private val goSample = (beats * beat * rate).toInt()
+    private val goSample = (beats * beat * outRate).toInt()
     val countInSeconds get() = beats * beat
+    /** What the input is (device, rate, bits), once started. */
+    val note get() = input?.note ?: ""
+
+    /** The take as recorded (mono, at its own rate and bits), and the 48 kHz 16-bit copy. */
+    class Take(val pcm: ShortArray, val original: FloatArray, val rate: Int, val bits: Int)
 
     /** Starts recording and playing; throws if the microphone or speaker can't be had. */
-    @android.annotation.SuppressLint("MissingPermission")
     fun start() {
-        val inMin = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(4096)
-        val r = listOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC).firstNotNullOfOrNull { src ->
-            runCatching { AudioRecord(src, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, inMin * 4).takeIf { it.state == AudioRecord.STATE_INITIALIZED } }.getOrNull()
-        } ?: throw IllegalStateException("the microphone isn't free (another app may be using it)")
-        val outMin = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(4096)
+        val setup = AudioSetup.now(ctx)
+        val inp = AudioSetup.open(ctx, setup)
+        val outMin = AudioTrack.getMinBufferSize(outRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(1024)
         val t = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-            .setBufferSizeInBytes(outMin * 2).setTransferMode(AudioTrack.MODE_STREAM).build()
-        rec = r; out = t; running = true
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(outRate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+            .setBufferSizeInBytes(max(outMin, if (setup.buffer > 0) setup.buffer * 2 * 2 else outMin * 2)).setTransferMode(AudioTrack.MODE_STREAM).build()
+        setup.output?.let { t.preferredDevice = it }
+        input = inp; out = t; running = true
         val play = Voice.countIn(beats, beat) + behind
-        r.startRecording(); t.play()
+        inp.rec.startRecording(); t.play()
         Thread {
-            val buf = ByteArray(inMin)
+            val buf = FloatArray(1024)
             while (running) {
-                val n = r.read(buf, 0, buf.size); if (n > 0) synchronized(got) { got.write(buf, 0, n) }
-                if (r.getTimestamp(inTs, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) haveIn = true
+                val n = inp.read(buf)
+                if (n > 0) synchronized(this) {
+                    if (gotN + n > got.size) got = got.copyOf(max(got.size * 2, gotN + n))
+                    System.arraycopy(buf, 0, got, gotN, n); gotN += n
+                }
+                if (inp.rec.getTimestamp(inTs, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) haveIn = true
             }
         }.apply { priority = Thread.MAX_PRIORITY }.start()
         Thread {
-            var at = 0; val chunk = 2048
+            var at = 0; val chunk = if (setup.buffer > 0) setup.buffer.coerceIn(128, 4096) else 2048
             while (running) {
                 val n = if (at < play.size) min(chunk, play.size - at) else chunk
                 val data = if (at < play.size) play.copyOfRange(at, at + n) else ShortArray(chunk)
@@ -224,32 +252,40 @@ class VoiceSession(private val beats: Int, private val beat: Float, private val 
     /** Seconds since the count-in ended, by the speaker's clock (negative during the count-in). */
     fun position(): Float {
         val t = out ?: return -countInSeconds
-        return if (haveOut) { val ts = synchronized(outTs) { outTs.framePosition to outTs.nanoTime }; (ts.first + (System.nanoTime() - ts.second) * rate / 1e9).toFloat() / rate - countInSeconds }
-        else t.playbackHeadPosition.toFloat() / rate - countInSeconds
+        return if (haveOut) { val ts = synchronized(outTs) { outTs.framePosition to outTs.nanoTime }; (ts.first + (System.nanoTime() - ts.second) * outRate / 1e9).toFloat() / outRate - countInSeconds }
+        else t.playbackHeadPosition.toFloat() / outRate - countInSeconds
     }
 
-    /** Stops; the take from the end of the count-in (lined up with what played), 16-bit mono at [Voice.RATE]. */
-    fun stop(): ShortArray {
+    /** Stops; the take from the end of the count-in (lined up with what played). */
+    fun stop(): Take {
+        val inp = input
+        val inRate = inp?.rate ?: outRate
         // where the count-in's end was heard, in the recording's own samples
-        var at = goSample.toLong()
+        var at = (beats * beat * inRate).toLong()
         if (haveOut && haveIn) {
-            val goTime = outTs.nanoTime + ((goSample - outTs.framePosition) * 1e9 / rate).toLong()
-            at = inTs.framePosition + ((goTime - inTs.nanoTime) * rate / 1e9).toLong()
+            val goTime = outTs.nanoTime + ((goSample - outTs.framePosition) * 1e9 / outRate).toLong()
+            at = inTs.framePosition + ((goTime - inTs.nanoTime) * inRate / 1e9).toLong()
         }
         running = false
         Thread.sleep(60)
-        runCatching { rec?.stop() }; runCatching { rec?.release() }; runCatching { out?.stop() }; runCatching { out?.release() }
-        val bytes = synchronized(got) { got.toByteArray() }
-        val all = ShortArray(bytes.size / 2) { ((bytes[it * 2].toInt() and 255) or (bytes[it * 2 + 1].toInt() shl 8)).toShort() }
+        runCatching { inp?.rec?.stop() }; runCatching { inp?.rec?.release() }; runCatching { out?.stop() }; runCatching { out?.release() }
+        val all = synchronized(this) { got.copyOf(gotN) }
         val from = at.coerceIn(0L, all.size.toLong()).toInt()
-        return all.copyOfRange(from, all.size)
+        val original = all.copyOfRange(from, all.size)
+        // Pocket's own copy: 48 kHz, 16-bit
+        val n48 = (original.size.toLong() * outRate / inRate).toInt()
+        val pcm = ShortArray(n48) { i ->
+            val x = i.toDouble() * inRate / outRate; val k = x.toInt(); val f = (x - k).toFloat()
+            val a = original.getOrElse(k) { 0f }; val c = original.getOrElse(k + 1) { a }
+            ((a + (c - a) * f).coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+        }
+        return Take(pcm, original, inRate, inp?.bits ?: 16)
     }
 
-    fun cancel() { running = false; runCatching { rec?.stop() }; runCatching { rec?.release() }; runCatching { out?.stop() }; runCatching { out?.release() } }
+    fun cancel() { running = false; runCatching { input?.rec?.stop() }; runCatching { input?.rec?.release() }; runCatching { out?.stop() }; runCatching { out?.release() } }
 }
 
-/** Plays the drawing's voice-overs along with the animation (from a frame), following its own clock. */
-class VoicePlayer(doc: ArtDoc, from: Int) {
+class VoicePlayer(doc: ArtDoc, from: Int, private val ctx: android.content.Context? = null) {
     private val pcm = Voice.mix(doc, from, (doc.frames - from).toFloat() / doc.fps)
     private var t: AudioTrack? = null
     val any = pcm.any { it.toInt() != 0 }
@@ -259,6 +295,7 @@ class VoicePlayer(doc: ArtDoc, from: Int) {
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setAudioFormat(AudioFormat.Builder().setSampleRate(Voice.RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
             .setBufferSizeInBytes(max(pcm.size * 2, 4096)).setTransferMode(AudioTrack.MODE_STATIC).build()
+        ctx?.let { c -> AudioSetup.now(c).output?.let { tr.preferredDevice = it } }
         tr.write(pcm, 0, pcm.size); tr.play(); t = tr
     }
     /** Seconds played. */

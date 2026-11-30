@@ -24,6 +24,7 @@ import app.foxbox.rig.face.Face
 import app.foxbox.rig.face.FaceDraw
 import app.foxbox.rig.face.FaceFind
 import app.foxbox.rig.face.FaceTrack
+import app.foxbox.rig.face.MouthStyle
 import app.foxbox.rig.face.Mouth
 import app.foxbox.rig.face.MouthArt
 import app.foxbox.rig.face.MouthKey
@@ -210,6 +211,12 @@ object FaceEditor {
                 setTextColor(if ((now shr 16 and 255) + (now shr 8 and 255) + (now and 255) > 380) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
             }
         fun line(vararg v: android.view.View) = HorizontalScrollView(a).apply { addView(k.row().apply { v.forEach { x -> with(k) { put(x) } } }) }
+        /** A labelled row of choices, the one in use lit. */
+        fun choices(title: String, names: List<String>, now: Int, pick: (Int) -> Unit) {
+            panel.addView(k.label(title, 12f))
+            panel.addView(line(*names.mapIndexed { i, n -> k.button(n.uppercase(), if (i == now) t.gold else t.panel) { pick(i); refresh(); fill() } }.toTypedArray()))
+        }
+        val shadows = listOf(0xFF7A4E7E, 0xFF4E6A8A, 0xFF8A6A4E, 0xFF2A2A30, 0xFFB0606A, 0xFF4E7A5A, 0xFFC0A060, 0xFF603040).map { it.toInt() }
         fun whichEyes() = line(
             k.button(if (allEyes) "CHANGING: ALL EYES" else "CHANGING: EYE ${picked + 1} ONLY", if (allEyes) t.blue else t.gold) { allEyes = !allEyes; fill(); mv.invalidate() },
             *face.eyes.indices.map { i -> k.button("EYE ${i + 1}", if (i == picked) t.gold else t.panel) { picked = i; allEyes = false; fill(); mv.invalidate() } }.toTypedArray())
@@ -350,13 +357,22 @@ object FaceEditor {
             styl("Pupil", 0.1f, 0.85f, { it.pupil }, { s, v -> s.pupil = v })
             styl("Shine", 0f, 1f, { it.shine }, { s, v -> s.shine = v })
             styl("Ring's dark edge", 0f, 1f, { it.ring }, { s, v -> s.ring = v })
+            choices("Pupil", EyeStyle.PUPILS, st.pupilShape) { i -> es.forEach { it.style.pupilShape = i } }
+            choices("Coloured ring's texture", EyeStyle.IRISES, st.irisTex) { i -> es.forEach { it.style.irisTex = i } }
+            styl("Glow", 0f, 1f, { it.glow }, { s, v -> s.glow = v })
+            styl("Whites shaded at the corners", 0f, 1f, { it.sclera }, { s, v -> s.sclera = v })
+            styl("Veins", 0f, 1f, { it.veins }, { s, v -> s.veins = v })
+            styl("Lashes standing up", 0f, 1f, { it.spikes }, { s, v -> s.spikes = v })
+            styl("Eyeshadow", 0f, 1f, { it.shadow }, { s, v -> s.shadow = v })
             panel.addView(k.button(if (e.cover) "PAINTED EYE COVERED (tap: draw over it)" else "DRAWN OVER THE PAINTED EYE (tap: cover it)", t.purple) { each { it.cover = !e.cover }; fill() })
             panel.addView(k.label("Colours", 13f).apply { setTextColor(t.gold) })
             panel.addView(line(
                 colourKey("Coloured ring", e.iris, irises) { c -> es.forEach { it.iris = c } },
                 colourKey("Whites", e.white, whites) { c -> es.forEach { it.white = c } },
                 colourKey("Lash line", e.lash, darks) { c -> es.forEach { it.lash = c } },
-                colourKey("Lids", e.skin, skins()) { c -> es.forEach { it.skin = c; it.lidsFromModel = false } }))
+                colourKey("Lids", e.skin, skins()) { c -> es.forEach { it.skin = c; it.lidsFromModel = false } },
+                colourKey("Ring's inner colour", if (st.iris2 != 0) st.iris2 else MouthArt.shade(e.iris, 1.4f), irises) { c -> es.forEach { it.style.iris2 = c } },
+                colourKey("Eyeshadow", st.shadowColor, shadows) { c -> es.forEach { it.style.shadowColor = c } }))
             panel.addView(k.button(if (e.lidsFromModel) "LIDS: THE FACE'S OWN COLOUR ✓ (a blink matches the face)" else "LIDS: CHOSEN COLOUR (tap: take the face's own)", t.blue) {
                 val on = !e.lidsFromModel
                 es.forEach { it.lidsFromModel = on }
@@ -381,7 +397,12 @@ object FaceEditor {
             br("Hairy", 0f, 1f, { it.hair }, { x, v -> x.hair = v })
             br("Height over the eye", 0.5f, 1.6f, { it.height }, { x, v -> x.height = v })
             br("In towards the nose", -0.4f, 0.5f, { it.inward }, { x, v -> x.inward = v })
-            panel.addView(line(colourKey("Brow colour", b.color, darks) { c -> bs.forEach { it.color = c } }))
+            choices("Shape", Brow.SHAPES, b.shape) { i -> bs.forEach { it.shape = i } }
+            choices("Drawn as", Brow.TEXTURES, b.tex) { i -> bs.forEach { it.tex = i } }
+            br("Outline", 0f, 1f, { it.outline }, { x, v -> x.outline = v })
+            br("Fades to its second colour", 0f, 1f, { it.ombre }, { x, v -> x.ombre = v })
+            panel.addView(line(colourKey("Brow colour", b.color, darks) { c -> bs.forEach { it.color = c } },
+                colourKey("Second colour (outer end)", b.color2, darks) { c -> bs.forEach { it.color2 = c } }))
             panel.addView(k.label("Try them", 12f))
             panel.addView(line(*listOf("open", "surprised", "angry", "sad", "worried", "happy").map { id -> k.button(face.look(id).name, if (lookId == id) t.gold else t.panel) { eyesTo(id); fill() } }.toTypedArray()))
         }
@@ -407,8 +428,12 @@ object FaceEditor {
             sl("Inside: black … pink", 0f, 1f, st.inside) { st.inside = it }
             sl("Lips' edge", 0f, 1f, st.edge) { st.edge = it }
             sl("Lips' shine", 0f, 1f, st.shine) { st.shine = it }
+            choices("Lips", MouthStyle.LIPS, st.lipTex) { i -> st.lipTex = i }
+            sl("Lip liner", 0f, 1f, st.liner) { st.liner = it }
+            sl("Throat (how dark at the back)", 0f, 1f, st.throat) { st.throat = it }
             panel.addView(line(colourKey("Lips", face.lips, lipsCols) { c -> face.lips = c }, colourKey("Teeth", st.teethColor, teethCols) { c -> st.teethColor = c },
-                colourKey("Gums", st.gumColor, gumCols) { c -> st.gumColor = c }, colourKey("Tongue", st.tongueColor, gumCols) { c -> st.tongueColor = c }))
+                colourKey("Gums", st.gumColor, gumCols) { c -> st.gumColor = c }, colourKey("Tongue", st.tongueColor, gumCols) { c -> st.tongueColor = c },
+                colourKey("Lip liner", st.linerColor, lipsCols) { c -> st.linerColor = c }))
             panel.addView(k.label("Teeth", 13f).apply { setTextColor(t.gold) })
             cnt("Upper teeth showing", 0, 16, st.teethUp) { st.teethUp = it }
             cnt("Lower teeth showing", 0, 16, st.teethDown) { st.teethDown = it }
@@ -418,6 +443,7 @@ object FaceEditor {
             sl("Length", 0.4f, 2f, st.length) { st.length = it }
             sl("Fangs", 0f, 1f, st.fangs) { st.fangs = it }
             sl("Gums showing", 0f, 1f, st.gum) { st.gum = it }
+            choices("Teeth drawn", MouthStyle.TEETH, st.teethTex) { i -> st.teethTex = i }
             // tooth by tooth: tap one to pick it, then take it out or change its length
             panel.addView(k.label("Tooth by tooth (from its right to its left): tap one to pick it", 12f))
             fun row(n: Int, base: Int) = line(*(0 until n).map { i ->
@@ -429,9 +455,12 @@ object FaceEditor {
                 val gone = tooth in st.missing
                 panel.addView(line(k.button(if (gone) "PUT THIS TOOTH BACK" else "TAKE THIS TOOTH OUT", if (gone) t.green else t.red) { if (gone) st.missing.remove(tooth) else st.missing.add(tooth); refresh(); fill() }))
                 panel.addView(k.slider({ "This tooth's length: ${"%.2f".format(it)}×" }, 0.3f, 2.5f, st.toothLength[tooth] ?: 1f) { v, _ -> st.toothLength[tooth] = v; refresh() })
+                val tc = st.toothColor[tooth] ?: 0
+                panel.addView(line(*MouthStyle.TOOTH_COLOURS.map { (n, c) -> k.button(n.uppercase(), if (c == tc) t.gold else t.panel) { if (c == 0) st.toothColor.remove(tooth) else st.toothColor[tooth] = c; refresh(); fill() } }.toTypedArray()))
             }
             panel.addView(k.label("Tongue and uvula", 13f).apply { setTextColor(t.gold) })
             sl("Tongue size", 0.4f, 1.6f, st.tongue) { st.tongue = it }
+            sl("Tongue's texture (groove and bumps)", 0f, 1f, st.tongueTex) { st.tongueTex = it }
             sl("Uvula", 0f, 1.5f, st.uvula) { st.uvula = it }
         }
 
@@ -461,7 +490,7 @@ object FaceEditor {
         }
 
         dlg.setContentView(root)
-        dlg.show()
+        Bars.show(dlg)
         if (rig0.face == null) top.getChildAt(2).performClick() else { refresh() }
         fill()
     }
@@ -469,10 +498,10 @@ object FaceEditor {
     private const val HELP = "• FIND EYES & MOUTH looks at the head from the front for two dark marks side by side (the eyes) and a mouth below them. A missed eye is put opposite the one found; drag any eye where it goes, or + EYE and tap the face to add one (any number), − EYE to take the picked one off.\n" +
         "• Eyes, brows and the mouth are rigid parts lying on a smooth fit of the face: they follow its curve, never its polygons, keep their shape and size wherever they move along it, and turn and hide with the head. 'Stands out' raises them off the face; 'Sinks in' is how far into the mesh they may go before it hides them.\n" +
         "• CHANGING: ALL EYES or one eye: size, height, depth, style and colours for every eye at once, or the picked eye alone.\n" +
-        "• EYES: almond or round, tilt, lash line and flick, lower lashes, outline, the coloured ring, pupil, shine; colours of each. Lids take the face's own colour round each eye, so a blink matches the face.\n" +
-        "• BROWS: bushy, length, arch, tilt, taper, hairy, height, in towards the nose, colour. They move with every expression.\n" +
+        "• EYES: almond or round, tilt, lash line and flick, lower lashes, lashes standing up, outline, the coloured ring (smooth, fibres, rings, two-tone, sparkle, toon; a glow), the pupil (round, cat's slit, star, heart, none, button), shine, whites shaded at the corners and veins, eyeshadow; colours of each. Lids take the face's own colour round each eye, so a blink matches the face.\n" +
+        "• BROWS: bushy, length, arch, tilt, taper, hairy, height, in towards the nose; shape (natural, straight, angled, round, tadpole); drawn as hairs, solid, soft powder, sketched or dotted; an outline; a colour fading to a second one. They move with every expression.\n" +
         "• MOUTH PLACE: drag a box across the face. Its skin covers the model's painted mouth (or not).\n" +
-        "• INSIDE THE MOUTH: black to pink inside, lips' edge and shine, teeth (how many show, square or rounded, pointed, gaps, length, fangs, gums; tooth by tooth: take one out or change its length), the tongue and the uvula, and every colour.\n" +
+        "• INSIDE THE MOUTH: black to pink inside, the throat's depth, lips (smooth, glossy, matte, creased, toon; edge, shine, a liner), teeth (how many show, square or rounded, pointed, gaps, length, fangs, gums; plain, shaded, outlined or with braces; tooth by tooth: take one out, change its length or make it gold, silver, dark or diamond), the tongue (size, groove and bumps) and the uvula, and every colour.\n" +
         "• SOUNDS → MOUTHS: every vowel and consonant of speech, other sounds and feelings has a mouth: standard, made with sliders, drawn, from another rig, or a picture.\n" +
         "• EYE LOOKS: the expressions keyed in Pocket (brows included). Change any with sliders, make new ones, or draw one.\n" +
         "• SAVE keeps the face with the rig; it goes along to Pocket."

@@ -92,8 +92,19 @@ class ArtDoc(val dir: File) {
     /** How many layers memory allows (each full-size layer is w × h × 4 bytes). */
     val maxLayers get() = if (w.toLong() * h > 6_000_000L) 4 else 6
 
+    /** Frames marked to come back to (frame → a note, often empty), in order. */
+    val marks = java.util.TreeMap<Int, String>()
+    private fun shiftMarks(from: Int, by: Int) {
+        val moved = marks.tailMap(from, true).entries.map { it.key to it.value }
+        for ((f, _) in moved) marks.remove(f)
+        for ((f, n) in moved) if (f + by >= 0) marks[f + by] = n
+    }
+    /** Two frames swapped: their marks swap too. */
+    fun swapMarks(i: Int, j: Int) { val a = marks.remove(i); val b = marks.remove(j); if (a != null) marks[j] = a; if (b != null) marks[i] = b }
+
     // ---------------------------------------------------------------- frames
     fun insertFrame(at: Int, copyOf: Int?) {
+        shiftMarks(at, 1)
         for (l in layers) l.rig?.let { r -> r.track.framesInserted(at); r.face.framesInserted(at); r.heldInserted(at); r.voice.forEach { v -> if (v.start >= at) v.start++ } }
         for (l in layers) if (l.animated) {
             while (l.cels.size < frames) l.cels.add(ArrayList())
@@ -106,6 +117,7 @@ class ArtDoc(val dir: File) {
         val removed = ArrayList<Pair<Layer, MutableList<Op>>>()
         for (l in layers) l.rig?.let { r -> r.track.frameDeleted(at); r.face.frameDeleted(at); r.heldDeleted(at); r.voice.forEach { v -> if (v.start > at) v.start-- } }
         for (l in layers) if (l.animated && at < l.cels.size) removed += l to l.cels.removeAt(at)
+        marks.remove(at); shiftMarks(at + 1, -1)
         frames = max(1, frames - 1)
         return removed
     }
@@ -250,6 +262,7 @@ class ArtDoc(val dir: File) {
                 .put("cels", JSONArray(l.cels.map { cel -> JSONArray(cel.map { opJson(it) }) }))
                 .also { o -> l.rig?.let { o.put("rig", it.toJson()) } }
         })).put("measure", measure.toJson())
+        .also { o -> if (marks.isNotEmpty()) o.put("marks", JSONArray(marks.map { (f, n) -> JSONObject().put("f", f).put("n", n) })) }
 
     private fun opJson(op: Op): JSONObject = when (op) {
         is Op.Stroke -> JSONObject().put("k", "s").put("t", op.tool).put("c", op.color).put("s", op.size.toDouble()).put("o", op.opacity.toDouble())
@@ -293,6 +306,8 @@ class ArtDoc(val dir: File) {
             layers += l
         }
         measure.load(o.optJSONObject("measure"))
+        marks.clear()
+        o.optJSONArray("marks")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { m -> marks[m.optInt("f")] = m.optString("n") } }
         return true
     }
 

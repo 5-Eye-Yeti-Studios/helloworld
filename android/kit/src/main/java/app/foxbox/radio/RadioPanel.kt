@@ -46,7 +46,7 @@ object RadioPanel {
         }
         Radio.onPanel = { v.postInvalidate() }
         d.setOnDismissListener { Radio.onPanel = null }
-        d.show()
+        app.foxbox.ui.Immersive.show(d)
         val dm = a.resources.displayMetrics
         val width = minOf(dm.widthPixels * 0.94f, Px.dp(640f)).toInt()
         d.window?.setLayout(width, minOf((width * 0.64f).toInt(), (dm.heightPixels * 0.9f).toInt()))

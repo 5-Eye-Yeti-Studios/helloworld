@@ -91,18 +91,42 @@ follow the curve of the face. They turn, nod and hide behind the nose with the h
   - **Sinks into it** sets how far into the skin it may still show.
   - Between them, a part never flickers in and out of the face's polygons.
 - **Each character's own style**
-  - **Eyes:** roundness, tilt, lashes and a wing, a lower lash line, an outline, the pupil, the
-    shine and a ring round the coloured part. Colours for the coloured ring, the whites, the lids
-    and the lashes. The lids take the skin colour from the model itself, so a blink is the
-    character's own skin.
-  - **Eyebrows:** shown or not, bushiness, length, arch, tilt, taper, hairiness, height and how far
-    in they start, with their own colour (to begin with, the darkest colour above the eyes). They
-    move with the expressions: raised, frowning (inner ends down and squeezed together) or worried
-    (inner ends up).
-  - **The mouth's inside:** from black to pink.
+  - **Eyes:**
+    - roundness, tilt, a lash line and a wing, a lower lash line, lashes standing up from the lid,
+      an outline, and the shine;
+    - the pupil: round, cat's slit, star, heart, none, or a button (all dark);
+    - the coloured ring: smooth, fibres, rings, two-tone (with a second, inner colour), anime
+      sparkle or flat toon, with an optional glow;
+    - whites shaded at the corners, veins, and eyeshadow with its own colour;
+    - colours for the coloured ring, the whites, the lids and the lashes.
+
+    The lids take the skin colour from the model itself, so a blink is the character's own skin.
+  - **Eyebrows:**
+    - shown or not, bushiness, length, arch, tilt, taper, hairiness, height and how far in they
+      start;
+    - a shape (natural, straight, angled, round or tadpole);
+    - drawn as hairs, solid, soft powder, sketched or dotted;
+    - an outline;
+    - their own colour (to begin with, the darkest colour above the eyes), optionally fading to a
+      second colour at the outer end.
+
+    They move with the expressions: raised, frowning (inner ends down and squeezed together) or
+    worried (inner ends up).
+  - **The mouth:**
+    - **Inside:** from black to pink, and how dark the throat is.
+    - **Lips:** smooth, glossy, matte, creased or flat toon, with their edge, shine and a liner in
+      its own colour.
     - **Teeth:** how many top and bottom, their shape (round to pointed), the gaps between them,
-      their length and fangs. Teeth can be taken out or lengthened one by one.
-    - **Gums, tongue and uvula,** each with its own colour, plus the lip edge and its shine.
+      their length and fangs. They're drawn plain, shaded, outlined (toon) or with braces.
+    - **Tooth by tooth:** take one out, change its length, or make it gold, silver, dark or
+      diamond.
+    - **Gums, tongue (with its groove and bumps) and uvula,** each with its own colour.
+- **Drawing a mouth or an eye by hand:**
+  - a **grid** over the picture (off, 4×4, 8×8 or 16×16, the middle lines strongest) keeps every
+    mouth the same size and in the same place;
+  - **MIRROR** draws both sides at once.
+
+  The grid is only a guide: it isn't part of the picture.
 
 ### In Pocket: Face ☺ on any frame
 
@@ -118,7 +142,8 @@ follow the curve of the face. They turn, nod and hide behind the nose with the h
   - **Frames to change** sets how many frames the eyes take to get there. **Blink here** closes and
     opens them.
   - **All eyes** or **Eye 1, Eye 2…:** an eye picked on its own gets keys of its own (look, where it
-    looks, size and place) and keeps them until **back with the others**.
+    looks, size and place). It keeps them until **back with the others**, or until a key for all
+    the eyes comes after them: the latest key always wins.
 - **Brows:** up or down, and their inner ends (worried or cross), on any eye key.
 - **Undo and copy/paste:** every change is a key, with undo. Copy/paste of several frames carries
   the mouths and eyes, and the rig's pose on every frame.
@@ -127,7 +152,23 @@ follow the curve of the face. They turn, nod and hide behind the nose with the h
 
 **Face ☺ › Voice-over and lip sync…**
 
-- **Who speaks:** pick the rig (one at a time).
+- **Who speaks:** pick the character, then record. Any number of characters can each record their
+  own takes, at any time and on any frames of the same animation.
+  - Recording one plays the others' takes, so they can answer each other.
+  - **Every character's takes, in order…** lists them all, and mutes or unmutes a whole character.
+  - The timeline shows a bar in each speaking character's colour under the frames where they speak.
+- **Audio** (an audio interface or USB microphone):
+  - **Input:** the interface or USB mic (through a USB-C adapter or hub), a headset, Bluetooth, or
+    the phone's own microphone. **Output:** what you hear while recording.
+  - **Sample rate:** 44.1 to 192 kHz, as the input allows.
+  - **Bit depth:** 16-bit, 24-bit (Android 12 and later) or 32-bit float.
+  - **Buffer size:** automatic, or 128 to 4096 frames, with the delay it means.
+  - **Which input** of a two-input interface: input 1, input 2, or both mixed.
+  - **Test the input:** a level meter.
+  - Each take is kept at the quality recorded (**Share it as recorded** in the take's menu).
+    Pocket mixes, lip-syncs and exports from a 48 kHz copy.
+  - An unplugged device falls back to the phone's own, and a format the device can't do falls back
+    step by step.
 - **● Record a take from this frame:**
   1. Four rising beeps count in.
   2. The animation plays, with the takes already made (wear headphones), while the microphone
@@ -358,6 +399,18 @@ its own layer, above and below your drawn layers.
 **Every change keys the frame you're on.** Frames between keys are worked out for you (the
 in-betweens), eased as you chose. Onion skins, playback and every export work with rigs: GIF,
 MP4, WebM, PNG sequence and sprite sheet. Keys show as yellow diamonds on the timeline.
+
+**Marks: frames to come back to.**
+- **Setting a mark:** tap **⚑ Mark** on the timeline at any time, even while the animation plays (it
+  marks the frame showing). On a still frame that's already marked, **⚑ Unmark** takes the mark off.
+- **Where they show:** orange flags on the frames, and ticks along the timeline for the whole
+  animation.
+- **Marks** lists them all:
+  - go to one, or to the next or previous mark;
+  - write a note on a mark (what to fix);
+  - take one off, or clear them all.
+- Marks move with their frames when frames are added, deleted or moved, and are saved with the
+  drawing.
 
 ## 3. Measure: 5IY Pocket › Measure
 

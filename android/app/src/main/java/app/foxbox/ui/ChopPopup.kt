@@ -42,7 +42,7 @@ object ChopPopup {
             val now = Audio.transport.chopRec
             if (now != last) {
                 if (last == Transport.Rec.OFF && now != Transport.Rec.OFF) d.dialog.hide()
-                else if (now == Transport.Rec.OFF && d.dialog.window != null) d.dialog.show()
+                else if (now == Transport.Rec.OFF && d.dialog.window != null) { d.dialog.show(); Immersive.apply(d.dialog.window) }
                 last = now
             }
         }

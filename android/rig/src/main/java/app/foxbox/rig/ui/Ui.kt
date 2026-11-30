@@ -15,6 +15,41 @@ import android.widget.SeekBar
 import android.widget.TextView
 import app.foxbox.rig.model.Picture
 
+/**
+ * Keeping a window full screen (a dialog's too): the status and navigation bars hidden, a swipe from the edge
+ * shows them for a moment. A new window brings the bars back unless it's told not to, so every dialog here is
+ * shown through [show].
+ */
+object Bars {
+    fun apply(w: android.view.Window?) {
+        w ?: return
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            if (android.os.Build.VERSION.SDK_INT < 35) @Suppress("DEPRECATION") w.setDecorFitsSystemWindows(false)
+            w.insetsController?.let {
+                it.hide(android.view.WindowInsets.Type.systemBars())
+                it.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            w.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        }
+    }
+
+    /** Shows a dialog with the bars kept away: hidden before it takes focus, and again whenever it gets it back. */
+    fun show(d: android.app.Dialog) {
+        val w = d.window
+        w?.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+        d.show()
+        apply(w)
+        w?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+        w?.decorView?.viewTreeObserver?.addOnWindowFocusChangeListener { if (it) apply(w) }
+    }
+}
+
+/** An alert shown with the bars kept away (see [Bars]). */
+fun AlertDialog.Builder.showBarless(): AlertDialog = create().also { Bars.show(it) }
+
 /** The colours and lettering the shared rig screens use, so they match the app showing them. */
 class Theme(
     val bg: Int, val panel: Int, val text: Int, val ink: Int, val gold: Int, val green: Int, val red: Int, val blue: Int, val purple: Int, val grey: Int,
@@ -68,15 +103,15 @@ class Kit(val a: Activity, val t: Theme) {
     fun ask(title: String, start: String, then: (String) -> Unit) {
         val box = EditText(a).apply { setText(start); setSelection(start.length); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS }
         AlertDialog.Builder(a).setTitle(title).setView(LinearLayout(a).apply { setPadding(dpi(20f), dpi(8f), dpi(20f), 0); addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) })
-            .setPositiveButton("OK") { _, _ -> then(box.text.toString().trim().ifEmpty { start }) }.setNegativeButton("Cancel", null).show()
+            .setPositiveButton("OK") { _, _ -> then(box.text.toString().trim().ifEmpty { start }) }.setNegativeButton("Cancel", null).showBarless()
     }
     fun confirm(title: String, msg: String, yes: String, then: () -> Unit) {
-        AlertDialog.Builder(a).setTitle(title).setMessage(msg).setPositiveButton(yes) { _, _ -> then() }.setNegativeButton("Cancel", null).show()
+        AlertDialog.Builder(a).setTitle(title).setMessage(msg).setPositiveButton(yes) { _, _ -> then() }.setNegativeButton("Cancel", null).showBarless()
     }
     fun choose(title: String, items: List<String>, then: (Int) -> Unit) {
-        AlertDialog.Builder(a).setTitle(title).setItems(items.toTypedArray()) { _, i -> then(i) }.setNegativeButton("Cancel", null).show()
+        AlertDialog.Builder(a).setTitle(title).setItems(items.toTypedArray()) { _, i -> then(i) }.setNegativeButton("Cancel", null).showBarless()
     }
-    fun note(title: String, msg: String) { AlertDialog.Builder(a).setTitle(title).setMessage(msg).setPositiveButton("OK", null).show() }
+    fun note(title: String, msg: String) { AlertDialog.Builder(a).setTitle(title).setMessage(msg).setPositiveButton("OK", null).showBarless() }
 
     /**
      * A colour, tuned by hue, strength and brightness (with ready-made ones to start from); `live`
@@ -105,7 +140,7 @@ class Kit(val a: Activity, val t: Theme) {
         if (presets.isNotEmpty()) box.addView(android.widget.HorizontalScrollView(a).apply { addView(swatches(presets) { c -> android.graphics.Color.colorToHSV(c, hsv); sync(); show() }) })
         sync(); show()
         AlertDialog.Builder(a).setTitle(title).setView(android.widget.ScrollView(a).apply { addView(box) })
-            .setPositiveButton("Keep") { _, _ -> done(now()) }.setNegativeButton("Cancel") { _, _ -> live(start) }.show()
+            .setPositiveButton("Keep") { _, _ -> done(now()) }.setNegativeButton("Cancel") { _, _ -> live(start) }.showBarless()
     }
 
     companion object {

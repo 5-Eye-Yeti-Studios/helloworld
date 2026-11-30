@@ -165,7 +165,7 @@ object HandPoser {
             root.addView(HorizontalScrollView(a).apply { addView(more) })
         }
         dlg.setContentView(root)
-        dlg.show()
+        Bars.show(dlg)
         look(); say()
     }
 

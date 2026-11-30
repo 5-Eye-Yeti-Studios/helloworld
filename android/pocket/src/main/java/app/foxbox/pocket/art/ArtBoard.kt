@@ -154,7 +154,8 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     // the timeline's controls (all the same size), and the strip of frames under them
     private val T_JB = 0; private val T_PREV = 1; private val T_PLAY = 2; private val T_NEXT = 3; private val T_JF = 4; private val T_STEP = 5
     private val T_ADD = 6; private val T_DEL = 7; private val T_COPY = 8; private val T_PASTE = 9; private val T_ONION = 10; private val T_FPS = 11
-    private val tKeys = Array(12) { RectF() }
+    private val T_MARK = 12; private val T_MARKS = 13
+    private val tKeys = Array(14) { RectF() }
     private val tStrip = RectF()
     /** Jumps along the timeline: 1 s, 5 s, 30 s or 1 min of frames at a time. */
     private val STEPS = intArrayOf(1, 5, 30, 60); private var stepIdx = 0
@@ -239,7 +240,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         }
         // the timeline's controls, all the same size
         run {
-            val perRow = if (upright) 6 else 12
+            val perRow = if (upright) 7 else 14
             val gap = 4 * d
             val bw = (tl.width() - 12 * d - gap * (perRow - 1)) / perRow
             for (i in tKeys.indices) {
@@ -475,6 +476,9 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         key(c, tKeys[T_ADD], "+ Add", true, Snes.GREEN); key(c, tKeys[T_DEL], "✕ Delete", doc.frames > 1, 0xFFC0392B.toInt())
         key(c, tKeys[T_COPY], when (copyStage) { 1 -> "Set first"; 2 -> "Set last"; else -> "Copy" }, copyStage > 0, 0xFF2E86C1.toInt()); key(c, tKeys[T_PASTE], "Paste", clip != null, Snes.YELLOW)
         key(c, tKeys[T_ONION], "Onion", onion, 0xFFD84040.toInt()); key(c, tKeys[T_FPS], "${doc.fps} fps")
+        val shown = if (playing) playAt else frame
+        key(c, tKeys[T_MARK], if (doc.marks.containsKey(shown) && !playing) "⚑ Unmark" else "⚑ Mark", doc.marks.containsKey(shown), MARK)
+        key(c, tKeys[T_MARKS], "Marks ${doc.marks.size}", doc.marks.isNotEmpty(), MARK)
         thumbRects.clear(); delBadge.setEmpty()
         val th = tStrip.height(); val tw = th * doc.w / doc.h.toFloat()
         val per = max(1, ((tStrip.width() + 4 * d) / (tw + 4 * d)).toInt())
@@ -487,11 +491,28 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             p.style = Paint.Style.STROKE; p.strokeWidth = if (f == frame) 3 * d else 1 * d; p.color = if (f == frame) Snes.YELLOW else 0xFF6E6C78.toInt(); c.drawRect(r, p); p.style = Paint.Style.FILL
             txt.textSize = 9 * d; txt.color = Snes.INK; c.drawText("${f + 1}", r.left + 8 * d, r.bottom - 4 * d, txt)
             thumbRects += r to f
+            // who's speaking on this frame: a bar in each speaking character's colour along the bottom
+            run {
+                var row = 0
+                doc.layers.forEachIndexed { li, layer ->
+                    val v = layer.rig?.voice ?: return@forEachIndexed
+                    if (v.any { t -> !t.muted && f >= t.start && f < t.start + (t.seconds * doc.fps).toInt() + 1 }) {
+                        p.color = Snes.accent(li); c.drawRect(r.left + 2 * d, r.bottom - (5 + row * 4) * d, r.right - 2 * d, r.bottom - (2 + row * 4) * d, p); row++
+                    }
+                }
+            }
             // a key on the active rig: a yellow diamond
             if (rigLayer()?.rig?.track?.keyAt(f) != null) {
                 val kx = r.left + 7 * d; val ky = r.top + 7 * d; val kr = 5 * d
                 val dp = android.graphics.Path().apply { moveTo(kx, ky - kr); lineTo(kx + kr, ky); lineTo(kx, ky + kr); lineTo(kx - kr, ky); close() }
                 p.color = Snes.INK; c.drawCircle(kx, ky, kr + 1.5f * d, p); p.color = Snes.YELLOW; c.drawPath(dp, p)
+            }
+            if (doc.marks.containsKey(f)) {
+                // a marked frame: an orange flag in its top right corner
+                val fx = r.right - 6 * d; val fy = r.top + 3 * d
+                p.color = Snes.INK; c.drawRect(fx - 1 * d, fy, fx + 1 * d, fy + 16 * d, p)
+                val fl = android.graphics.Path().apply { moveTo(fx, fy); lineTo(fx - 11 * d, fy + 4 * d); lineTo(fx, fy + 8 * d); close() }
+                p.color = MARK; c.drawPath(fl, p)
             }
             if (copyStage == 2 && f == copyFirst) {
                 // the first frame of the stretch being copied
@@ -508,6 +529,11 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             }
         }
         c.restore()
+        // where the marks are along the whole animation: ticks along the strip's top edge
+        if (doc.marks.isNotEmpty() && doc.frames > 1) {
+            p.color = MARK
+            for (f in doc.marks.keys) { val x = tStrip.left + (tStrip.width() - 2 * d) * f / (doc.frames - 1).toFloat() + d; c.drawRect(x - 1.5f * d, tStrip.top - 5 * d, x + 1.5f * d, tStrip.top - 1 * d, p) }
+        }
     }
 
     // ---- the context bar: selection or placing actions
@@ -1233,8 +1259,46 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             T_PASTE -> pasteFrame()
             T_ONION -> onion = !onion
             T_FPS -> fpsMenu()
+            T_MARK -> markHere()
+            T_MARKS -> marksMenu()
         }
         invalidate()
+    }
+
+    // ---- marks: frames to come back to (set while watching, too)
+    private val MARK = 0xFFF08A24.toInt()
+    /** Marks the frame on screen (while it plays, the one showing); on a still frame that's marked, takes the mark off. */
+    private fun markHere() {
+        val f = (if (playing) playAt else frame).coerceIn(0, doc.frames - 1)
+        if (!playing && doc.marks.containsKey(f)) { doc.marks.remove(f); toast("Mark taken off frame ${f + 1}") }
+        else { doc.marks.putIfAbsent(f, ""); toast("Marked frame ${f + 1}" + if (playing) " (keep watching; Marks to go back)" else "") }
+        dirty = true; invalidate()
+    }
+    /** Every mark: go to one, note what it's for, go to the next or previous, take one or all off. */
+    private fun marksMenu() {
+        if (playing) stopPlay()
+        val dlg = SnesDialog(a, "Marks (${doc.marks.size})", 0.8f)
+        if (doc.marks.isEmpty()) dlg.message("No marks yet. Tap ⚑ Mark on any frame, or while it plays, to mark the frame showing and come back to it later.")
+        doc.marks.higherKey(frame)?.let { n -> dlg.item("Next mark › frame ${n + 1}", Snes.GREEN) { goFrame(n) } }
+        doc.marks.lowerKey(frame)?.let { n -> dlg.item("‹ Previous mark: frame ${n + 1}", Snes.GREEN) { goFrame(n) } }
+        doc.marks.entries.forEachIndexed { i, (f, note) ->
+            dlg.item("⚑ Frame ${f + 1}" + (if (f == frame) " (here)" else "") + (if (note.isNotBlank()) ": $note" else ""), Snes.accent(i)) { goFrame(f); markMenu(f) }
+        }
+        if (!doc.marks.containsKey(frame)) dlg.item("Mark this frame (${frame + 1})", MARK) { doc.marks[frame] = ""; dirty = true; invalidate() }
+        if (doc.marks.isNotEmpty()) dlg.item("Clear all marks (${doc.marks.size})", Snes.RED) {
+            SnesDialog.ask(a, "Clear all ${doc.marks.size} marks?", "The frames stay as they are; only the marks go.", "Keep them" to null, "Clear them" to { doc.marks.clear(); dirty = true; invalidate(); toast("Marks cleared") })
+        }
+        dlg.key("Close", Snes.PURPLE, then = null).show()
+    }
+    /** One mark: a note for it, or take it off. */
+    private fun markMenu(f: Int) {
+        val dlg = SnesDialog(a, "Mark on frame ${f + 1}")
+        dlg.item("Note: " + (doc.marks[f]?.ifBlank { "(none: tap to write what to fix)" } ?: ""), Snes.YELLOW) {
+            SnesDialog.text(a, "What to come back to on frame ${f + 1}", doc.marks[f] ?: "") { v -> doc.marks[f] = v.trim(); dirty = true; invalidate() }
+        }
+        dlg.item("Take this mark off", Snes.RED) { doc.marks.remove(f); dirty = true; invalidate() }
+        dlg.item("Back to all marks", Snes.accent(2)) { marksMenu() }
+        dlg.key("Close", Snes.PURPLE, then = null).show()
     }
 
     /** Copy: choose the first frame, then the last (tap a thumbnail, or Set first / Set last for the frame on screen). */
@@ -1328,7 +1392,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     }
 
     private fun moveFrame(i: Int, j: Int) {
-        fun swap() { for (l in doc.layers) if (l.animated) { l.cel(max(i, j)); java.util.Collections.swap(l.cels, i, j); l.rig?.track?.swapFrames(i, j); l.rig?.face?.swapFrames(i, j); l.rig?.heldSwap(i, j) }; thumbs.clear(); for (l in doc.layers) if (l.animated) rebuild(l); onionDirty = true }
+        fun swap() { for (l in doc.layers) if (l.animated) { l.cel(max(i, j)); java.util.Collections.swap(l.cels, i, j); l.rig?.track?.swapFrames(i, j); l.rig?.face?.swapFrames(i, j); l.rig?.heldSwap(i, j) }; doc.swapMarks(i, j); thumbs.clear(); for (l in doc.layers) if (l.animated) rebuild(l); onionDirty = true }
         swap(); frame = j; for (l in doc.layers) if (l.animated) rebuild(l)
         did(object : Act() { override fun undo() { swap() }; override fun redo() { swap() } })
         invalidate()
@@ -1362,7 +1426,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             if (vp != null && vp.any) {
                 // the voice-overs' clock leads: the frame is wherever the sound has got to
                 val f = playFrom + (vp.position() * doc.fps).toInt()
-                if (f >= playFrames.size) { vp.stop(); playFrom = 0; voicePlay = VoicePlayer(doc, 0).also { it.start() }; playAt = 0 } else playAt = f
+                if (f >= playFrames.size) { vp.stop(); playFrom = 0; voicePlay = VoicePlayer(doc, 0, a).also { it.start() }; playAt = 0 } else playAt = f
                 invalidate(); main.postDelayed(this, 15L); return
             }
             playAt = (playAt + 1) % max(1, playFrames.size); invalidate()
@@ -1377,7 +1441,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         val s = min(1f, min(board.width() / doc.w, board.height() / doc.h))
         Thread {
             val list = (0 until doc.frames).map { Exporter.frame(doc, it, s) }
-            val vp = runCatching { VoicePlayer(doc, frame) }.getOrNull()
+            val vp = runCatching { VoicePlayer(doc, frame, a) }.getOrNull()
             main.post { busy = null; playFrames = list; playAt = frame; playFrom = frame; playing = true; voicePlay = vp?.also { it.start() }; main.postDelayed(tick, 1000L / doc.fps); invalidate() }
         }.start()
     }
@@ -2458,7 +2522,13 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
                 }
             }
         }.start()
-        if (speakers.size > 1) dlg.item("Who speaks: ${l.name} (only one at a time; tap to change)", Snes.YELLOW) { dlg.dismiss(); SnesDialog.choose(a, "Who speaks?", speakers.map { it.name }) { i -> voiceMenu(speakers[i]) } }
+        if (speakers.size > 1) dlg.item("Who speaks now: ${l.name} (tap for another character; each records their own takes, at any time)", Snes.YELLOW) {
+            dlg.dismiss(); SnesDialog.choose(a, "Who speaks?", speakers.map { sp -> "${sp.name} (${sp.rig!!.voice.size} take${if (sp.rig!!.voice.size == 1) "" else "s"})" }) { i -> voiceMenu(speakers[i]) }
+        }
+        val others = speakers.filter { it !== l }.sumOf { it.rig!!.voice.count { t -> !t.muted } }
+        if (others > 0) dlg.message("While ${l.name} records, the other characters' $others take${if (others == 1) "" else "s"} play, so they can answer each other (headphones keep them out of the mic).")
+        dlg.item("Audio: ${AudioSetup.name(AudioSetup.now(a).input)} · ${AudioSetup.now(a).rate / 1000f} kHz · ${AudioSetup.now(a).bits}-bit…".replace(".0 kHz", " kHz"), Snes.accent(1)) { dlg.dismiss(); AudioSetup.settings(a) { voiceMenu(l) } }
+        if (speakers.count { it.rig!!.voice.isNotEmpty() } > 1) dlg.item("Every character's takes, in order…", Snes.accent(2)) { dlg.dismiss(); allTakes(speakers) }
         if (lr.rig.face == null) dlg.item("${lr.rig.name} has no face yet: set it up first…", Snes.RED) { dlg.dismiss(); faceSetup(l, lr) }
         else dlg.item("● Record a take from frame ${frame + 1} (4 beeps count in)", Snes.RED) { dlg.dismiss(); startRecording(l) }
         rl.voice.forEachIndexed { i, t ->
@@ -2475,9 +2545,24 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         dlg.key("Close", Snes.PURPLE, then = null).show()
     }
 
+    /** Every character's takes in the order they're heard: tap one to open it (play, move, mute…), or mute a whole character. */
+    private fun allTakes(speakers: List<Layer>) {
+        val dlg = SnesDialog(a, "Voice-overs in ${doc.title}", 0.84f)
+        val all = speakers.flatMap { sp -> sp.rig!!.voice.map { sp to it } }.sortedBy { it.second.start }
+        all.forEachIndexed { i, (sp, t) ->
+            val end = t.start + (t.seconds * doc.fps).toInt()
+            dlg.item("${sp.name} · ${t.name} · frames ${t.start + 1}–${end + 1}${if (t.muted) " · muted" else ""} · “${t.text.take(28)}${if (t.text.length > 28) "…" else ""}”", Snes.accent(speakers.indexOf(sp))) { takeMenu(sp, t) }
+        }
+        for (sp in speakers.filter { it.rig!!.voice.isNotEmpty() }) {
+            val muted = sp.rig!!.voice.all { it.muted }
+            dlg.item(if (muted) "Unmute all of ${sp.name}'s takes" else "Mute all of ${sp.name}'s takes (the mouths stay)", Snes.accent(3)) { sp.rig!!.voice.forEach { it.muted = !muted }; dirty = true; toast(if (muted) "${sp.name} heard again" else "${sp.name} muted") }
+        }
+        dlg.key("Close", Snes.PURPLE, then = null).show()
+    }
+
     private fun takeMenu(l: Layer, t: VoiceTake) {
         val rl = l.rig ?: return
-        val dlg = SnesDialog(a, t.name)
+        val dlg = SnesDialog(a, "${l.name}: ${t.name}")
         dlg.item("▶ Play it with the animation (from frame ${t.start + 1})", Snes.GREEN) { goFrame(t.start); startPlay() }
         dlg.item("The script…", Snes.YELLOW) {
             val txt = runCatching { t.script(doc.dir).readText() }.getOrDefault(t.text)
@@ -2496,9 +2581,13 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             t.start = frame; dirty = true; toast("${t.name} starts on frame ${frame + 1} now (its mouths moved with it)")
         }
         dlg.item(if (t.muted) "Unmute it" else "Mute it (the mouths stay)", Snes.accent(0)) { t.muted = !t.muted; dirty = true }
+        val orig = t.original(doc.dir)
+        if (orig.exists()) dlg.item("Share it as recorded (${t.origRate / 1000f} kHz, ${if (t.origBits == 32) "32-bit float" else "${t.origBits}-bit"})".replace(".0 kHz", " kHz"), Snes.accent(1)) {
+            runCatching { save(orig, "${doc.title} ${l.name} ${t.name}.wav", "audio/wav") }.onSuccess { toast(it) }.onFailure { toast("Couldn't save it: ${it.message}") }
+        }
         dlg.item("Delete the take (and its mouths)", Snes.RED) {
             faceDo(l) { it.clearMouth(t.start, t.start + (t.seconds * doc.fps).toInt() + 2) }
-            rl.voice.remove(t); runCatching { t.wav(doc.dir).delete(); t.script(doc.dir).delete() }; dirty = true
+            rl.voice.remove(t); runCatching { t.wav(doc.dir).delete(); t.script(doc.dir).delete(); t.original(doc.dir).delete() }; dirty = true
             toast("${t.name} deleted")
         }
         dlg.key("Close", Snes.PURPLE, then = null).show()
@@ -2517,9 +2606,10 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
                 main.post {
                     busy = null
                     if (list.isEmpty()) { toast("Couldn't get the frames ready"); return@post }
-                    val rs = VoiceSession(4, 0.5f, behind)
+                    val rs = VoiceSession(a, 4, 0.5f, behind)
                     val ok2 = runCatching { rs.start() }
                     if (ok2.isFailure) { list.forEach { it.recycle() }; toast("Couldn't record: ${ok2.exceptionOrNull()?.message}"); return@post }
+                    toast("${l.name} speaks · ${rs.note}")
                     playFrames = list; playAt = 0; playing = true; recording = rs; recLayer = l; recStart = start
                     main.post(recTick); invalidate()
                 }
@@ -2533,12 +2623,15 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         val l = recLayer ?: return
         recording = null; recLayer = null; main.removeCallbacks(recTick)
         playing = false; playFrames.forEach { it.recycle() }; playFrames = emptyList()
-        val pcm = rs.stop()
+        val take = rs.stop()
+        val pcm = take.pcm
         val rl = l.rig ?: return
         if (pcm.size < Voice.RATE / 4) { toast("That take was too short to keep"); invalidate(); return }
         val t = VoiceTake(ArtDoc.newId(), recStart, "Take ${rl.voice.size + 1}")
         t.seconds = pcm.size / Voice.RATE.toFloat()
         Voice.writeWav(t.wav(doc.dir), pcm, Voice.RATE)
+        // kept as recorded too, when that's better than Pocket's own 48 kHz 16-bit copy
+        if (take.rate != Voice.RATE || take.bits != 16) runCatching { Voice.writeWavHQ(t.original(doc.dir), take.original, take.rate, take.bits); t.origRate = take.rate; t.origBits = take.bits }
         rl.voice += t; dirty = true
         goFrame(recStart)
         relisten(l, t, null)
