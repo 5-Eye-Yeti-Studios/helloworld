@@ -264,6 +264,8 @@ class RigLayer(val rigId: String, var track: RigTrack, var base: Pose) {
     var face = app.foxbox.rig.face.FaceTrack()
     /** Voice-over takes spoken for this rig. */
     val voice = ArrayList<VoiceTake>()
+    /** The level of all this character's takes, in dB. */
+    var voiceGain = 0f
     /** What its hands hold over time: from a key's frame on, that hand holds a prop (or, with none, lets go). */
     var held = ArrayList<HeldKey>()
     class HeldKey(var frame: Int, val side: Int, val hold: app.foxbox.rig.model.Grasp.Hold?) {
@@ -284,6 +286,7 @@ class RigLayer(val rigId: String, var track: RigTrack, var base: Pose) {
         .put("outline", outline.toDouble()).put("oc", outlineColor)
         .also { o -> if (!face.isEmpty || face.change != 3) o.put("face", face.toJson()) }
         .also { o -> if (voice.isNotEmpty()) o.put("voice", org.json.JSONArray().also { a -> voice.forEach { a.put(it.toJson()) } }) }
+        .also { o -> if (voiceGain != 0f) o.put("vgain", voiceGain.toDouble()) }
         .also { o -> if (held.isNotEmpty()) o.put("held", heldJson()) }
 
     /** The keys and face as text, for undo. */
@@ -298,6 +301,7 @@ class RigLayer(val rigId: String, var track: RigTrack, var base: Pose) {
                 outline = o.optDouble("outline", 3.0).toFloat(); outlineColor = o.optInt("oc", 0xFF1A1420.toInt())
                 face = app.foxbox.rig.face.FaceTrack.fromJson(o.optJSONObject("face"))
                 o.optJSONArray("voice")?.let { a -> for (i in 0 until a.length()) voice += VoiceTake.fromJson(a.getJSONObject(i)) }
+                voiceGain = o.optDouble("vgain", 0.0).toFloat()
                 held = heldFrom(o.optJSONArray("held"))
             }
         }

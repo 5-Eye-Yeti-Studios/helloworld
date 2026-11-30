@@ -16,6 +16,10 @@ import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.log10
+import kotlin.math.pow
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -33,6 +37,9 @@ class VoiceTake(val id: String, var start: Int, var name: String) {
     var how = ""
     var seconds = 0f
     var muted = false
+    /** Its level, in dB (0 as recorded), and how long it fades in and out, in seconds. */
+    var gain = 0f
+    var fadeIn = 0f; var fadeOut = 0f
 
     fun wav(dir: File) = File(File(dir, "voice"), "$id.wav")
     /** The take as recorded (the rate and bits of the input), if it was kept. */
@@ -42,9 +49,11 @@ class VoiceTake(val id: String, var start: Int, var name: String) {
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("start", start).put("name", name).put("words", LipSync.wordsJson(words))
         .put("text", text).put("how", how).put("sec", seconds.toDouble()).put("muted", muted).put("oRate", origRate).put("oBits", origBits)
+        .put("gain", gain.toDouble()).put("fin", fadeIn.toDouble()).put("fout", fadeOut.toDouble())
     companion object {
         fun fromJson(o: JSONObject) = VoiceTake(o.getString("id"), o.optInt("start", 0), o.optString("name", "Take")).apply {
             words = LipSync.wordsFrom(o.optJSONArray("words")); text = o.optString("text"); how = o.optString("how"); seconds = o.optDouble("sec", 0.0).toFloat(); muted = o.optBoolean("muted"); origRate = o.optInt("oRate"); origBits = o.optInt("oBits")
+            gain = o.optDouble("gain", 0.0).toFloat(); fadeIn = o.optDouble("fin", 0.0).toFloat(); fadeOut = o.optDouble("fout", 0.0).toFloat()
         }
     }
 }
@@ -106,17 +115,68 @@ object Voice {
     }
 
     /** Every take not muted (all the drawing's rigs, but `except`), mixed from frame `from` for `seconds`, at [RATE]. */
+    /** dB to a multiplier. */
+    fun db(v: Float) = 10f.pow(v / 20f)
+    /** A multiplier to dB (−90 for silence). */
+    fun toDb(v: Float) = if (v <= 0.00003f) -90f else 20f * log10(v)
+
+    /**
+     * Every take that isn't muted, mixed: each at its own level (with its fades), its character's level
+     * and the film's; then the limiter (if on) keeps peaks under full scale without the crackle of clipping.
+     */
     fun mix(doc: ArtDoc, from: Int, seconds: Float, except: VoiceTake? = null): ShortArray {
+        val acc = mixFloat(doc, from, seconds, except)
+        if (doc.limiter) limit(acc)
+        return ShortArray(acc.size) { (acc[it].coerceIn(-1f, 1f) * 32767).toInt().toShort() }
+    }
+
+    fun mixFloat(doc: ArtDoc, from: Int, seconds: Float, except: VoiceTake? = null, only: VoiceTake? = null): FloatArray {
         val n = (seconds * RATE).toInt().coerceAtLeast(0)
         val acc = FloatArray(n)
-        for (l in doc.layers) for (t in l.rig?.voice ?: emptyList()) {
-            if (t.muted || t === except) continue
+        val master = db(doc.masterGain)
+        for (l in doc.layers) { val rl = l.rig ?: continue; for (t in rl.voice) {
+            if (t.muted || t === except || (only != null && t !== only)) continue
             val (pcm0, rate) = readWav(t.wav(doc.dir)) ?: continue
             val pcm = resample(pcm0, rate, RATE)
+            val g = db(t.gain) * db(rl.voiceGain) * master
+            val fi = (t.fadeIn * RATE).toInt(); val fo = (t.fadeOut * RATE).toInt()
             val off = ((t.start - from).toFloat() / doc.fps * RATE).toInt()
-            for (i in pcm.indices) { val j = off + i; if (j in 0 until n) acc[j] += pcm[i] / 32768f }
+            for (i in pcm.indices) {
+                val j = off + i; if (j !in 0 until n) continue
+                var k = g
+                if (fi > 0 && i < fi) k *= i.toFloat() / fi
+                if (fo > 0 && i > pcm.size - fo) k *= (pcm.size - i).toFloat() / fo
+                acc[j] += pcm[i] / 32768f * k
+            }
+        } }
+        return acc
+    }
+
+    /** A look-ahead peak limiter at −0.3 dBFS: quick down (5 ms ahead), slow back up. */
+    fun limit(x: FloatArray) {
+        val ceil = 0.966f; val ahead = RATE / 200; val rel = 1f - exp(-1f / (0.08f * RATE))
+        val need = FloatArray(x.size) { val a = abs(x[it]); if (a > ceil) ceil / a else 1f }
+        // the smallest gain needed anywhere in the next `ahead` samples (a running minimum, from the end)
+        val m = FloatArray(x.size); val dq = ArrayDeque<Int>()
+        for (i in x.indices.reversed()) {
+            while (dq.isNotEmpty() && need[dq.last()] >= need[i]) dq.removeLast()
+            dq.addLast(i)
+            while (dq.first() > i + ahead) dq.removeFirst()
+            m[i] = need[dq.first()]
         }
-        return ShortArray(n) { (acc[it].coerceIn(-1f, 1f) * 32767).toInt().toShort() }
+        // eases down across the look-ahead (no click), back up slowly
+        var g = 1f
+        for (i in x.indices) {
+            g = if (m[i] < g) g + (m[i] - g) * 0.25f else g + (m[i] - g) * rel
+            x[i] *= minOf(g, need[i])
+        }
+    }
+
+    /** The loudest moment and the average loudness (both in dB), of samples. */
+    fun levels(x: FloatArray): Pair<Float, Float> {
+        var pk = 0f; var sq = 0.0; var n = 0
+        for (v in x) { val a = abs(v); if (a > pk) pk = a; if (a > 0.0005f) { sq += v * v; n++ } }
+        return toDb(pk) to toDb(if (n == 0) 0f else sqrt(sq / n).toFloat())
     }
 
     /** Four beeps going up (a count-in), `beat` seconds apart, then silence. */

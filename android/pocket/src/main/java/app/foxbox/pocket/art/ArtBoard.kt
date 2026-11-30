@@ -2083,6 +2083,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
                 "Not now" to null, "Find them" to { rigFingers(l) { r -> if (r == null) toast("No fingers could be found in the hands' shape") } })
         }
         dlg.item("Voice-over and lip sync…", Snes.GREEN) { voiceMenu(l) }
+        if (doc.layers.any { it.rig?.voice?.isNotEmpty() == true }) dlg.item("Sound levels (mixer): the film, each character, each take…", Snes.YELLOW) { soundLevels() }
         dlg.item("Set up its face (eyes, a mouth for every sound)…", Snes.GREEN) { faceSetup(l, lr) }
         dlg.item("Copy this frame onto a drawing layer (to draw over)", Snes.accent(1)) { bakeFrame(l) }
         dlg.item("About this rig", Snes.accent(2)) {
@@ -2481,6 +2482,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         dlg.view(k.slider({ "Brows up / down: ${"%.2f".format(it)}" }, -1f, 1f, ek.browRaise) { v, up -> if (up) faceDo(l) { it.setEyes(eyeHere(rl).with(browRaise = v)) } })
         dlg.view(k.slider({ "Brows' inner ends (+ worried, − cross): ${"%.2f".format(it)}" }, -1.2f, 1.2f, ek.browInner) { v, up -> if (up) faceDo(l) { it.setEyes(eyeHere(rl).with(browInner = v)) } })
         dlg.item("Voice-over and lip sync…", Snes.GREEN) { voiceMenu(l) }
+        if (doc.layers.any { it.rig?.voice?.isNotEmpty() == true }) dlg.item("Sound levels (mixer): the film, each character, each take…", Snes.YELLOW) { soundLevels() }
         dlg.item("Set up the face (eyes, a mouth for every sound)…", Snes.YELLOW) { faceSetup(l, lr) }
         dlg.key("Close", Snes.PURPLE) { facePreview = null }.show()
     }
@@ -2529,6 +2531,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         if (others > 0) dlg.message("While ${l.name} records, the other characters' $others take${if (others == 1) "" else "s"} play, so they can answer each other (headphones keep them out of the mic).")
         dlg.item("Audio: ${AudioSetup.name(AudioSetup.now(a).input)} · ${AudioSetup.now(a).rate / 1000f} kHz · ${AudioSetup.now(a).bits}-bit…".replace(".0 kHz", " kHz"), Snes.accent(1)) { dlg.dismiss(); AudioSetup.settings(a) { voiceMenu(l) } }
         if (speakers.count { it.rig!!.voice.isNotEmpty() } > 1) dlg.item("Every character's takes, in order…", Snes.accent(2)) { dlg.dismiss(); allTakes(speakers) }
+        if (speakers.any { it.rig!!.voice.isNotEmpty() }) dlg.item("Sound levels: the film, each character, each take (fades, limiter)…", Snes.YELLOW) { dlg.dismiss(); soundLevels() }
         if (lr.rig.face == null) dlg.item("${lr.rig.name} has no face yet: set it up first…", Snes.RED) { dlg.dismiss(); faceSetup(l, lr) }
         else dlg.item("● Record a take from frame ${frame + 1} (4 beeps count in)", Snes.RED) { dlg.dismiss(); startRecording(l) }
         rl.voice.forEachIndexed { i, t ->
@@ -2560,6 +2563,13 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         dlg.key("Close", Snes.PURPLE, then = null).show()
     }
 
+    /** The mixer: levels for the whole film, each character and each take. */
+    private fun soundLevels() {
+        val speakers = doc.layers.filter { it.rig != null && it.rig!!.voice.isNotEmpty() }.map { VoiceMixer.Speaker(it.name, it.rig!!) }
+        if (speakers.isEmpty()) { toast("No voice-overs yet: record a take first (Voice)"); return }
+        VoiceMixer.show(a, doc, speakers, changed = { dirty = true }, listen = { startPlay() })
+    }
+
     private fun takeMenu(l: Layer, t: VoiceTake) {
         val rl = l.rig ?: return
         val dlg = SnesDialog(a, "${l.name}: ${t.name}")
@@ -2581,6 +2591,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             t.start = frame; dirty = true; toast("${t.name} starts on frame ${frame + 1} now (its mouths moved with it)")
         }
         dlg.item(if (t.muted) "Unmute it" else "Mute it (the mouths stay)", Snes.accent(0)) { t.muted = !t.muted; dirty = true }
+        dlg.item("Level ${if (t.gain >= 0f) "+" else ""}${"%.1f".format(t.gain)} dB${if (t.fadeIn > 0f || t.fadeOut > 0f) " · fades" else ""}: sound levels…", Snes.YELLOW) { dlg.dismiss(); soundLevels() }
         val orig = t.original(doc.dir)
         if (orig.exists()) dlg.item("Share it as recorded (${t.origRate / 1000f} kHz, ${if (t.origBits == 32) "32-bit float" else "${t.origBits}-bit"})".replace(".0 kHz", " kHz"), Snes.accent(1)) {
             runCatching { save(orig, "${doc.title} ${l.name} ${t.name}.wav", "audio/wav") }.onSuccess { toast(it) }.onFailure { toast("Couldn't save it: ${it.message}") }

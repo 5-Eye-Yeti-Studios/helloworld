@@ -74,6 +74,9 @@ class ArtDoc(val dir: File) {
     var fps = 12
     var frames = 1
     var title = "Drawing"
+    /** The film's sound: its overall level (dB) and whether the limiter keeps it from clipping. */
+    var masterGain = 0f
+    var limiter = true
     val layers = ArrayList<Layer>()
     /** Rulers, scale, guides and grid (for looking only: never drawn into the picture). */
     val measure = Measure()
@@ -262,6 +265,7 @@ class ArtDoc(val dir: File) {
                 .put("cels", JSONArray(l.cels.map { cel -> JSONArray(cel.map { opJson(it) }) }))
                 .also { o -> l.rig?.let { o.put("rig", it.toJson()) } }
         })).put("measure", measure.toJson())
+        .also { o -> if (masterGain != 0f) o.put("master", masterGain.toDouble()); if (!limiter) o.put("limiter", false) }
         .also { o -> if (marks.isNotEmpty()) o.put("marks", JSONArray(marks.map { (f, n) -> JSONObject().put("f", f).put("n", n) })) }
 
     private fun opJson(op: Op): JSONObject = when (op) {
@@ -307,6 +311,7 @@ class ArtDoc(val dir: File) {
         }
         measure.load(o.optJSONObject("measure"))
         marks.clear()
+        masterGain = o.optDouble("master", 0.0).toFloat(); limiter = o.optBoolean("limiter", true)
         o.optJSONArray("marks")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { m -> marks[m.optInt("f")] = m.optString("n") } }
         return true
     }
