@@ -192,6 +192,8 @@ class MainActivity : Activity() {
         top.put(button("UNDO", GREY) { doUndo() })
         top.put(button("WORLD", PURPLE) { worldMenu() })
         top.put(button("✎ PIXEL", GOLD) { openStudio(null) })
+        top.put(button("▦ PIXEL LAB", GOLD) { openLab(null) })
+        top.put(button("✂ CUT & STITCH", GOLD) { openCut(null) })
         top.put(button("3D ➜ RIG", PURPLE) { openRigs() })
         top.put(button("?", GREY) { help() })
         root.addView(scroll(top))
@@ -230,6 +232,27 @@ class MainActivity : Activity() {
         studio = null
         mainRoot?.let { r -> (r.parent as? ViewGroup)?.removeView(r); setContentView(padded(r)) }
         refreshTabs()
+    }
+
+    // ---- the pixel lab and cut & stitch, over the whole screen
+    private var lab: PixelLab? = null
+    private var cut: CutStitch? = null
+    private fun backToMain() { mainRoot?.let { r -> (r.parent as? ViewGroup)?.removeView(r); setContentView(padded(r)) }; refreshTabs() }
+    private fun openLab(start: Triple<IntArray, Int, Int>?, name: String = "picture") {
+        val l = lib ?: return; val w = ws ?: return
+        if (view.play) toggleMode()
+        cut = null
+        val pl = PixelLab(this, l, w, { lab = null; backToMain() }) { px, pw, ph, n -> openCut(Triple(px, pw, ph), n) }.also { lab = it }
+        setContentView(padded(pl.build()))
+        if (start != null) pl.loadPixels(start.first, start.second, start.third, name) else pickImage { b -> pl.load(b, "picture") }
+    }
+    private fun openCut(start: Triple<IntArray, Int, Int>?, name: String = "sheet") {
+        val l = lib ?: return; val w = ws ?: return
+        if (view.play) toggleMode()
+        lab = null
+        val cs = CutStitch(this, l, w, { cut = null; backToMain() }) { px, pw, ph, n -> openLab(Triple(px, pw, ph), n) }.also { cut = it }
+        setContentView(padded(cs.build()))
+        if (start != null) cs.setSheet(start.first, start.second, start.third, name)
     }
 
     // ---- 3D models → 2D rigs, over the whole screen
@@ -586,6 +609,8 @@ class MainActivity : Activity() {
     @Deprecated("Back")
     override fun onBackPressed() {
         if (studio != null) { closeStudio(); return }
+        if (lab != null) { lab = null; backToMain(); return }
+        if (cut != null) { cut = null; backToMain(); return }
         if (rigs != null) { closeRigs(); return }
         if (::view.isInitialized && view.play) { toggleMode(); return }
         @Suppress("DEPRECATION") super.onBackPressed()
