@@ -205,6 +205,7 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
         Studio.select(lane.id)
         val page: View = when (lane.id) {
             "minds" -> MindsPage(context)
+            "hollows" -> HollowsPage(context)
             "pickup" -> PickupPage(context, host)
             else -> InstrumentPage(context, lane.id, host)
         }

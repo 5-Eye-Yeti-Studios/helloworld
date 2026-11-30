@@ -173,7 +173,8 @@ object IosAudio {
     fun padName(id: String, i: Int): String = when (id) {
         "pickup" -> Core.pickup.names.getOrElse(i) { "Pad ${i + 1}" }
         "minds" -> app.foxbox.engines.Minds.DRUMS.getOrElse(i) { "" }
+        "hollows" -> app.foxbox.audio.Core.hollows.names.getOrElse(i) { "" }
         else -> ""
     }
-    fun isPads(id: String) = id == "pickup" || id == "minds"
+    fun isPads(id: String) = id == "pickup" || id == "minds" || id == "hollows"
 }

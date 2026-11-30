@@ -120,6 +120,7 @@ Every block has an **amp envelope** and a **filter with its own envelope**.
 | 🍄 **Minds** | Generative drums | Generative 0–100%, density, swing, mutation, chaos, glitch, crush |
 | 🐝 **Bumble** | Mono bass synth in the spirit of the classic analog bass synths | See below |
 | 🛻 **Pickup** | 16-pad sampler with chops and banks | See below |
+| 🥁 **Hollows** | Physically modelled drums and percussion | See below |
 
 **Bumble** (an analog-style mono bass synth):
 - two oscillators (sine/triangle/saw/pulse, with PWM and sync)
@@ -128,6 +129,26 @@ Every block has an **amp envelope** and a **filter with its own envelope**.
 - overdrive and distortion
 - a mod envelope to pitch and pulse width, and two LFOs
 - glide, accent, and the step sequencer
+
+**Hollows** (drums and percussion by physical modelling; nothing is recorded):
+- eight instruments, each one of eight models: **drum skin** (kick, toms,
+  timpani), **snare drum** (the skin plus buzzing wires), **hand drum** (conga,
+  bongo, tabla), **wood** (marimba bar with its tube, or a wood block), **metal
+  bar** (glockenspiel, vibes), **bell** (a bell's partials or a cowbell's
+  clank), **cymbal** (hats, ride, crash, with sizzle) and **shaker** (beads in
+  a shell)
+- every sound comes from the struck thing's own ringing frequencies (its
+  modes), each dying at its own rate: **Pitch**, **Ring** (time to silence),
+  **Brightness**, **Mallet** (soft felt to a hard stick, and harder when hit
+  harder), **Where struck** (middle to edge), **Pitch drop** (a skin starts
+  tight and settles) and **Character** (shell, snare wires, tuning, tube,
+  sizzle or beads, depending on the model), plus level and pan
+- **Make it a…** sets an instrument from 21 recipes; **Kits…** loads all eight
+  (Wooden kit, Hand percussion, Mallets, Junkyard)
+- a 16-step grid (tap a step for soft, medium, loud, off), swing and **Human
+  feel** (a player's small timing, strength and position changes)
+- closed hats choke open ones; keys C2–G2 play the eight, any other key plays
+  the chosen instrument at that pitch (marimba, bells and tabla are melodic)
 
 **Pickup** (a 16-pad sampler):
 - **Load to pad** and **● Rec** to pad
@@ -219,7 +240,7 @@ Studio.kt         the controller: project, blocks, routing, chords, recording, a
 audio/            DSP blocks, parameters, XY pad state, shared envelopes/filter, the audio engine
                   (AAudio via cpp/foxbox_audio.c, AudioTrack fallback)
 blocks/           the block registry (a block HAS an engine; max 6 per session)
-engines/          Gusts, Sampler (Reflections + Leaves), Minds, Bumble, Pickup
+engines/          Gusts, Sampler (Reflections + Leaves), Minds, Bumble, Pickup, Hollows
 fx/               Flowers: effects + modulation matrix, the rack and the daisy chains
 seq/              Transport, clips + MIDI files, audio takes, the shared step sequencer, music theory
 data/             projects, presets, add-ons/packs, WAV files, decoding, audio input, recording

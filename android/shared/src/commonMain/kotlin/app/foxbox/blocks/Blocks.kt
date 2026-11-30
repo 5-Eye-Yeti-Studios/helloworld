@@ -37,6 +37,7 @@ object Blocks {
         BlockType("minds", "Minds", BlockKind.DRUMS, "Generative drums"),
         BlockType("bumble", "Bumble", BlockKind.MELODIC, "Mono bass synth with sequencer"),
         BlockType("pickup", "Pickup", BlockKind.PADS, "Vintage 16-pad sampler"),
+        BlockType("hollows", "Hollows", BlockKind.DRUMS, "Physically modelled drums and percussion"),
     )
 
     val all: List<Block> by lazy { types.map { Block(it, Core.engine(it.id)) } }

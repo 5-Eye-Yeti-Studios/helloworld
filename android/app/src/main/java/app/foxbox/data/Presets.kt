@@ -151,6 +151,11 @@ object Presets {
             f("pickup", "Warm 12-bit", "quality" to 1.0, "rate" to 40000.0, "bits" to 12.0, "warmth" to 0.15),
             f("pickup", "Crunchy", "quality" to 1.0, "rate" to 12000.0, "bits" to 8.0, "warmth" to 0.5),
         )
+        "hollows" -> listOf(
+            f("hollows", "Tight Room", "kitDamp" to 0.6, "human" to 0.15),
+            f("hollows", "Big Hall", "kitDamp" to 1.8, "reverb" to 0.45, "human" to 0.3),
+            f("hollows", "Driven", "kitDrive" to 0.6, "kitDamp" to 0.8),
+        )
         else -> emptyList()
     }
 }

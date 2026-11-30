@@ -2,6 +2,7 @@ package app.foxbox.audio
 
 import app.foxbox.engines.Bumble
 import app.foxbox.engines.Gusts
+import app.foxbox.engines.Hollows
 import app.foxbox.engines.Leaves
 import app.foxbox.engines.Minds
 import app.foxbox.engines.Pickup
@@ -22,8 +23,9 @@ object Core {
     val minds = Minds()
     val bumble = Bumble()
     val pickup = Pickup()
+    val hollows = Hollows()
     /** Every engine the app has (one per block type). */
-    val engines: List<Engine> = listOf(gusts, reflections, leaves, minds, bumble, pickup)
+    val engines: List<Engine> = listOf(gusts, reflections, leaves, minds, bumble, pickup, hollows)
     fun engine(id: String): Engine = engines.first { it.id == id }
     val flowers = FlowerRack()
 

@@ -1040,13 +1040,14 @@ object Studio : Transport.Listener, MidiInput.Sink {
             padKeys[key] = i
             when {
                 page == "minds" -> noteOn(Audio.minds, key, 36 + i % 8, vel)
+                page == "hollows" -> noteOn(Audio.hollows, key, 36 + i % 8, vel)
                 page == "pickup" -> hitPad(i, vel)
                 i < 7 -> chordOn(i, padChordKey(dev, i), vel)
                 else -> noteOn(target, key, scaleNote(i - 7), vel)
             }
             return
         }
-        if (page == "pickup" || page == "minds") { noteOn(current, midiKey(dev, ch, note), note, vel); return }
+        if (page == "pickup" || page == "minds" || page == "hollows") { noteOn(current, midiKey(dev, ch, note), note, vel); return }
         val key = midiKey(dev, ch, note)
         midiHeld[key] = dev to ch
         noteOn(target, key, note, vel)
@@ -1058,12 +1059,12 @@ object Studio : Transport.Listener, MidiInput.Sink {
             val key = 0x30000000 or (dev.id shl 8) or note
             val i = padKeys.remove(key) ?: return
             if (page == "pickup") releasePad(i)
-            else if (page != "minds") { if (i < 7) chordOff(padChordKey(dev, i)) else noteOff(target, key) }
+            else if (page != "minds" && page != "hollows") { if (i < 7) chordOff(padChordKey(dev, i)) else noteOff(target, key) }
             return
         }
         val key = midiKey(dev, ch, note)
         midiHeld.remove(key)
-        noteOff(if (page == "pickup" || page == "minds") current else target, key)
+        noteOff(if (page == "pickup" || page == "minds" || page == "hollows") current else target, key)
     }
 
     override fun expr(dev: MidiInput.Dev, ch: Int, note: Int, kind: Int, v: Float) {
