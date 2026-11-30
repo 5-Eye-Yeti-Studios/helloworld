@@ -133,9 +133,10 @@ follow the curve of the face. They turn, nod and hide behind the nose with the h
   2. The animation plays, with the takes already made (wear headphones), while the microphone
      records.
   3. Tap to stop, or it stops at the last frame.
-- **Whisper,** running in Termux on the same phone, hears the words and when each was said. Pocket
-  works out each word's sounds and puts the right mouth on each frame: closed lips for M, B, P and
-  lip-on-teeth for F, V are never missed, and the mouth rests in the pauses.
+- **Whisper,** built into Pocket and running on the phone itself (no Termux, no internet once set
+  up), hears the words and when each was said. Pocket works out each word's sounds and puts the
+  right mouth on each frame: closed lips for M, B, P and lip-on-teeth for F, V are never missed, and
+  the mouth rests in the pauses.
 - **The take's script** is kept with it (who speaks, each line with its time and frames). It can be
   read, shared, or exported with the others.
 - **Takes:** play one, read its script, work its mouths out again, move it to another frame (its
@@ -145,8 +146,16 @@ follow the curve of the face. They turn, nod and hide behind the nose with the h
 - **Without Whisper:** type the words (Pocket lines them up with your voice), or use rough mouths
   from loudness.
 - **Eyes** are yours to key, on any frame.
-- **Setting up Whisper:** see `tools/pocket-whisper/README.md`, or **Whisper in Termux…** in Pocket,
-  which saves the helper to Downloads and copies the command.
+- **Setting up Whisper** (**Whisper on this phone…**), once:
+  - **Download** Whisper small (English, 190 MB, the most accurate here) or base (English, 60 MB,
+    quicker). The download is checked, and picks up where it left off if it stops.
+  - **Or choose a model file you have:** any whisper.cpp model, a `ggml-….bin` such as
+    `ggml-small.en-q5_1.bin`.
+    - A model inside another app's own folder can't be opened by other apps. Copy it to Downloads
+      first, or download the same file here.
+    - Several models can be kept, and you choose which is used.
+- **Whisper in Termux** still works, if you'd rather: see `tools/pocket-whisper/README.md`. Pocket
+  uses Whisper on the phone first, then Termux, then typed words or loudness.
 
 ## Rigging (Builder › 3D ➜ RIG › 🦴 RIGGING)
 

@@ -106,6 +106,7 @@ class PocketActivity : Activity(), RadioHost {
             override fun closed() = closeBoard()
             override fun pickRig(then: (ByteArray, String) -> Unit) = this@PocketActivity.pickRig(then)
             override fun askMic(then: (Boolean) -> Unit) = this@PocketActivity.askMic(then)
+            override fun pickFile(then: (android.net.Uri, String) -> Unit) = this@PocketActivity.pickFile(then)
         })
         board = v; boardSketch = s
         // the drawing board turns with the phone, whichever way suits the picture
@@ -229,6 +230,14 @@ class PocketActivity : Activity(), RadioHost {
         startActivityForResult(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(android.content.Intent.CATEGORY_OPENABLE); type = "*/*" }, REQ_RIG)
     }
 
+    // ---- any file, read in place (a Whisper model is too big to hold in memory)
+    private var pickedFile: ((android.net.Uri, String) -> Unit)? = null
+    private fun pickFile(then: (android.net.Uri, String) -> Unit) {
+        pickedFile = then
+        @Suppress("DEPRECATION")
+        startActivityForResult(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(android.content.Intent.CATEGORY_OPENABLE); type = "*/*" }, REQ_FILE)
+    }
+
     private fun readUri(uri: android.net.Uri, then: (ByteArray?, String) -> Unit) {
         Thread {
             val name = runCatching { contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull() ?: "Model"
@@ -257,6 +266,15 @@ class PocketActivity : Activity(), RadioHost {
     @Deprecated("Activity result API")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_FILE) {
+            val then = pickedFile; pickedFile = null
+            val uri = data?.data
+            if (resultCode == RESULT_OK && uri != null && then != null) {
+                val name = runCatching { contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull() ?: "model.bin"
+                then(uri, name)
+            }
+            return
+        }
         if (requestCode == REQ_RIG) {
             val then = pickedRig; pickedRig = null
             val uri = data?.data
@@ -320,5 +338,5 @@ class PocketActivity : Activity(), RadioHost {
     override fun sampleTargets(): List<Pair<String, String>> = emptyList()
     override fun deliverSample(target: String, data: FloatArray, rate: Int, name: String) {}
 
-    private companion object { const val REQ_IMAGE = 41; const val REQ_RIG = 42; const val MIC = 43 }
+    private companion object { const val REQ_IMAGE = 41; const val REQ_RIG = 42; const val MIC = 43; const val REQ_FILE = 44 }
 }

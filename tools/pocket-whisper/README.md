@@ -1,5 +1,10 @@
 # Pocket Whisper helper (Termux)
 
+> **You no longer need Termux.** Whisper is built into 5IY Pocket. In a drawing with a 3D rig, open
+> **Face ☺ › Voice-over and lip sync… › Whisper on this phone…**, then either download Whisper small
+> or base (once), or choose a whisper.cpp model file you already have (`ggml-….bin`, such as
+> `ggml-small.en-q5_1.bin`). This helper is only for people who'd rather keep using Whisper in Termux.
+
 5IY Pocket lip-syncs voice-overs. Whisper, running in Termux on the same phone, hears the words in a
 take and when each was said. Pocket then puts the right mouth on each frame and writes the take's
 script. `pocket_whisper.py` is the small helper that lets Pocket ask Whisper. It only listens on

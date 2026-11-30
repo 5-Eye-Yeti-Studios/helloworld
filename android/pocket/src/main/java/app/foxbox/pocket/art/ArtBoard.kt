@@ -70,6 +70,8 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         fun pickRig(then: (ByteArray, String) -> Unit) {}
         /** Ask to use the microphone (for voice-overs); `then` hears whether it may. */
         fun askMic(then: (Boolean) -> Unit) { then(false) }
+        /** Let the person choose any file (read in place, however big); `then` gets where it is and its name. */
+        fun pickFile(then: (android.net.Uri, String) -> Unit) {}
     }
 
     private val d = Px.dp(1f)
@@ -2443,9 +2445,19 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         val l = if (l0 in speakers) l0 else speakers[0]
         val rl = l.rig!!; val lr = loaded(l) ?: return
         val dlg = SnesDialog(a, "Voice-over: ${l.name}", 0.8f)
-        val status = TextView(a).apply { text = "Whisper (in Termux): checking…"; setTextColor(Snes.INK); textSize = 13f; typeface = Px.body; setPadding((8 * d).toInt(), (4 * d).toInt(), (8 * d).toInt(), (4 * d).toInt()) }
+        val status = TextView(a).apply { text = "Whisper: checking…"; setTextColor(Snes.INK); textSize = 13f; typeface = Px.body; setPadding((8 * d).toInt(), (4 * d).toInt(), (8 * d).toInt(), (4 * d).toInt()) }
         dlg.view(status)
-        Thread { val w = Whisper.ping(); main.post { status.text = if (w != null) "Whisper is ready in Termux ($w): mouths are worked out from the words." else "Whisper isn't answering: start pocket_whisper.py in Termux (Whisper in Termux… below), or Pocket works out rough mouths without it." } }.start()
+        Thread {
+            val local = LocalWhisper.ready(a); val m = LocalWhisper.model(a)
+            val w = if (local) null else Whisper.ping()
+            main.post {
+                status.text = when {
+                    local -> "Whisper is ready on this phone (${m?.name}): mouths are worked out from the words, and nothing leaves the phone."
+                    w != null -> "Whisper is ready in Termux ($w): mouths are worked out from the words."
+                    else -> "Whisper isn't set up yet: Whisper on this phone… below (a one-time download, or the model file you have). Until then Pocket lines up words you type, or moves the mouth by loudness."
+                }
+            }
+        }.start()
         if (speakers.size > 1) dlg.item("Who speaks: ${l.name} (only one at a time; tap to change)", Snes.YELLOW) { dlg.dismiss(); SnesDialog.choose(a, "Who speaks?", speakers.map { it.name }) { i -> voiceMenu(speakers[i]) } }
         if (lr.rig.face == null) dlg.item("${lr.rig.name} has no face yet: set it up first…", Snes.RED) { dlg.dismiss(); faceSetup(l, lr) }
         else dlg.item("● Record a take from frame ${frame + 1} (4 beeps count in)", Snes.RED) { dlg.dismiss(); startRecording(l) }
@@ -2453,10 +2465,11 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             val words = t.text.ifBlank { "(no words)" }
             dlg.item("${t.name} · frame ${t.start + 1} · ${"%.1f".format(t.seconds)} s${if (t.muted) " · muted" else ""} · “${words.take(36)}${if (words.length > 36) "…" else ""}”", Snes.accent(i)) { dlg.dismiss(); takeMenu(l, t) }
         }
-        dlg.item("Whisper in Termux…", Snes.accent(2)) { whisperSetup() }
+        dlg.item("Whisper on this phone…", Snes.GREEN) { dlg.dismiss(); whisperLocal() }
+        dlg.item("Whisper in Termux (instead)…", Snes.accent(2)) { whisperSetup() }
         dlg.item("How do voice-overs work?", Snes.accent(3)) {
             SnesDialog.ask(a, "Voice-overs", "Pick who speaks (one rig at a time), then Record: four rising beeps count in, the animation plays (with the takes already made, so headphones are best) and the microphone records. Tap to stop, or it stops at the last frame.\n\n" +
-                "Whisper, running in Termux on this phone, hears the words and when each was said; Pocket puts the right mouth on each frame (every vowel and consonant has its mouth, set in the face's setup) and writes the take's script. Without Whisper, type the words and Pocket lines them up with your voice, or it moves the mouth by loudness.\n\n" +
+                "Whisper, on this phone (built in: download its model once, or choose the one you have), hears the words and when each was said; Pocket puts the right mouth on each frame (every vowel and consonant has its mouth, set in the face's setup) and writes the take's script. Without Whisper, type the words and Pocket lines them up with your voice, or it moves the mouth by loudness.\n\n" +
                 "Eyes are yours to key: Face ☺ on any frame. Takes play with the animation and go into MP4s.", "OK" to null)
         }
         dlg.key("Close", Snes.PURPLE, then = null).show()
@@ -2534,12 +2547,13 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     /** Works out a take's mouths: from Whisper (null), from typed words, or (empty text) from loudness. */
     private fun relisten(l: Layer, t: VoiceTake, typed: String?) {
         val rl = l.rig ?: return
-        busy = if (typed == null) "Whisper is listening…" else "Lining up the words…"; invalidate()
+        val local = typed == null && LocalWhisper.ready(a)
+        busy = if (typed == null) (if (local) "Whisper is listening (on this phone)…" else "Whisper is listening…") else "Lining up the words…"; invalidate()
         Thread {
             val (pcm, rate) = Voice.readWav(t.wav(doc.dir)) ?: (ShortArray(0) to Voice.RATE)
             val r = runCatching {
                 when {
-                    typed == null -> Whisper.transcribe(pcm, rate).let { h -> Triple(h.words, h.text, "Whisper (${h.engine})") }
+                    typed == null -> (if (local) LocalWhisper.transcribe(a, pcm, rate) else Whisper.transcribe(pcm, rate)).let { h -> Triple(h.words, h.text, "Whisper (${h.engine})") }
                     typed.isNotBlank() -> Triple(Voice.align(typed, pcm, rate), typed.trim(), "typed words lined up with the voice")
                     else -> Triple(emptyList(), t.text, "loudness")
                 }
@@ -2555,13 +2569,76 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
                     runCatching { t.script(doc.dir).apply { parentFile?.mkdirs() }.writeText(script) }
                     toast("${t.name}: ${if (words.isNotEmpty()) "${words.size} words, " else ""}${keys.size} mouth keys from frame ${t.start + 1} (${how}). Script kept with the take.")
                 }.onFailure { err ->
-                    SnesDialog.ask(a, "Whisper didn't answer", "${err.message ?: err}\n\nIs pocket_whisper.py running in Termux? Until it is, type the words (Pocket lines them up with your voice) or use rough mouths from loudness. The take is kept either way.",
+                    SnesDialog.ask(a, "Whisper couldn't hear it", "${err.message ?: err}\n\n" + (if (local) "" else "Set up Whisper on this phone (Voice-over › Whisper on this phone…), or start pocket_whisper.py in Termux. ") +
+                        "Meanwhile, type the words (Pocket lines them up with your voice) or use rough mouths from loudness. The take is kept either way.",
                         "Keep it as it is" to null,
+                        "Whisper on this phone…" to { whisperLocal() },
                         "Type the words…" to { SnesDialog.text(a, "What's said in ${t.name}", t.text) { typedNow -> relisten(l, t, typedNow) } },
-                        "Rough mouths" to { relisten(l, t, "") },
-                        "Whisper in Termux…" to { whisperSetup() })
+                        "Rough mouths" to { relisten(l, t, "") })
                 }
                 invalidate()
+            }
+        }.start()
+    }
+
+    /**
+     * Whisper on this phone (built into Pocket): download a model once, or use the model file you have
+     * (a whisper.cpp ggml-….bin, like the Whisper small SketchSolve uses), choose between them, or remove one.
+     */
+    private fun whisperLocal() {
+        val dlg = SnesDialog(a, "Whisper on this phone", 0.84f)
+        val cur = LocalWhisper.model(a)
+        fun mb(n: Long) = "${(n + 500_000) / 1_000_000} MB"
+        dlg.view(TextView(a).apply {
+            text = when {
+                !LocalWhisper.available() -> "Whisper isn't built into this copy of Pocket for this phone's processor. Whisper in Termux still works."
+                cur != null -> "Using ${cur.name} (${mb(cur.length())}). It runs on the phone itself: no Termux, no internet, nothing leaves the phone."
+                else -> "Whisper needs its model file once (it runs on the phone itself after that, with no internet). Download one here, or choose the one you have."
+            }
+            setTextColor(Snes.INK); textSize = 13f; typeface = Px.body; setPadding((8 * d).toInt(), (4 * d).toInt(), (8 * d).toInt(), (4 * d).toInt())
+        })
+        if (LocalWhisper.available()) {
+            LocalWhisper.MODELS.forEachIndexed { i, m ->
+                val there = LocalWhisper.models(a).any { it.name == m.file }
+                if (!there) dlg.item("Download ${m.name}: ${mb(m.bytes)}, once (${m.note})", if (i == 0) Snes.GREEN else Snes.accent(1)) { dlg.dismiss(); whisperDownload(m) }
+            }
+            dlg.item("Use a model file I have (ggml-….bin)…", Snes.YELLOW) {
+                dlg.dismiss()
+                host.pickFile { uri, name ->
+                    busy = "Copying $name…"; invalidate()
+                    var shown = -1
+                    Thread {
+                        val r = runCatching { LocalWhisper.bringIn(a, uri, name) { f -> val p = (f * 100).toInt(); if (p != shown) { shown = p; main.post { busy = "Copying $name… $p%"; invalidate() } } } }
+                        main.post {
+                            busy = null; invalidate()
+                            r.onSuccess { toast("Whisper is ready on this phone: ${it.name}") }
+                                .onFailure { SnesDialog.ask(a, "That model can't be used", it.message ?: it.toString(), "OK" to null) }
+                        }
+                    }.start()
+                }
+            }
+            for (f in LocalWhisper.models(a)) if (f.path != cur?.path) dlg.item("Use ${f.name} (${mb(f.length())})", Snes.accent(2)) { LocalWhisper.use(a, f); toast("Whisper will use ${f.name}") }
+            if (cur != null) dlg.item("Remove ${cur.name} (frees ${mb(cur.length())})", Snes.RED) {
+                SnesDialog.ask(a, "Remove ${cur.name}?", "Whisper on this phone stops until a model is downloaded or chosen again.", "Keep it" to null, "Remove" to { LocalWhisper.remove(a, cur); toast("Removed") })
+            }
+        }
+        dlg.item("Where's the model I already have?", Snes.accent(3)) {
+            SnesDialog.ask(a, "The model file", "Whisper small, as SketchSolve uses it, is the file ggml-small.en-q5_1.bin (190 MB). Any whisper.cpp model works: ggml-base.en, ggml-small, ggml-medium… (a .bin starting with ggml-).\n\n" +
+                "An app's own model sits in that app's private folder, which Android doesn't let other apps (or the file chooser) open. Copy it to Downloads with a computer or a file manager that can reach it, then choose it here. Or download the same file here: it's checked to be exactly right.", "OK" to null)
+        }
+        dlg.key("Close", Snes.PURPLE, then = null).show()
+    }
+
+    /** Downloads a Whisper model (picking up where it left off), checked before it's used. */
+    private fun whisperDownload(m: LocalWhisper.Model) {
+        busy = "Downloading ${m.name}…"; invalidate()
+        var shown = -1
+        Thread {
+            val r = runCatching { LocalWhisper.download(a, m) { f -> val p = (f * 100).toInt(); if (p != shown) { shown = p; main.post { busy = "Downloading ${m.name}… $p%"; invalidate() } } } }
+            main.post {
+                busy = null; invalidate()
+                r.onSuccess { toast("Whisper is ready on this phone: ${m.name}") }
+                    .onFailure { SnesDialog.ask(a, "The download stopped", "${it.message ?: it}\n\nTry again: it picks up where it left off.", "Later" to null, "Try again" to { whisperDownload(m) }) }
             }
         }.start()
     }
