@@ -177,10 +177,18 @@ class Body(val rig: Rig) {
         var n = pn ?: (want - hdir * hdir.dot(want)).let { if (it.length() < 1e-4f) V3(0f, -1f, 0f) else it.normal() }
         if (n.dot(want) < 0f) n = n * -1f
         palm[i] = n
+        // the fingers' knuckles, which a thumb curls in towards
+        val knuckles = order.map { bones[chains[it][0]].head }
+        val kc = if (knuckles.isEmpty()) null else V3(knuckles.map { it.x }.average().toFloat(), knuckles.map { it.y }.average().toFloat(), knuckles.map { it.z }.average().toFloat())
         fun add(chain: List<Int>, finger: Int) {
             for ((d, b) in chain.withIndex()) {
                 val dir = (bones[b].tail - bones[b].head).let { if (it.length() > 1e-6f) it.normal() else hdir }
-                val ax = dir.cross(n).let { if (it.length() > 1e-4f) it.normal() else hdir.cross(n).normal() }
+                // a finger curls towards the palm; a thumb (its nail turned to the side) across it, towards the fingers
+                val to = if (finger == 0 && kc != null) {
+                    val t = (kc - bones[b].head).let { it - dir * dir.dot(it) }
+                    if (t.length() > 1e-5f) (t.normal() + n * 0.6f).normal() else n
+                } else n
+                val ax = dir.cross(to).let { if (it.length() > 1e-4f) it.normal() else hdir.cross(n).normal() }
                 digits[b] = Digit(i, finger, d, ax)
             }
         }

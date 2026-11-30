@@ -30,6 +30,10 @@ class ModelView(ctx: Context, private val bg: Int) : View(ctx) {
     var tilt = 0f; set(v) { field = v; invalidate() }
     /** Close up on the head (for the face), or the whole body. */
     var head = false; set(v) { field = v; invalidate() }
+    /** A bone to close up on, with all that hangs from it (a hand and its fingers); -1 for none. */
+    var focus = -1; set(v) { field = v; focusSize = -1f; invalidate() }
+    private var focusSize = -1f
+    private var focusMid = V3.ZERO
     /** The joints shown (null: at rest). */
     var still: Pose? = null
     var face: FaceState? = null
@@ -55,6 +59,22 @@ class ModelView(ctx: Context, private val bg: Int) : View(ctx) {
         val p = Pose(r.bones.size)
         still?.let { p.setJoints(it) }
         p.turn = turn; p.tilt = tilt
+        if (focus in r.bones.indices) {
+            if (focusSize < 0f) {
+                val all = ArrayList<Int>(); val todo = ArrayDeque<Int>(); todo.add(focus)
+                while (todo.isNotEmpty()) { val b = todo.removeFirst(); all += b; todo.addAll(r.children(b)) }
+                val pts = all.flatMap { b -> r.bones[b].hull + listOf(r.bones[b].head, r.bones[b].tail) }
+                var x0 = Float.MAX_VALUE; var x1 = -Float.MAX_VALUE; var y0 = Float.MAX_VALUE; var y1 = -Float.MAX_VALUE; var z0 = Float.MAX_VALUE; var z1 = -Float.MAX_VALUE
+                for (q in pts) { x0 = minOf(x0, q.x); x1 = maxOf(x1, q.x); y0 = minOf(y0, q.y); y1 = maxOf(y1, q.y); z0 = minOf(z0, q.z); z1 = maxOf(z1, q.z) }
+                focusSize = maxOf(x1 - x0, y1 - y0, z1 - z0, r.height * 0.03f)
+                focusMid = V3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+            }
+            p.size = minOf(width, height) * 0.8f / focusSize
+            val sv = RigSolver.solve(r, p)
+            val mid = sv.art(sv.posed(focus, focusMid))
+            p.x = width / 2f - mid[0]; p.y = height / 2f - mid[1]
+            return p
+        }
         if (!head) {
             p.size = height * 0.84f / r.height.coerceAtLeast(0.01f); p.x = width / 2f; p.y = height * 0.93f
             return p

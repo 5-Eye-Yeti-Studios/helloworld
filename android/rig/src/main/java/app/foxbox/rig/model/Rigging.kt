@@ -205,7 +205,7 @@ object Rigging {
      * poses and moves carried over (`from[i]` is the old bone the new bone i was, −1 for a new one),
      * a removed bone's turn passed on to its children so they stay where they were.
      */
-    private fun rebuild(rig: Rig, model: Model3D, names: List<String>, parents: List<Int>, heads: List<V3>, from: List<Int>, tailsGiven: Map<Int, V3>,
+    internal fun rebuild(rig: Rig, model: Model3D, names: List<String>, parents: List<Int>, heads: List<V3>, from: List<Int>, tailsGiven: Map<Int, V3>,
                         removed: Int = -1, fresh: Boolean = false): Rig {
         val nb = names.size
         val tv = model.vertices

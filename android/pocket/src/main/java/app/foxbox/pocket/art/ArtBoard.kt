@@ -1876,10 +1876,11 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             3 -> {
                 val kept = lr.rig.poses.size + lr.rig.moves.size
                 SnesDialog.choose(a, "Poses", listOf("Standard poses (with sliders)…", "Standard moves: walk, run, jump… (with sliders)…",
-                    "Kept with this rig ($kept)…", "Copy this pose", if (poseClip != null) "Paste the copied pose here" else "Paste (copy a pose first)")) { k ->
+                    "Kept with this rig ($kept)…", "Hand poses (only the hands)…", "Copy this pose", if (poseClip != null) "Paste the copied pose here" else "Paste (copy a pose first)")) { k ->
                     when (k) {
                         0, 1, 2 -> rigLibrary(l, k)
-                        3 -> { poseClip = rigPose(l); toast("Pose copied: Paste puts it on any frame") }
+                        3 -> handPoses(l, lr)
+                        4 -> { poseClip = rigPose(l); toast("Pose copied: Paste puts it on any frame") }
                         else -> poseClip?.let { pc -> rigBegin(l); val pz = rigPose(l); pz.setJoints(pc); rigPut(l, pz); rigEnd(l); toast("Pose pasted"); invalidate() } ?: toast("Copy a pose first")
                     }
                 }
@@ -1896,6 +1897,41 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             6 -> rigMore(l, lr)
         }
         invalidate()
+    }
+
+    /** Hand poses on this frame (only the hands change), and the fingers rigged for a model whose hands came without them. */
+    private fun handPoses(l: Layer, lr: LoadedRig) {
+        if (lr.rig.model == null) { toast("Hand poses are for 3D rigs (a model brought in from GLB, FBX or USDZ)"); return }
+        app.foxbox.rig.ui.HandPoser.show(a, rigTheme, lr.rig, lr.pictures3d, rigPose(l), "Hands on frame ${frame + 1}", { then -> rigFingers(l) { then(it) } }) { pz ->
+            val n = loaded(l)?.rig?.bones?.size ?: pz.joints.size
+            rigBegin(l); rigPut(l, Pose.fromJson(pz.toJson(), n)); rigEnd(l)
+            toast("Hands posed and keyed on frame ${frame + 1}")
+            invalidate()
+        }
+    }
+
+    /**
+     * Finds the fingers of a 3D rig's hands that have none (the rig itself changes, in every drawing that uses
+     * it: each pose gets the new bones, at rest); `then` hears the rig with them, or null.
+     */
+    private fun rigFingers(l: Layer, then: (Rig?) -> Unit) {
+        val cur = loaded(l) ?: run { then(null); return }
+        val model = cur.rig.model ?: run { then(null); return }
+        busy = "Finding the fingers…"; invalidate()
+        Thread {
+            val res = runCatching { app.foxbox.rig.model.Hands.rigFingers(cur.rig, model) }.getOrNull()
+            main.post {
+                busy = null
+                if (res == null || res.rig.bones.size == cur.rig.bones.size) { then(null); invalidate(); return@post }
+                val nr = RigLibrary.update(cur.id, res.rig.also { it.model = res.model }, mapOf("model.bin" to res.model.bytes()))
+                val n = res.rig.bones.size
+                for (layer in doc.layers) layer.rig?.takeIf { it.rigId == cur.id }?.let { r -> r.restore(r.snapshot(), n); r.base = Pose.fromJson(r.base.toJson(), n); rebuild(layer) }
+                thumbs.clear(); onionDirty = true; dirty = true
+                toast("Fingers rigged: ${n - cur.rig.bones.size} new bones in ${cur.rig.name} (every drawing that uses it)")
+                then(nr?.rig)
+                invalidate()
+            }
+        }.start()
     }
 
     private fun rigMore(l: Layer, lr: LoadedRig) {
@@ -1919,6 +1955,11 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         dlg.item("Bring in a move: walk, run, jump… (with sliders)…", Snes.GREEN) { rigLibrary(l, 1) }
         if (lr.rig.moves.isNotEmpty() || lr.rig.poses.isNotEmpty()) dlg.item("Poses and moves kept with this rig (${lr.rig.poses.size + lr.rig.moves.size})…", Snes.GREEN) { rigLibrary(l, 2) }
         dlg.item("Face: eyes and mouth on this frame…", Snes.GREEN) { faceMenu(l, lr) }
+        if (lr.rig.model != null) dlg.item("Hands: poses that only move the hands…", Snes.GREEN) { handPoses(l, lr) }
+        if (lr.rig.model != null && app.foxbox.rig.model.Hands.missingFingers(lr.rig).isNotEmpty()) dlg.item("Rig the fingers (its hands have none)…", Snes.accent(3)) {
+            SnesDialog.ask(a, "Find the fingers?", "The fingers and thumb are found in the model's shape, each given three bones, and the hand's hold on the skin passed along them. ${lr.rig.name} changes in every drawing that uses it (the new bones start at rest).",
+                "Not now" to null, "Find them" to { rigFingers(l) { r -> if (r == null) toast("No fingers could be found in the hands' shape") } })
+        }
         dlg.item("Voice-over and lip sync…", Snes.GREEN) { voiceMenu(l) }
         dlg.item("Set up its face (eyes, a mouth for every sound)…", Snes.GREEN) { faceSetup(l, lr) }
         dlg.item("Copy this frame onto a drawing layer (to draw over)", Snes.accent(1)) { bakeFrame(l) }
@@ -2236,8 +2277,11 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     private var facePreview: (() -> Unit)? = null
 
     /** The eye key on this frame to change: the one here, or the one in force carried to here. */
-    private fun eyeHere(rl: RigLayer): app.foxbox.rig.face.EyeKey =
-        rl.face.eyeKey(frame) ?: (rl.face.eyesAt(frame) ?: app.foxbox.rig.face.EyeKey(frame)).at(frame).with(change = rl.face.change)
+    /** Which eyes the face panel changes: −1 all of them, or one eye. */
+    private var faceEye = -1
+    private fun eyeHere(rl: RigLayer, ch: Int = faceEye): app.foxbox.rig.face.EyeKey =
+        rl.face.eyeKey(frame, ch)?.takeIf { !it.follow }
+            ?: (rl.face.eyesAt(frame, ch) ?: rl.face.eyesAt(frame) ?: app.foxbox.rig.face.EyeKey(frame)).at(frame).with(change = rl.face.change, eye = ch, follow = false)
 
     /** Mouths and eyes on this frame: tap a mouth or an expression, look round with the pad, size and move the eyes. */
     private fun facePanel(l: Layer, lr: LoadedRig) {
@@ -2268,18 +2312,25 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         dlg.view(k.slider({ v -> val n = v.roundToInt(); if (n == 0) "Mouth in-betweens: none (it snaps)" else "Mouth in-betweens: $n frame${if (n == 1) "" else "s"} easing into each mouth" }, 0f, 4f, rl.face.mouthTween.toFloat()) { v, up ->
             if (up) faceDo(l) { it.mouthTween = v.roundToInt() }
         })
-        // the eyes
+        // the eyes: all of them, or one picked
+        if (faceEye >= face.eyes.size) faceEye = -1
         val ek = eyeHere(rl)
-        dlg.view(k.label("Eyes" + (if (rl.face.eyeKey(frame) != null) " · keyed here" else "") + " (a change takes ${ek.change} frame${if (ek.change == 1) "" else "s"})", 12f))
+        dlg.view(line(listOf(k.button("All eyes", if (faceEye < 0) rigTheme.gold else rigTheme.panel) { faceEye = -1; dlg.dismiss(); facePanel(l, lr) }) +
+            face.eyes.indices.map { i -> k.button("Eye ${i + 1}" + if (rl.face.ownEye(frame, i)) " ●" else "", if (faceEye == i) rigTheme.gold else rigTheme.panel) { faceEye = i; dlg.dismiss(); facePanel(l, lr) } } +
+            (if (faceEye >= 0 && rl.face.ownEye(frame, faceEye)) listOf(k.button("Eye ${faceEye + 1} back with the others", rigTheme.blue) {
+                faceDo(l) { it.setEyes(app.foxbox.rig.face.EyeKey(frame, eye = faceEye, follow = true)) }; dlg.dismiss(); facePanel(l, lr)
+            }) else emptyList())))
+        dlg.view(k.label((if (faceEye < 0) "All eyes" else "Eye ${faceEye + 1} on its own (● = has keys of its own here)") + (if (rl.face.eyeKey(frame, faceEye) != null) " · keyed here" else "") +
+            " (a change takes ${ek.change} frame${if (ek.change == 1) "" else "s"})", 12f))
         dlg.view(line(face.allLooks.map { lk -> k.button(lk.name, if (ek.look == lk.id) rigTheme.gold else rigTheme.panel) { faceDo(l) { it.setEyes(eyeHere(rl).with(look = lk.id)) }; dlg.dismiss(); facePanel(l, lr) } } +
             k.button("Blink here", rigTheme.blue) {
                 faceDo(l) { t ->
                     val now = eyeHere(rl)
                     t.setEyes(now.with(look = "blink", change = 1))
-                    if (frame + 3 < doc.frames && t.eyeKey(frame + 3) == null) t.setEyes(now.at(frame + 3).with(change = 1))
+                    if (frame + 3 < doc.frames && t.eyeKey(frame + 3, faceEye) == null) t.setEyes(now.at(frame + 3).with(change = 1))
                 }
                 toast("A blink on frame ${frame + 1}, open again on ${frame + 4}")
-            } + k.button("No key here", rigTheme.grey) { faceDo(l) { it.eyes.removeAll { e -> e.frame == frame } }; dlg.dismiss(); facePanel(l, lr) }))
+            } + k.button("No key here", rigTheme.grey) { faceDo(l) { it.eyes.removeAll { e -> e.frame == frame && e.eye == faceEye } }; dlg.dismiss(); facePanel(l, lr) }))
         // where they look: drag the dot
         val pad = object : View(a) {
             var gx = ek.gx; var gy = ek.gy
@@ -2303,8 +2354,10 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         dlg.view(k.slider({ "Move across the face: ${"%.2f".format(it)}" }, -0.8f, 0.8f, ek.dx) { v, up -> if (up) faceDo(l) { it.setEyes(eyeHere(rl).with(dx = v)) } })
         dlg.view(k.slider({ "Move up / down the face: ${"%.2f".format(it)}" }, -0.8f, 0.8f, ek.dy) { v, up -> if (up) faceDo(l) { it.setEyes(eyeHere(rl).with(dy = v)) } })
         dlg.view(k.slider({ "Frames to change: ${it.roundToInt()}" }, 0f, 24f, ek.change.toFloat()) { v, up ->
-            if (up) faceDo(l) { t -> t.change = v.roundToInt(); if (t.eyeKey(frame) != null) t.setEyes(eyeHere(rl).with(change = v.roundToInt())) }
+            if (up) faceDo(l) { t -> t.change = v.roundToInt(); if (t.eyeKey(frame, faceEye) != null) t.setEyes(eyeHere(rl).with(change = v.roundToInt())) }
         })
+        dlg.view(k.slider({ "Brows up / down: ${"%.2f".format(it)}" }, -1f, 1f, ek.browRaise) { v, up -> if (up) faceDo(l) { it.setEyes(eyeHere(rl).with(browRaise = v)) } })
+        dlg.view(k.slider({ "Brows' inner ends (+ worried, − cross): ${"%.2f".format(it)}" }, -1.2f, 1.2f, ek.browInner) { v, up -> if (up) faceDo(l) { it.setEyes(eyeHere(rl).with(browInner = v)) } })
         dlg.item("Voice-over and lip sync…", Snes.GREEN) { voiceMenu(l) }
         dlg.item("Set up the face (eyes, a mouth for every sound)…", Snes.YELLOW) { faceSetup(l, lr) }
         dlg.key("Close", Snes.PURPLE) { facePreview = null }.show()

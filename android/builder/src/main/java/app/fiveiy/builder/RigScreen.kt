@@ -132,6 +132,7 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         r2.put(moveBtn)
         r2.put(button("🦴 RIGGING", MainActivity.GOLD) { rigging() })
         r2.put(button("☺ FACE", MainActivity.GOLD) { face() })
+        r2.put(button("✋ HANDS", MainActivity.GOLD) { hands() })
         r2.put(button("■ STILL", MainActivity.GREY) { still() })
         r2.put(button("RESET", MainActivity.GREY) { preview.still = null; still(); preview.invalidate() })
         root.addView(HorizontalScrollView(a).apply { addView(r2) })
@@ -398,6 +399,24 @@ class RigScreen(private val a: MainActivity, private val ws: Workspace, private 
         app.foxbox.rig.ui.RigEditor.show(a, theme, r, pics3d) { nr, nm, done ->
             saveRig(nr.also { it.model = nm }, nm) { preview.still = null; done(); a.toastIt("Rigging kept: SEND TO POCKET takes it along") }
         }
+    }
+
+    /** Hand poses (only the hands change), and the fingers rigged for a model whose hands came without them. */
+    private fun hands() {
+        val r = rig ?: run { a.toastIt("Make or pick a rig first"); return }
+        if (r.model == null) { a.toastIt("Hand poses are for 3D rigs: make one from a 3D model (Kind: 3D model)"); return }
+        still(); posing(false)
+        val start = (preview.still?.copy() ?: Pose(r.bones.size)).also { it.turn = preview.turn; it.tilt = preview.tilt }
+        app.foxbox.rig.ui.HandPoser.show(a, theme, r, pics3d, start, "Hands", { then ->
+            val cur = rig
+            if (cur == null) then(null) else io.execute {
+                val res = runCatching { app.foxbox.rig.model.Hands.rigFingers(cur, cur.model!!) }.getOrNull()
+                main.post {
+                    if (res == null || res.rig.bones.size == cur.bones.size) then(null)
+                    else saveRig(res.rig.also { it.model = res.model }, res.model) { then(rig); a.toastIt("Fingers rigged and kept with ${cur.name}: SEND TO POCKET takes them along") }
+                }
+            }
+        }) { pz -> preview.still = pz; preview.invalidate(); showJoint(); a.toastIt("Hands posed: KEEP POSE keeps the whole pose with the rig") }
     }
 
     /** The face: find or place the eyes, draw the mouth's place, a mouth for every sound, eye expressions. */

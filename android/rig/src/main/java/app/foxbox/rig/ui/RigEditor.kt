@@ -132,6 +132,17 @@ object RigEditor {
             tools.put(button("WORK OUT WEIGHTS", t.purple) {
                 confirm("Work out the skin weights again?", "Every point of the body goes to the bones nearest it (on its own side for arms and legs). The model's own weights are replaced: best after moving joints of a skeleton made here.", "Work them out") { busy("Working out the weights…") { Rigging.reweigh(cur.rig, cur.model) } }
             })
+            tools.put(button("RIG THE FINGERS", t.purple) {
+                val missing = app.foxbox.rig.model.Hands.missingFingers(cur.rig)
+                if (missing.isEmpty()) { note("Rig the fingers", if (Body(cur.rig).hand.all { it < 0 }) "No hands found: rig it as a person first." else "Both hands have finger bones already."); return@button }
+                confirm("Find the fingers?", "The fingers and thumb of ${if (missing.size == 2) "both hands" else if (missing[0] == 0) "its left hand" else "its right hand"} are found in the model's shape (where they part from each other and the palm), each given three bones, and the hand's hold on the skin passed along them.", "Find them") {
+                    busy("Finding the fingers…") {
+                        val r = app.foxbox.rig.model.Hands.rigFingers(cur.rig, cur.model)
+                        if (r.rig.bones.size == cur.rig.bones.size) error("No fingers could be found in the hands' shape (a mitten with no parting, or too few points to bend).")
+                        r
+                    }
+                }
+            })
             tools.put(button("RIG AS A PERSON", t.purple) {
                 confirm("Give it a person's skeleton?", "A new skeleton (hips, back, neck, head, arms, hands, legs, feet) is fitted to its shape, and every point given to the nearest bones. Its old bones, kept poses and moves are replaced. Best for a model standing with its arms out (a T or an A). Move any joint after, then WORK OUT WEIGHTS.", "Rig it") { busy("Fitting a skeleton…") { Rigging.personRig(cur.rig, cur.model) } }
             })
@@ -147,6 +158,7 @@ object RigEditor {
         "• + BONE: tap the joint the new bone hangs from, then drag from where it starts to where it ends. It takes over the part of the body round it from the bone above (a jaw takes the chin, a tail the tail). Name it.\n" +
         "• − BONE takes the picked bone out: what it moved goes to the bone above it.\n" +
         "• WORK OUT WEIGHTS gives every point of the body to the nearest bones again (best after moving joints of a skeleton made here).\n" +
+        "• RIG THE FINGERS finds the fingers and thumb of a hand that has no finger bones (from where they part in the model's shape), gives each three bones and passes the hand's hold on the skin along them.\n" +
         "• RIG AS A PERSON fits a whole skeleton to a model that has none (standing, arms out in a T or an A), then works out the weights.\n" +
         "• Kept poses and moves carry on (a new bone starts at rest in them). UNDO goes back a step; SAVE keeps it with the rig."
 }
