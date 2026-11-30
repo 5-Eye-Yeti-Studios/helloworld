@@ -78,6 +78,36 @@ class Kit(val a: Activity, val t: Theme) {
     }
     fun note(title: String, msg: String) { AlertDialog.Builder(a).setTitle(title).setMessage(msg).setPositiveButton("OK", null).show() }
 
+    /**
+     * A colour, tuned by hue, strength and brightness (with ready-made ones to start from); `live`
+     * hears it as the sliders move, `done` when it's kept.
+     */
+    fun colour(title: String, start: Int, presets: List<Int> = emptyList(), live: (Int) -> Unit = {}, done: (Int) -> Unit) {
+        val hsv = FloatArray(3); android.graphics.Color.colorToHSV(start, hsv)
+        val box = col().apply { setPadding(dpi(12f), dpi(8f), dpi(12f), 0) }
+        val sw = View(a)
+        fun now() = android.graphics.Color.HSVToColor(hsv)
+        fun show() { sw.background = GradientDrawable().apply { cornerRadius = dp(8f); setColor(now()); setStroke(dpi(1f), 0xFF000000.toInt()) }; live(now()) }
+        box.addView(sw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(44f)))
+        lateinit var bars: List<SeekBar>
+        fun sync() { bars[0].progress = (hsv[0] / 360f * 1000).toInt(); bars[1].progress = (hsv[1] * 1000).toInt(); bars[2].progress = (hsv[2] * 1000).toInt() }
+        bars = listOf("Hue" to 360f, "Strength" to 1f, "Brightness" to 1f).mapIndexed { i, (n, mx) ->
+            box.addView(label(n, 12f))
+            SeekBar(a).apply {
+                max = 1000
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) { if (u) { hsv[i] = p / 1000f * mx; show() } }
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                })
+            }.also { box.addView(it) }
+        }
+        if (presets.isNotEmpty()) box.addView(android.widget.HorizontalScrollView(a).apply { addView(swatches(presets) { c -> android.graphics.Color.colorToHSV(c, hsv); sync(); show() }) })
+        sync(); show()
+        AlertDialog.Builder(a).setTitle(title).setView(android.widget.ScrollView(a).apply { addView(box) })
+            .setPositiveButton("Keep") { _, _ -> done(now()) }.setNegativeButton("Cancel") { _, _ -> live(start) }.show()
+    }
+
     companion object {
         /** A picture as a bitmap. */
         fun bitmap(p: Picture): Bitmap = Bitmap.createBitmap(p.px, p.w, p.h, Bitmap.Config.ARGB_8888)

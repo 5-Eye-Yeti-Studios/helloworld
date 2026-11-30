@@ -7,20 +7,40 @@ import org.json.JSONObject
 
 /**
  * A place on the body's surface at rest (metres, model space), held by one bone: its middle, the way
- * out of the surface there, which way is up along it, and its size along the surface. Eyes and the
- * mouth are drawn here, laid over the body like a transfer, so they move, turn and hide behind the
- * nose with it. `heights` is the surface's shape round the place (how far it bulges out of the flat
- * plane at each point of a grid reaching `reach` times its size each way), so what's drawn there
- * follows the curve of the face, even when moved or made bigger.
+ * out of the surface there, which way is up along it, and its size along the surface.
+ *
+ * What's drawn there (an eye, a mouth, a brow) is a rigid part, not a transfer pressed into every
+ * dip of the mesh: it lies on a smooth fit of the surface round it (`fit`: a gentle curve worked out
+ * from the face's shape, so polygons never show through it), raised `depth` metres out of it, and
+ * allowed `inset` metres into the mesh before the mesh hides it. Moved along the face, it rides the
+ * same smooth curve, keeping its shape and size.
  */
 class Spot(var bone: Int, var at: V3, var normal: V3, var up: V3, var w: Float, var h: Float) {
+    /** The surface's bulge out of the flat plane on a grid reaching `reach` times its size each way (for the fit). */
     var heights: FloatArray? = null
     var reach = REACH
+    /** The smooth surface: height = c0 + c1·x + c2·y + c3·x² + c4·x·y + c5·y² (x across, y up, metres from the middle). */
+    var fit: FloatArray? = null
+    /** How far it stands out of the surface (metres). */
+    var depth = 0.0015f
+    /** How far it may sink into the mesh and still show (metres). */
+    var inset = 0.004f
 
     /** The picture's left-to-right along the surface (the viewer's right when it faces them). */
     val across: V3 get() = up.cross(normal).normal()
 
-    /** The surface's bulge out of the plane at (x, y) metres from the middle (0 if unknown). */
+    /** The smooth surface's height out of the plane at (x, y) metres from the middle. */
+    fun surface(x: Float, y: Float): Float {
+        val c = fit ?: return bulge(x, y)
+        return c[0] + c[1] * x + c[2] * y + c[3] * x * x + c[4] * x * y + c[5] * y * y
+    }
+    /** The smooth surface's slope at (x, y): (∂h/∂x, ∂h/∂y). */
+    fun slope(x: Float, y: Float): FloatArray {
+        val c = fit ?: return floatArrayOf(0f, 0f)
+        return floatArrayOf(c[1] + 2 * c[3] * x + c[4] * y, c[2] + c[4] * x + 2 * c[5] * y)
+    }
+
+    /** The measured surface's bulge at (x, y) (bilinear on the grid; 0 if unmeasured). */
     fun bulge(x: Float, y: Float): Float {
         val hs = heights ?: return 0f
         val gx = ((x / (w * 0.5f * reach)) * 0.5f + 0.5f) * (GRID - 1); val gy = ((y / (h * 0.5f * reach)) * 0.5f + 0.5f) * (GRID - 1)
@@ -32,27 +52,110 @@ class Spot(var bone: Int, var at: V3, var normal: V3, var up: V3, var w: Float, 
         return a + (b - a) * fy
     }
 
-    fun copy() = Spot(bone, at, normal, up, w, h).also { it.heights = heights?.copyOf(); it.reach = reach }
+    /**
+     * A smooth, gently curved surface fitted to the measured one round (cx, cy) (weighted to there):
+     * what a part lying there rests on. Null if the surface hasn't been measured.
+     */
+    fun fitAround(cx: Float, cy: Float): FloatArray? {
+        val hs = heights ?: return null
+        val key = (cx / w * 20).toInt() * 1000 + (cy / h * 20).toInt()
+        synchronized(fits) { fits[key]?.let { return it } }
+        val g = GRID
+        val ex = w * 0.5f * reach; val ey = h * 0.5f * reach
+        val a = Array(6) { DoubleArray(7) }
+        for (j in 0 until g) for (i in 0 until g) {
+            val x = ((i / (g - 1f) * 2f - 1f) * ex).toDouble(); val y = ((j / (g - 1f) * 2f - 1f) * ey).toDouble()
+            val rx = (x - cx) / (w * 0.75); val ry = (y - cy) / (h * 0.75)
+            val wt = kotlin.math.exp(-(rx * rx + ry * ry) / 2.0)
+            val f = doubleArrayOf(1.0, x, y, x * x, x * y, y * y); val hv = hs[j * g + i].toDouble()
+            for (r in 0 until 6) { for (c in 0 until 6) a[r][c] += wt * f[r] * f[c]; a[r][6] += wt * f[r] * hv }
+        }
+        // a touch of damping on the curve terms, so a few odd samples can't bend it wildly
+        for (r in 3 until 6) a[r][r] += 1e-9 + a[r][r] * 0.02
+        for (col in 0 until 6) {
+            var piv = col; for (r in col + 1 until 6) if (kotlin.math.abs(a[r][col]) > kotlin.math.abs(a[piv][col])) piv = r
+            val t = a[col]; a[col] = a[piv]; a[piv] = t
+            val d = a[col][col]; if (kotlin.math.abs(d) < 1e-18) return null
+            for (c in col until 7) a[col][c] /= d
+            for (r in 0 until 6) if (r != col) { val k = a[r][col]; if (k != 0.0) for (c in col until 7) a[r][c] -= k * a[col][c] }
+        }
+        val out = FloatArray(6) { a[it][6].toFloat() }
+        // through the real surface at its middle (the part sits on the face there, not hovering over a hollow)
+        var m = 0f; var cnt = 0
+        for (dx in -1..1) for (dy in -1..1) { m += bulge(cx + dx * w * 0.12f, cy + dy * h * 0.12f); cnt++ }
+        out[0] += m / cnt - (out[0] + out[1] * cx + out[2] * cy + out[3] * cx * cx + out[4] * cx * cy + out[5] * cy * cy)
+        synchronized(fits) { fits[key] = out }
+        return out
+    }
+    @Transient private val fits = HashMap<Int, FloatArray>()
+    /** Forget fitted surfaces (after the spot or its measurements change). */
+    fun refitted() { synchronized(fits) { fits.clear() }; fit = fitAround(0f, 0f) }
+    /** A fitted surface's height at (x, y). */
+    fun surfaceOf(c: FloatArray?, x: Float, y: Float): Float = if (c == null) bulge(x, y) else c[0] + c[1] * x + c[2] * y + c[3] * x * x + c[4] * x * y + c[5] * y * y
+
+    fun copy() = Spot(bone, at, normal, up, w, h).also { it.heights = heights?.copyOf(); it.reach = reach; it.fit = fit?.copyOf(); it.depth = depth; it.inset = inset }
 
     fun toJson(): JSONObject = JSONObject().put("bone", bone).put("at", Rig.vj(at)).put("n", Rig.vj(normal)).put("up", Rig.vj(up))
-        .put("w", w.toDouble()).put("h", h.toDouble()).put("reach", reach.toDouble())
+        .put("w", w.toDouble()).put("h", h.toDouble()).put("reach", reach.toDouble()).put("depth", depth.toDouble()).put("inset", inset.toDouble())
         .also { o -> heights?.let { hs -> o.put("hts", JSONArray().also { a -> hs.forEach { a.put(kotlin.math.round(it * 100000.0) / 100000.0) } }) } }
+        .also { o -> fit?.let { c -> o.put("fit", JSONArray().also { a -> c.forEach { a.put(it.toDouble()) } }) } }
 
     companion object {
         const val GRID = 17
-        const val REACH = 1.8f
+        const val REACH = 2.2f
         fun fromJson(o: JSONObject): Spot = Spot(o.optInt("bone", 0), Rig.jv(o.optJSONArray("at")), Rig.jv(o.optJSONArray("n")).let { if (it.length() < 1e-6f) V3(0f, 0f, 1f) else it },
             Rig.jv(o.optJSONArray("up")).let { if (it.length() < 1e-6f) V3(0f, 1f, 0f) else it }, o.optDouble("w", 0.03).toFloat(), o.optDouble("h", 0.02).toFloat()).also { s ->
-            s.reach = o.optDouble("reach", REACH.toDouble()).toFloat()
+            s.reach = o.optDouble("reach", REACH.toDouble()).toFloat(); s.depth = o.optDouble("depth", 0.0015).toFloat(); s.inset = o.optDouble("inset", 0.004).toFloat()
             o.optJSONArray("hts")?.let { a -> if (a.length() == GRID * GRID) s.heights = FloatArray(a.length()) { a.getDouble(it).toFloat() } }
+            o.optJSONArray("fit")?.let { a -> if (a.length() == 6) s.fit = FloatArray(6) { a.getDouble(it).toFloat() } }
         }
     }
 }
 
 /**
- * An eye: where it sits, its colours (the coloured ring, the white, the skin round it for the lids,
- * the lash line), how big the coloured ring is across it, and whether it's drawn over the model's
- * own painted eye (covering it with skin first) or just added on top.
+ * How an eye is drawn, per character: almond to round, tilted, the lash line (and its outer flick),
+ * the lower lashes, the outline, the pupil, the shine, how dark the coloured ring's edge is.
+ */
+class EyeStyle(
+    var round: Float = 0.3f, var tilt: Float = 0f, var lash: Float = 0.5f, var wing: Float = 0.25f, var lower: Float = 0.3f,
+    var outline: Float = 0.4f, var pupil: Float = 0.45f, var shine: Float = 0.5f, var ring: Float = 0.5f,
+) {
+    fun copy() = EyeStyle(round, tilt, lash, wing, lower, outline, pupil, shine, ring)
+    fun toJson(): JSONObject = JSONObject().put("round", round.toDouble()).put("tilt", tilt.toDouble()).put("lash", lash.toDouble()).put("wing", wing.toDouble())
+        .put("lower", lower.toDouble()).put("outline", outline.toDouble()).put("pupil", pupil.toDouble()).put("shine", shine.toDouble()).put("ring", ring.toDouble())
+    val key get() = listOf(round, tilt, lash, wing, lower, outline, pupil, shine, ring).joinToString(",") { "%.2f".format(it) }
+    companion object {
+        fun fromJson(o: JSONObject?) = if (o == null) EyeStyle() else EyeStyle(o.optDouble("round", 0.3).toFloat(), o.optDouble("tilt", 0.0).toFloat(), o.optDouble("lash", 0.5).toFloat(),
+            o.optDouble("wing", 0.25).toFloat(), o.optDouble("lower", 0.3).toFloat(), o.optDouble("outline", 0.4).toFloat(), o.optDouble("pupil", 0.45).toFloat(),
+            o.optDouble("shine", 0.5).toFloat(), o.optDouble("ring", 0.5).toFloat())
+    }
+}
+
+/**
+ * An eyebrow over an eye, per character: shown or not, how bushy (thick), how long (of the eye's
+ * width), its arch, tilt (+ the outer end up), taper towards the outer end, how hairy its texture and
+ * edges are, how high above the eye (in eye heights), moved in towards the nose, and its colour.
+ */
+class Brow(
+    var show: Boolean = true, var thick: Float = 0.55f, var length: Float = 1.15f, var arch: Float = 0.45f, var tilt: Float = 0.05f,
+    var taper: Float = 0.6f, var hair: Float = 0.45f, var height: Float = 0.95f, var inward: Float = 0.08f, var color: Int = 0xFF3A281E.toInt(),
+) {
+    fun copy() = Brow(show, thick, length, arch, tilt, taper, hair, height, inward, color)
+    fun toJson(): JSONObject = JSONObject().put("show", show).put("thick", thick.toDouble()).put("length", length.toDouble()).put("arch", arch.toDouble())
+        .put("tilt", tilt.toDouble()).put("taper", taper.toDouble()).put("hair", hair.toDouble()).put("height", height.toDouble()).put("inward", inward.toDouble()).put("color", color)
+    val key get() = listOf(thick, length, arch, tilt, taper, hair).joinToString(",") { "%.2f".format(it) } + ":$color"
+    companion object {
+        fun fromJson(o: JSONObject?) = if (o == null) Brow() else Brow(o.optBoolean("show", true), o.optDouble("thick", 0.55).toFloat(), o.optDouble("length", 1.15).toFloat(),
+            o.optDouble("arch", 0.45).toFloat(), o.optDouble("tilt", 0.05).toFloat(), o.optDouble("taper", 0.6).toFloat(), o.optDouble("hair", 0.45).toFloat(),
+            o.optDouble("height", 0.95).toFloat(), o.optDouble("inward", 0.08).toFloat(), o.optInt("color", 0xFF3A281E.toInt()))
+    }
+}
+
+/**
+ * An eye: where it sits, its colours (the coloured ring, the white, the lids, the lash line), how big
+ * the coloured ring is across it, whether it's drawn over the model's own painted eye (covering it with
+ * skin first), how it's drawn, and its eyebrow. `lidsFromModel`: the lids take the model's own colour
+ * round the eye (so a blink matches the face).
  */
 class Eye(var spot: Spot) {
     var iris = 0xFF5B3A24.toInt()
@@ -61,13 +164,54 @@ class Eye(var spot: Spot) {
     var lash = 0xFF22161A.toInt()
     var irisSize = 0.46f
     var cover = true
+    var lidsFromModel = true
+    var style = EyeStyle()
+    var brow = Brow()
+
+    fun copyLook(o: Eye) { iris = o.iris; white = o.white; skin = o.skin; lash = o.lash; irisSize = o.irisSize; cover = o.cover; lidsFromModel = o.lidsFromModel; style = o.style.copy(); brow = o.brow.copy() }
 
     fun toJson(): JSONObject = JSONObject().put("spot", spot.toJson()).put("iris", iris).put("white", white).put("skin", skin).put("lash", lash)
-        .put("irisSize", irisSize.toDouble()).put("cover", cover)
+        .put("irisSize", irisSize.toDouble()).put("cover", cover).put("lidsModel", lidsFromModel).put("style", style.toJson()).put("brow", brow.toJson())
     companion object {
         fun fromJson(o: JSONObject) = Eye(Spot.fromJson(o.getJSONObject("spot"))).apply {
             iris = o.optInt("iris", iris); white = o.optInt("white", white); skin = o.optInt("skin", skin); lash = o.optInt("lash", lash)
-            irisSize = o.optDouble("irisSize", irisSize.toDouble()).toFloat(); cover = o.optBoolean("cover", true)
+            irisSize = o.optDouble("irisSize", irisSize.toDouble()).toFloat(); cover = o.optBoolean("cover", true); lidsFromModel = o.optBoolean("lidsModel", true)
+            style = EyeStyle.fromJson(o.optJSONObject("style")); brow = Brow.fromJson(o.optJSONObject("brow"))
+        }
+    }
+}
+
+/**
+ * The inside of the mouth, per character: how dark (0 near black … 1 pink), the teeth (how many show
+ * above and below, their shape: square to rounded, how pointed, the gaps, their length, fangs, which
+ * are missing, each one's own length), how much gum shows, the tongue's size, the uvula, the lips'
+ * edge and shine, and the colours of each.
+ */
+class MouthStyle(
+    var inside: Float = 0.35f, var teethUp: Int = 8, var teethDown: Int = 8, var round: Float = 0.5f, var point: Float = 0f, var gap: Float = 0.08f,
+    var length: Float = 1f, var fangs: Float = 0f, var gum: Float = 0.25f, var tongue: Float = 1f, var uvula: Float = 0.5f, var edge: Float = 0.5f, var shine: Float = 0.5f,
+    var teethColor: Int = 0xFFF3EFE4.toInt(), var gumColor: Int = 0xFFD9787E.toInt(), var tongueColor: Int = 0xFFC95A64.toInt(),
+) {
+    /** Missing teeth (upper row: 0 … teethUp − 1 from the character's right; lower row: 100 + i). */
+    val missing = HashSet<Int>()
+    /** A tooth's own length (×), by the same numbers. */
+    val toothLength = HashMap<Int, Float>()
+
+    fun copy() = fromJson(toJson())
+    fun toJson(): JSONObject = JSONObject().put("inside", inside.toDouble()).put("up", teethUp).put("down", teethDown).put("round", round.toDouble()).put("point", point.toDouble())
+        .put("gap", gap.toDouble()).put("length", length.toDouble()).put("fangs", fangs.toDouble()).put("gum", gum.toDouble()).put("tongue", tongue.toDouble())
+        .put("uvula", uvula.toDouble()).put("edge", edge.toDouble()).put("shine", shine.toDouble())
+        .put("teethC", teethColor).put("gumC", gumColor).put("tongueC", tongueColor)
+        .put("missing", JSONArray(missing.sorted())).put("lens", JSONObject().also { o -> toothLength.forEach { (k, v) -> o.put(k.toString(), v.toDouble()) } })
+    val key get() = toJson().toString().hashCode()
+    companion object {
+        fun fromJson(o: JSONObject?): MouthStyle = if (o == null) MouthStyle() else MouthStyle(o.optDouble("inside", 0.35).toFloat(), o.optInt("up", 8), o.optInt("down", 8),
+            o.optDouble("round", 0.5).toFloat(), o.optDouble("point", 0.0).toFloat(), o.optDouble("gap", 0.08).toFloat(), o.optDouble("length", 1.0).toFloat(),
+            o.optDouble("fangs", 0.0).toFloat(), o.optDouble("gum", 0.25).toFloat(), o.optDouble("tongue", 1.0).toFloat(), o.optDouble("uvula", 0.5).toFloat(),
+            o.optDouble("edge", 0.5).toFloat(), o.optDouble("shine", 0.5).toFloat(), o.optInt("teethC", 0xFFF3EFE4.toInt()), o.optInt("gumC", 0xFFD9787E.toInt()),
+            o.optInt("tongueC", 0xFFC95A64.toInt())).also { s ->
+            o.optJSONArray("missing")?.let { a -> for (i in 0 until a.length()) s.missing += a.getInt(i) }
+            o.optJSONObject("lens")?.let { l -> l.keys().forEach { k -> k.toIntOrNull()?.let { s.toothLength[it] = l.getDouble(k).toFloat() } } }
         }
     }
 }
@@ -75,18 +219,22 @@ class Eye(var spot: Spot) {
 /**
  * An eye expression: how far the upper lids come down (0 wide open … 1 shut), how far the lower lids
  * rise, their slant (+ the inner corners down, as in anger; − up, as in worry), the lower lids' smile
- * curve (happy eyes), the coloured ring's size, and which eyes it's for (−1 both; 0 or 1 one eye: a
- * wink). Or a picture drawn for it, used in place of the drawn eye.
+ * curve (happy eyes), the coloured ring's size, which eyes it's for (−1 both; 0 or 1 one eye: a wink),
+ * and the brows: raised (+) or lowered, their inner ends up (+, worry) or down (−, anger), and squeezed
+ * together. Or a picture drawn for it, used in place of the drawn eye.
  */
 class EyeLook(val id: String, var name: String, var upper: Float = 0f, var lower: Float = 0f, var slant: Float = 0f, var curve: Float = 0f,
-              var iris: Float = 1f, var only: Int = -1, var picture: String? = null) {
+              var iris: Float = 1f, var only: Int = -1, var picture: String? = null,
+              var browRaise: Float = 0f, var browInner: Float = 0f, var browSqueeze: Float = 0f) {
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("upper", upper.toDouble()).put("lower", lower.toDouble())
         .put("slant", slant.toDouble()).put("curve", curve.toDouble()).put("iris", iris.toDouble()).put("only", only)
+        .put("bR", browRaise.toDouble()).put("bI", browInner.toDouble()).put("bS", browSqueeze.toDouble())
         .also { o -> picture?.let { o.put("pic", it) } }
-    fun copy(id: String = this.id) = EyeLook(id, name, upper, lower, slant, curve, iris, only, picture)
+    fun copy(id: String = this.id) = EyeLook(id, name, upper, lower, slant, curve, iris, only, picture, browRaise, browInner, browSqueeze)
     companion object {
         fun fromJson(o: JSONObject) = EyeLook(o.getString("id"), o.optString("name", "Look"), o.optDouble("upper", 0.0).toFloat(), o.optDouble("lower", 0.0).toFloat(),
-            o.optDouble("slant", 0.0).toFloat(), o.optDouble("curve", 0.0).toFloat(), o.optDouble("iris", 1.0).toFloat(), o.optInt("only", -1), o.optString("pic").ifEmpty { null })
+            o.optDouble("slant", 0.0).toFloat(), o.optDouble("curve", 0.0).toFloat(), o.optDouble("iris", 1.0).toFloat(), o.optInt("only", -1), o.optString("pic").ifEmpty { null },
+            o.optDouble("bR", 0.0).toFloat(), o.optDouble("bI", 0.0).toFloat(), o.optDouble("bS", 0.0).toFloat())
     }
 }
 
@@ -105,10 +253,11 @@ class Mouth(val id: String, var name: String, var shape: MouthArt.Shape? = null,
 }
 
 /**
- * A rig's face: its eyes (two to begin with; any number), the mouth's place on the body, the mouth
- * shapes, which shape goes with every sound of speech (each vowel and consonant), with other sounds
- * (a breath, "hmm", a laugh) and with feelings (a smile, a frown…), and its own eye expressions
- * besides the standard ones. Kept in rig.json; mouth and eye pictures in the rig's face/ folder.
+ * A rig's face: its eyes (two to begin with; any number, each with its own style and brow), the
+ * mouth's place, how the mouth's inside looks, the mouth shapes, which shape goes with every sound of
+ * speech (each vowel and consonant), with other sounds (a breath, "hmm", a laugh) and with feelings
+ * (a smile, a frown…), and its own eye expressions besides the standard ones. Kept in rig.json; drawn
+ * mouths and eyes in the rig's face/ folder.
  */
 class Face {
     val eyes = ArrayList<Eye>()
@@ -117,6 +266,7 @@ class Face {
     var mouthCover = true
     var skin = 0xFFD9A685.toInt()
     var lips = 0xFFA4544E.toInt()
+    var style = MouthStyle()
     val mouths = ArrayList<Mouth>()
     /** Sound (see [Sounds]) → mouth id. */
     val sounds = LinkedHashMap<String, String>()
@@ -137,7 +287,7 @@ class Face {
 
     fun toJson(): JSONObject = JSONObject().put("eyes", JSONArray().also { a -> eyes.forEach { a.put(it.toJson()) } })
         .also { o -> mouth?.let { o.put("mouth", it.toJson()) } }
-        .put("cover", mouthCover).put("skin", skin).put("lips", lips)
+        .put("cover", mouthCover).put("skin", skin).put("lips", lips).put("style", style.toJson())
         .put("mouths", JSONArray().also { a -> mouths.forEach { a.put(it.toJson()) } })
         .put("sounds", JSONObject().also { o -> sounds.forEach { (k, v) -> o.put(k, v) } })
         .put("looks", JSONArray().also { a -> looks.forEach { a.put(it.toJson()) } })
@@ -149,6 +299,7 @@ class Face {
             o.optJSONArray("eyes")?.let { a -> for (i in 0 until a.length()) eyes += Eye.fromJson(a.getJSONObject(i)) }
             mouth = o.optJSONObject("mouth")?.let { Spot.fromJson(it) }
             mouthCover = o.optBoolean("cover", true); skin = o.optInt("skin", skin); lips = o.optInt("lips", lips)
+            style = MouthStyle.fromJson(o.optJSONObject("style"))
             o.optJSONArray("mouths")?.let { a -> for (i in 0 until a.length()) mouths += Mouth.fromJson(a.getJSONObject(i)) }
             o.optJSONObject("sounds")?.let { so -> so.keys().forEach { k -> sounds[k] = so.getString(k) } }
             o.optJSONArray("looks")?.let { a -> for (i in 0 until a.length()) looks += EyeLook.fromJson(a.getJSONObject(i)) }
@@ -201,22 +352,22 @@ object Sounds {
     fun fallback(k: String): String = when (k) { "AW" -> "AO"; "AY" -> "AA"; "OY" -> "AO"; "ZH" -> "SH"; "JH" -> "CH"; "DH" -> "TH"; "NG" -> "N"; else -> REST }
 }
 
-/** The standard eye expressions: one tap each in the animator, any of them changed or added to per rig. */
+/** The standard eye expressions (brows included): one tap each in the animator, any of them changed or added to per rig. */
 object EyeLooks {
     val ALL = listOf(
         EyeLook("open", "Open (resting)"),
-        EyeLook("blink", "Closed / blink", upper = 1f),
-        EyeLook("happy", "Happy", upper = 0.25f, lower = 0.35f, curve = 0.7f),
-        EyeLook("sad", "Sad", upper = 0.3f, slant = -0.7f),
-        EyeLook("angry", "Angry", upper = 0.35f, lower = 0.1f, slant = 0.8f),
-        EyeLook("surprised", "Surprised", upper = -0.25f, iris = 0.78f),
-        EyeLook("scared", "Scared", upper = -0.2f, lower = -0.1f, slant = -0.4f, iris = 0.7f),
-        EyeLook("sleepy", "Sleepy", upper = 0.62f, lower = 0.1f),
-        EyeLook("squint", "Squint", upper = 0.45f, lower = 0.4f),
-        EyeLook("worried", "Worried", upper = 0.15f, slant = -0.5f),
-        EyeLook("suspicious", "Suspicious", upper = 0.5f, lower = 0.25f, slant = 0.3f),
-        EyeLook("winkL", "Wink (its left eye)", upper = 1f, curve = 0.4f, only = 0),
-        EyeLook("winkR", "Wink (its right eye)", upper = 1f, curve = 0.4f, only = 1),
+        EyeLook("blink", "Closed / blink", upper = 1f, browRaise = -0.05f),
+        EyeLook("happy", "Happy", upper = 0.25f, lower = 0.35f, curve = 0.7f, browRaise = 0.2f),
+        EyeLook("sad", "Sad", upper = 0.3f, slant = -0.7f, browInner = 0.8f, browRaise = 0.05f),
+        EyeLook("angry", "Angry", upper = 0.35f, lower = 0.1f, slant = 0.8f, browInner = -0.9f, browRaise = -0.25f, browSqueeze = 0.7f),
+        EyeLook("surprised", "Surprised", upper = -0.25f, iris = 0.78f, browRaise = 0.9f),
+        EyeLook("scared", "Scared", upper = -0.2f, lower = -0.1f, slant = -0.4f, iris = 0.7f, browRaise = 0.6f, browInner = 0.6f, browSqueeze = 0.3f),
+        EyeLook("sleepy", "Sleepy", upper = 0.62f, lower = 0.1f, browRaise = -0.15f),
+        EyeLook("squint", "Squint", upper = 0.45f, lower = 0.4f, browRaise = -0.3f, browSqueeze = 0.3f),
+        EyeLook("worried", "Worried", upper = 0.15f, slant = -0.5f, browInner = 0.7f, browSqueeze = 0.4f),
+        EyeLook("suspicious", "Suspicious", upper = 0.5f, lower = 0.25f, slant = 0.3f, browRaise = -0.2f, browInner = -0.3f),
+        EyeLook("winkL", "Wink (its left eye)", upper = 1f, curve = 0.4f, only = 0, browRaise = -0.1f),
+        EyeLook("winkR", "Wink (its right eye)", upper = 1f, curve = 0.4f, only = 1, browRaise = -0.1f),
     )
     fun byId(id: String) = ALL.firstOrNull { it.id == id }
 }

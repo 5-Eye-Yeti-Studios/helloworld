@@ -32,7 +32,9 @@ class Picture(val w: Int, val h: Int, val px: IntArray) {
  * (x, y, z, held rigidly by `bone`), each with its place in the picture (u, v: 0–1), and the way the
  * surface faces there (for its light). Drawn after the model, over the parts of it that it lies on.
  */
-class Decal(val bone: Int, val pts: FloatArray, val uv: FloatArray, val tri: IntArray, val pic: Picture, val nx: Float, val ny: Float, val nz: Float, val alpha: Float = 1f)
+class Decal(val bone: Int, val pts: FloatArray, val uv: FloatArray, val tri: IntArray, val pic: Picture, val nx: Float, val ny: Float, val nz: Float, val alpha: Float = 1f,
+            /** How far (metres) behind the nearest surface it may be and still show: it may sink this far into the mesh. */
+            val inset: Float = Render3D.DECAL_BIAS)
 
 /**
  * Draws a posed 3D rig's model: every vertex moved by the bones that hold it (skinned), seen from the
@@ -244,7 +246,7 @@ class Render3D {
         if (NZ < -0.05f) return   // facing away
         val l = (NX * -0.45f + NY * 0.62f + NZ * 0.64f)
         val f = if (look == "flat") 1f else if (look == "cel") (if (l > 0.45f) 1.04f else if (l > -0.1f) 0.84f else 0.66f) else 0.58f + 0.5f * max(0f, l)
-        val pic = d.pic; val bias = DECAL_BIAS
+        val pic = d.pic; val bias = d.inset
         for (t in 0 until d.tri.size / 3) {
             val a = d.tri[t * 3]; val bb = d.tri[t * 3 + 1]; val c = d.tri[t * 3 + 2]
             val area = (X[bb] - X[a]) * (Y[c] - Y[a]) - (X[c] - X[a]) * (Y[bb] - Y[a])

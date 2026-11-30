@@ -39,7 +39,7 @@ object MouthPad {
             top.put(button("UNDO", t.grey) { pad.undo() })
             top.put(button("CLEAR", t.red) { pad.clear() })
             top.put(button("START FROM…", t.purple) {
-                choose("Start from a drawn mouth", MouthArt.STANDARD.map { it.second }) { i -> pad.load(MouthArt.mouth(MouthArt.STANDARD[i].third, w, h, lips)) }
+                choose("Start from a drawn mouth", MouthArt.STANDARD.map { it.second }) { i -> pad.load(MouthArt.mouth(MouthArt.STANDARD[i].third, app.foxbox.rig.face.MouthStyle(), lips, w, h)) }
             })
         }
         root.addView(HorizontalScrollView(a).apply { addView(top) })

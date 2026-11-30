@@ -22,7 +22,7 @@ object FaceFind {
     /** For testing: sees the picture of the head the search worked on (pixels, width, height), and what it chose. */
     var debug: ((IntArray, Int, Int, String) -> Unit)? = null
     /** Where a line of sight first meets the model at rest: the point, the surface's way out there, and the bone that holds it most. */
-    class Hit(val at: V3, val normal: V3, val bone: Int, val dist: Float)
+    class Hit(val at: V3, val normal: V3, val bone: Int, val dist: Float, val u: Float = 0f, val v: Float = 0f, val tri: Int = -1)
 
     /** The first point of the model hit by the line from `from` going `dir` (a unit vector), if any. */
     fun ray(model: Model3D, from: V3, dir: V3, tris: IntArray? = null): Hit? {
@@ -56,7 +56,45 @@ object FaceFind {
         var bone = 0; var bw = -1f
         for (q in 0 until 4) { val w = model.weight[vtx * 4 + q]; if (w > bw) { bw = w; bone = model.bone[vtx * 4 + q].toInt() } }
         val at = from + dir * best
-        return Hit(at, if (n.dot(dir) > 0f) n * -1f else n, bone, best)
+        val tu = model.uv.getOrElse(a * 2) { 0f } * w0 + model.uv.getOrElse(b * 2) { 0f } * bu + model.uv.getOrElse(c * 2) { 0f } * bv
+        val tv = model.uv.getOrElse(a * 2 + 1) { 0f } * w0 + model.uv.getOrElse(b * 2 + 1) { 0f } * bu + model.uv.getOrElse(c * 2 + 1) { 0f } * bv
+        return Hit(at, if (n.dot(dir) > 0f) n * -1f else n, bone, best, tu, tv, bt)
+    }
+
+    /** The model's own colour where a hit landed (its picture there, times its material's colour). */
+    fun colorAt(model: Model3D, pictures: List<app.foxbox.rig.model.Picture?>, h: Hit): Int? {
+        if (h.tri < 0) return null
+        var mat = 0
+        for (pi in 0 until model.parts.size / 3) { val t0 = model.parts[pi * 3]; val tn = model.parts[pi * 3 + 1]; if (h.tri in t0 until t0 + tn) { mat = model.parts[pi * 3 + 2]; break } }
+        val m = model.materials.getOrNull(mat) ?: return null
+        var r = m.color[0]; var g = m.color[1]; var b = m.color[2]
+        pictures.getOrNull(mat)?.let { p ->
+            val uu = h.u - kotlin.math.floor(h.u); val vv = h.v - kotlin.math.floor(h.v)
+            val c = p.px[min(p.h - 1, (vv * p.h).toInt()) * p.w + min(p.w - 1, (uu * p.w).toInt())]
+            r *= ((c shr 16) and 255) / 255f; g *= ((c shr 8) and 255) / 255f; b *= (c and 255) / 255f
+        }
+        return (0xFF shl 24) or ((r * 255).toInt().coerceIn(0, 255) shl 16) or ((g * 255).toInt().coerceIn(0, 255) shl 8) or (b * 255).toInt().coerceIn(0, 255)
+    }
+
+    /**
+     * The skin round a spot (so closed lids match the face): the model's colour sampled in a ring just
+     * outside it, the middle of the samples by brightness (missing the brows, lashes and highlights).
+     */
+    fun skinAround(model: Model3D, pictures: List<app.foxbox.rig.model.Picture?>, s: Spot): Int? {
+        val cols = ArrayList<Int>()
+        val ac = s.across; val up = s.up; val n = s.normal
+        for (k in 0 until 16) {
+            val a = k * Math.PI.toFloat() * 2f / 16
+            for (r in floatArrayOf(0.75f, 0.95f)) {
+                val x = kotlin.math.cos(a) * s.w * r; val y = kotlin.math.sin(a) * s.h * r * 1.2f
+                val from = s.at + ac * x + up * y + n * (s.w * 2f + 0.02f)
+                ray(model, from, n * -1f)?.let { h -> colorAt(model, pictures, h)?.let { cols += it } }
+            }
+        }
+        if (cols.size < 4) return null
+        cols.sortBy { c -> 0.3f * ((c shr 16) and 255) + 0.59f * ((c shr 8) and 255) + 0.11f * (c and 255) }
+        val mid = cols.subList(cols.size / 3, (cols.size * 2 / 3).coerceAtLeast(cols.size / 3 + 1))
+        return (0xFF shl 24) or ((mid.sumOf { (it shr 16) and 255 } / mid.size) shl 16) or ((mid.sumOf { (it shr 8) and 255 } / mid.size) shl 8) or (mid.sumOf { it and 255 } / mid.size)
     }
 
     /** A place on the surface from a hit: facing out of it, up along it as near the body's up as can be, sized w × h metres. */
@@ -64,7 +102,7 @@ object FaceFind {
         val n = h.normal
         var up = V3(0f, 1f, 0f) - n * n.y
         if (up.length() < 1e-3f) up = V3(0f, 0f, -1f) - n * (-n.z)
-        return Spot(bone, h.at, n, up.normal(), w, hgt)
+        return Spot(bone, h.at, n, up.normal(), w, hgt).also { it.depth = hgt * 0.07f; it.inset = hgt * 0.3f }
     }
 
     /**
@@ -112,6 +150,34 @@ object FaceFind {
         val mid = hs[(g / 2) * g + g / 2]
         for (k in hs.indices) hs[k] -= mid
         s.heights = hs
+        refit(s)
+    }
+
+    /**
+     * Fits a smooth, gently curved surface to the measured one round a spot (weighted to its middle):
+     * what its parts lie on, so they follow the face's overall shape but never its polygons.
+     */
+    fun refit(s: Spot) = s.refitted()
+
+    /** Sets an eye's lids to the model's own colour round it (if it takes them from the model). */
+    fun lidsFromModel(model: Model3D, pictures: List<app.foxbox.rig.model.Picture?>, e: Eye) {
+        if (!e.lidsFromModel) return
+        skinAround(model, pictures, e.spot)?.let { e.skin = it }
+    }
+
+    /** A brow colour from the model: the darkest of what's painted just above the eye (its own brow or hair), or a dark brown. */
+    fun browColor(model: Model3D, pictures: List<app.foxbox.rig.model.Picture?>, e: Eye): Int {
+        val s = e.spot; val cols = ArrayList<Int>()
+        for (k in -4..4) for (yy in listOf(0.8f, 1.0f, 1.2f)) {
+            val from = s.at + s.across * (k * s.w * 0.12f) + s.up * (yy * s.h) + s.normal * (s.w * 2f + 0.02f)
+            ray(model, from, s.normal * -1f)?.let { h -> colorAt(model, pictures, h)?.let { cols += it } }
+        }
+        if (cols.size < 4) return 0xFF3A281E.toInt()
+        cols.sortBy { c -> 0.3f * ((c shr 16) and 255) + 0.59f * ((c shr 8) and 255) + 0.11f * (c and 255) }
+        val dark = cols.take((cols.size / 5).coerceAtLeast(1))
+        val c = (0xFF shl 24) or ((dark.sumOf { (it shr 16) and 255 } / dark.size) shl 16) or ((dark.sumOf { (it shr 8) and 255 } / dark.size) shl 8) or (dark.sumOf { it and 255 } / dark.size)
+        // a brow is darker than the skin it's on
+        return MouthArt.shade(c, 0.75f)
     }
 
     /** What finding the face came up with, and how sure it is of each part. */
@@ -264,7 +330,7 @@ object FaceFind {
         val mwPx = (mouthMark?.w?.times(1.25f) ?: (sepPx * 0.85f)).coerceIn(sepPx * 0.5f, sepPx * 1.3f)
         val mouth = hitAt(cxp, my)?.let { h -> spot(h, mwPx / sc, mwPx / sc * 0.5f, head) }
         val lips = mouthMark?.col?.let { c -> MouthArt.shade(c, 1.25f) } ?: MouthArt.shade(mix(skin, 0xFFB04050.toInt(), 0.45f), 0.95f)
-        eyes.forEach { bake(model, it.spot) }
+        eyes.forEach { bake(model, it.spot); lidsFromModel(model, pictures, it); it.brow.color = browColor(model, pictures, it) }
         mouth?.let { bake(model, it) }
         return Found(eyes, mouth, found, mouthMark != null, skin, lips)
     }
@@ -274,7 +340,7 @@ object FaceFind {
         val h = ray(model, from, dir) ?: return null
         val w = like?.spot?.w ?: 0.03f
         val e = Eye(spot(h, w, like?.spot?.h ?: w * 0.62f, bone ?: like?.spot?.bone ?: h.bone))
-        like?.let { o -> e.iris = o.iris; e.white = o.white; e.skin = o.skin; e.lash = o.lash; e.irisSize = o.irisSize; e.cover = o.cover }
+        like?.let { o -> e.copyLook(o); e.spot.depth = o.spot.depth; e.spot.inset = o.spot.inset }
         bake(model, e.spot)
         return e
     }
