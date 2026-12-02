@@ -13,12 +13,22 @@ struct FiveEyeYetiApp: App {
     }
 }
 
-/// Title screen, then the studio.
+/// Title screen, then the projects, then the studio.
 struct RootView: View {
+    enum Screen { case title, projects, studio(String, [String]) }
     // `-studio` (used by the CI screenshot) opens straight into the studio
-    @State private var inStudio = ProcessInfo.processInfo.arguments.contains("-studio")
+    @State private var screen: Screen = ProcessInfo.processInfo.arguments.contains("-studio") ? .studio("Demo", ["gusts", "minds", "hollows"]) : .title
     var body: some View {
-        if inStudio { StudioView() } else { TitleView { inStudio = true } }
+        switch screen {
+        case .title: TitleView { screen = .projects }
+        case .projects:
+            ProjectsView { name, isNew in
+                if isNew { IosStudio.shared.resetAll(); ProjectStore.save(name, blocks: ["gusts", "minds"]); screen = .studio(name, ["gusts", "minds"]) }
+                else { screen = .studio(name, ProjectStore.open(name)) }
+            }
+        case .studio(let name, let blocks):
+            StudioView(project: name, blocks: blocks) { screen = .projects }
+        }
     }
 }
 

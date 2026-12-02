@@ -5,7 +5,11 @@ import Shared
 /// the chord buttons (or the pads on Pickup and Minds), with the transport and
 /// tempo along the top. The same Kotlin engines as the Android app make the sound.
 struct StudioView: View {
+    let project: String
+    @State var blocks: [String]
+    let close: () -> Void
     private let audio = IosAudio.shared
+    private let st = IosStudio.shared
     @State private var block = "gusts"
     @State private var playing = false
     @State private var bpm: Float = IosAudio.shared.bpm
@@ -13,8 +17,16 @@ struct StudioView: View {
     @State private var octave = 0
     @State private var scale = 0
     @State private var seventh = false
+    @State private var steps = false
+    @State private var drawer = false
+    @State private var adding = false
+    @Environment(\.scenePhase) private var phase
+    private let saver = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
 
-    private var ids: [String] { audio.engineIds() }
+    init(project: String, blocks: [String], close: @escaping () -> Void) {
+        self.project = project; self._blocks = State(initialValue: blocks); self.close = close
+        self._block = State(initialValue: blocks.first ?? "gusts")
+    }
 
     var body: some View {
         ZStack {
@@ -23,39 +35,65 @@ struct StudioView: View {
                 topBar
                 HStack(spacing: 6) {
                     rail
-                    XYPad(block: block).aspectRatio(1, contentMode: .fit)
-                    if audio.isPads(id: block) {
-                        PadGrid(block: block)
+                    if steps {
+                        if st.isDrums(id: block) { DrumGrid(block: block) } else if st.hasNoteSeq(id: block) { NoteGrid(block: block) } else { Text("This block has no step sequencer.").font(Look.body(16)).foregroundColor(Look.hi).frame(maxWidth: .infinity) }
                     } else {
-                        ChordColumn(block: block, root: $root, octave: $octave, scale: $scale, seventh: $seventh)
+                        XYPad(block: block).aspectRatio(1, contentMode: .fit)
+                        if audio.isPads(id: block) {
+                            PadGrid(block: block)
+                        } else {
+                            ChordColumn(block: block, root: $root, octave: $octave, scale: $scale, seventh: $seventh)
+                        }
                     }
                 }
             }
             .padding(8)
         }
-        .onAppear { audio.setActive(ids: [block]) }
-        .onChange(of: block) { b in audio.setActive(ids: [b]) }
-    }
-
-    private var topBar: some View {
-        HStack(spacing: 6) {
-            Text("5 EYE YETI").font(Look.head(11)).foregroundColor(Look.ink).padding(.horizontal, 10).frame(minHeight: 38).plate(Look.faceD)
-            Key(title: "▶\u{FE0E}", color: Look.green, on: playing) { audio.play(); playing = true }
-            Key(title: "■\u{FE0E}", color: Look.red) { audio.stop(); playing = false }
-            TimelineView(.periodic(from: .now, by: 0.1)) { _ in
-                Text(audio.position()).font(Look.body(14)).foregroundColor(Look.ink).frame(width: 80, height: 38).plate(Look.faceD)
-            }
-            Stepper5(label: "BPM", value: "\(Int(bpm))") { d in bpm = max(40, min(220, bpm + Float(d))); audio.bpm = bpm }.frame(width: 110)
-            Spacer()
-            Text(audio.title(id: block)).font(Look.head(10)).foregroundColor(.white)
+        .onAppear { audio.setActive(ids: blocks); bpm = audio.bpm }
+        .onChange(of: blocks) { b in audio.setActive(ids: b); save() }
+        .onReceive(saver) { _ in save() }
+        .onChange(of: phase) { p in if p != .active { save() } }
+        .fullScreenCover(isPresented: $drawer) { SoundDrawer(block: block) { drawer = false; save() } }
+        .fullScreenCover(isPresented: $adding) {
+            BlockPicker(have: blocks, pick: { id in blocks.append(id); block = id; adding = false }, cancel: { adding = false })
         }
     }
 
-    /// One key per block, down the left like the Android rail.
+    private func save() { if project != "Demo" { ProjectStore.save(project, blocks: blocks) } }
+
+    private var topBar: some View {
+        HStack(spacing: 6) {
+            Key(title: "◀\u{FE0E}", color: Look.purple) { audio.stop(); save(); close() }
+            Key(title: "▶\u{FE0E}", color: Look.green, on: playing) { audio.play(); playing = true }
+            Key(title: "■\u{FE0E}", color: Look.red) { audio.stop(); playing = false }
+            TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+                Text(audio.position()).font(Look.body(14)).foregroundColor(Look.ink).frame(width: 70, height: 38).plate(Look.faceD)
+            }
+            Stepper5(label: "BPM", value: "\(Int(bpm))") { d in bpm = max(40, min(220, bpm + Float(d))); audio.bpm = bpm }.frame(width: 104)
+            Key(title: steps ? "STEPS" : "PLAY", color: Look.yellow, on: steps) { steps.toggle() }
+            Key(title: "SOUND", color: Look.purple) { drawer = true }
+            Spacer()
+            Text(project).font(Look.body(13)).foregroundColor(Look.hi).lineLimit(1)
+        }
+    }
+
+    /// The session's blocks down the left, like the Android rail; + adds one (up to six), hold one to take it out.
     private var rail: some View {
-        VStack(spacing: 4) {
-            ForEach(Array(ids.enumerated()), id: \.element) { k, id in
-                Key(title: audio.title(id: id), color: Look.accent(k), on: id == block, minWidth: 96) { block = id }
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 4) {
+                ForEach(Array(blocks.enumerated()), id: \.element) { k, id in
+                    Key(title: audio.title(id: id), color: Look.accent(k), on: id == block, minWidth: 96) { block = id }
+                        .contextMenu {
+                            if blocks.count > 1 {
+                                Button("Take \(audio.title(id: id)) out", role: .destructive) {
+                                    audio.allOff(id: id); blocks.removeAll { $0 == id }; if block == id { block = blocks.first ?? "gusts" }
+                                }
+                            }
+                        }
+                }
+                if blocks.count < 6 {   // a session holds up to six blocks, as on Android
+                    Key(title: "+", color: Look.green, minWidth: 96) { adding = true }
+                }
             }
         }
         .frame(width: 104)
@@ -166,12 +204,12 @@ struct ChordKey: View {
     }
 }
 
-/// Pickup's 16 pads or Minds' drums: pad 1 bottom left, like the hardware.
+/// Pickup's 16 pads, or Minds' and Hollows' eight drums: pad 1 bottom left, like the hardware.
 struct PadGrid: View {
     let block: String
     private let audio = IosAudio.shared
     var body: some View {
-        let n = block == "minds" ? 8 : 16
+        let n = (block == "minds" || block == "hollows") ? 8 : 16
         let rows = n / 4
         VStack(spacing: 6) {
             ForEach((0..<rows).reversed(), id: \.self) { r in
