@@ -1,4 +1,4 @@
-# Builds the iOS version of 5 Eye Yeti for the iOS Simulator (no signing needed),
+# Builds the iOS versions of 5 Eye Yeti and Little Eye Yeti for the iOS Simulator (no signing needed),
 # runs it in a simulator and takes screenshots. Download "5IY-ios-simulator"
 # from the run's Artifacts. A signed build for real iPhones needs an Apple
 # Developer account (see ios/README.md).
@@ -39,12 +39,15 @@ jobs:
           brew install xcodegen
           xcodegen generate
 
-      - name: Build for the iOS Simulator
+      - name: Build both apps for the iOS Simulator
         run: |
-          xcodebuild -project ios/FiveEyeYeti.xcodeproj -scheme FiveEyeYeti -configuration Debug \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -40
-          test -d build/Build/Products/Debug-iphonesimulator/FiveEyeYeti.app
+          set -o pipefail
+          for APP in FiveEyeYeti LittleEyeYeti; do
+            xcodebuild -project ios/FiveEyeYeti.xcodeproj -scheme $APP -configuration Debug \
+              -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|warning: unre|BUILD (SUCCEEDED|FAILED)" | head -60
+            test -d build/Build/Products/Debug-iphonesimulator/$APP.app
+          done
 
       - name: Run it in simulators and take screenshots (beta check)
         if: inputs.simulators == true
@@ -70,8 +73,16 @@ jobs:
             xcrun simctl terminate "$UDID" app.foxbox.fiveeyeyeti
             xcrun simctl launch "$UDID" app.foxbox.fiveeyeyeti -studio; sleep 8
             xcrun simctl io "$UDID" screenshot "shots/$NAME-studio.png"
-            xcrun simctl spawn "$UDID" log show --last 3m --predicate 'process == "FiveEyeYeti"' --style compact | grep -iE "error|fault|crash" | tail -60 > "shots/$NAME-errors.txt" || true
-            ls ~/Library/Logs/DiagnosticReports/ 2>/dev/null | grep -i FiveEyeYeti > "shots/$NAME-crashes.txt" || true
+            xcrun simctl terminate "$UDID" app.foxbox.fiveeyeyeti
+            # Little Eye Yeti: its three pages
+            xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/LittleEyeYeti.app
+            for P in 0 1 2; do
+              xcrun simctl launch "$UDID" app.foxbox.littleeyeyeti -page $P; sleep 6
+              xcrun simctl io "$UDID" screenshot "shots/$NAME-kids-$P.png"
+              xcrun simctl terminate "$UDID" app.foxbox.littleeyeyeti
+            done
+            xcrun simctl spawn "$UDID" log show --last 5m --predicate 'process == "FiveEyeYeti" OR process == "LittleEyeYeti"' --style compact | grep -iE "error|fault|crash" | tail -60 > "shots/$NAME-errors.txt" || true
+            ls ~/Library/Logs/DiagnosticReports/ 2>/dev/null | grep -iE "FiveEyeYeti|LittleEyeYeti" > "shots/$NAME-crashes.txt" || true
             xcrun simctl shutdown "$UDID"
           done < devices.txt
 
@@ -88,13 +99,16 @@ jobs:
 
       - name: Package
         run: |
-          cd build/Build/Products/Debug-iphonesimulator && zip -qr "$GITHUB_WORKSPACE/5IY-ios-simulator.zip" FiveEyeYeti.app
+          cd build/Build/Products/Debug-iphonesimulator
+          zip -qr "$GITHUB_WORKSPACE/5IY-ios-simulator.zip" FiveEyeYeti.app
+          zip -qr "$GITHUB_WORKSPACE/little-eye-yeti-ios-simulator.zip" LittleEyeYeti.app
 
       - uses: actions/upload-artifact@v4
         with:
           name: 5IY-ios-simulator
           path: |
             5IY-ios-simulator.zip
+            little-eye-yeti-ios-simulator.zip
             shots/
 
   # Beta: a signed build uploaded to TestFlight. Runs only when started by hand (Actions → iOS app →
@@ -145,11 +159,7 @@ jobs:
           brew install xcodegen
           (cd ios && xcodegen generate)
           AUTH="-allowProvisioningUpdates -authenticationKeyPath $RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8 -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID"
-          xcodebuild -project ios/FiveEyeYeti.xcodeproj -scheme FiveEyeYeti -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath build/FiveEyeYeti.xcarchive \
-            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=${{ github.run_number }} \
-            $AUTH archive | tail -30
-          cat > build/export.plist <<PLIST
+          cat > build-export.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
@@ -159,6 +169,13 @@ jobs:
             <key>signingStyle</key><string>automatic</string>
           </dict></plist>
           PLIST
-          xcodebuild -exportArchive -archivePath build/FiveEyeYeti.xcarchive -exportOptionsPlist build/export.plist \
-            -exportPath build/export $AUTH | tail -30
-          echo "Uploaded build ${{ github.run_number }} to App Store Connect: it appears in TestFlight once Apple has processed it."
+          # both apps: 5 Eye Yeti and Little Eye Yeti (each needs its own app in App Store Connect)
+          for APP in FiveEyeYeti LittleEyeYeti; do
+            xcodebuild -project ios/FiveEyeYeti.xcodeproj -scheme $APP -configuration Release \
+              -destination 'generic/platform=iOS' -archivePath build/$APP.xcarchive \
+              DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+              $AUTH archive | tail -30
+            xcodebuild -exportArchive -archivePath build/$APP.xcarchive -exportOptionsPlist build-export.plist \
+              -exportPath build/export-$APP $AUTH | tail -30 || echo "$APP wasn't uploaded (is it created in App Store Connect?)"
+          done
+          echo "Uploaded build ${{ github.run_number }} of each app to App Store Connect: they appear in TestFlight once Apple has processed them."

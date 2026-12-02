@@ -1,5 +1,6 @@
 package app.fiveiy.kids
 
+import app.foxbox.kids.Instrument
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint

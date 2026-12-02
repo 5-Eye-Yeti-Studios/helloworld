@@ -26,6 +26,7 @@ kotlin {
             languageSettings.optIn("kotlin.ExperimentalStdlibApi")
             languageSettings.optIn("kotlinx.cinterop.ExperimentalForeignApi")
             languageSettings.optIn("kotlin.experimental.ExperimentalNativeApi")
+            languageSettings.optIn("kotlinx.cinterop.BetaInteropApi")
         }
         // Android provides org.json at run time; the JVM build only compiles against it.
         jvmMain.dependencies { compileOnly("org.json:json:20240303") }
