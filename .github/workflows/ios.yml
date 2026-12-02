@@ -31,7 +31,7 @@ jobs:
 
       - name: Build the shared sound core (Kotlin Multiplatform → Shared.xcframework)
         working-directory: android
-        run: ./gradlew --no-daemon :shared:assembleSharedDebugXCFramework -Pkotlin.apple.xcodeCompatibility.nowarn=true
+        run: ./gradlew --no-daemon --configure-on-demand :shared:assembleSharedDebugXCFramework -Pkotlin.apple.xcodeCompatibility.nowarn=true
 
       - name: Generate the Xcode project
         working-directory: ios
@@ -149,7 +149,7 @@ jobs:
         if: steps.keys.outputs.ready == 'true'
         working-directory: android
         run: |
-          ./gradlew --no-daemon :shared:assembleSharedReleaseXCFramework -Pkotlin.apple.xcodeCompatibility.nowarn=true
+          ./gradlew --no-daemon --configure-on-demand :shared:assembleSharedReleaseXCFramework -Pkotlin.apple.xcodeCompatibility.nowarn=true
           # the Xcode project links the framework from the debug folder; put the optimised one there
           rm -rf shared/build/XCFrameworks/debug && cp -R shared/build/XCFrameworks/release shared/build/XCFrameworks/debug
 
