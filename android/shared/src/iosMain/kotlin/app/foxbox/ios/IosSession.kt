@@ -92,7 +92,7 @@ object IosSession : SessionHost {
         if (frames < SR / 2) { message("The song was too short to keep"); return }
         val dir = "$documents/Songs"
         NSFileManager.defaultManager.createDirectoryAtPath(dir, true, null, null)
-        val file = "$dir/${session.name.replace('/', '_')} ${platform.Foundation.NSDate().timeIntervalSince1970.toLong() % 1000000}.wav"
+        val file = "$dir/${session.name.replace('/', '_')} ${platform.posix.time(null) % 1000000}.wav"
         val bytes = ByteArray(44 + frames * 4)
         fun i32(at: Int, v: Int) { for (k in 0 until 4) bytes[at + k] = (v shr (8 * k)).toByte() }
         fun i16(at: Int, v: Int) { bytes[at] = v.toByte(); bytes[at + 1] = (v shr 8).toByte() }
