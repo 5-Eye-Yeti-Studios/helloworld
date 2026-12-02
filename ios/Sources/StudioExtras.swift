@@ -30,7 +30,7 @@ struct SoundDrawer: View {
                             Key(title: s, color: Look.accent(i), on: i == section) {
                                 section = i
                                 // Hollows: an instrument's tab picks that instrument
-                                if block == "hollows", s.hasPrefix("Instrument "), let n = Int(s.dropFirst(11)) { slot = n - 1; st.hollowsChosen = Int32(slot) }
+                                if block == "hollows", s.hasPrefix("Instrument "), let n = Int(s.dropFirst(11).prefix(while: { $0.isNumber })) { slot = n - 1; st.hollowsChosen = Int32(slot) }
                             }
                         }
                     }
@@ -40,7 +40,7 @@ struct SoundDrawer: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 8)], spacing: 8) {
                         ForEach(ids, id: \.self) { pid in ParamRow(block: block, pid: pid, tick: tick) }
                     }
-                    if block == "hollows" { Text("Instrument \(slot + 1) — Character: " + st.hollowsCharacter(slot: Int32(slot))).font(Look.body(13)).foregroundColor(Look.hi).padding(.top, 6) }
+                    if block == "hollows" { Text("Instrument \(slot + 1) — Character: " + st.hollowsCharacter(slot: Int32(slot)) + "\nEvery hit lands on what's still ringing: play a ride fast and the wash builds up, changing the next hit. Hold a step in the grid for the second hit (" + st.hollowsAltName(slot: Int32(slot)) + ").").font(Look.body(13)).foregroundColor(Look.hi).padding(.top, 6) }
                 }
             }
             .padding(12)
@@ -106,11 +106,12 @@ struct ParamRow: View {
 }
 
 /// The drum grid (Minds, Hollows): a row per drum, 16 steps. Minds: tap on/off. Hollows: tap for
-/// soft, medium, loud, off. The playhead shows while playing.
+/// soft, medium, loud, off; hold a step for the instrument's second hit (a dot marks it). The playhead shows while playing.
 struct DrumGrid: View {
     let block: String
     private let st = IosStudio.shared
     @State private var tick = 0
+    @State private var downAt: Date?
     var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: 4) {
@@ -144,13 +145,17 @@ struct DrumGrid: View {
                                 } else if block == "minds" && st.mindsGenerated(r: Int32(r), s: Int32(s)) {
                                     ctx.fill(Path(ellipseIn: CGRect(x: cell.midX - 3, y: cell.midY - 3, width: 6, height: 6)), with: .color(Look.hi.opacity(0.6)))
                                 }
+                                if st.stepAlt(id: block, r: Int32(r), s: Int32(s)) && v > 0 {
+                                    ctx.fill(Path(CGRect(x: cell.minX + 2, y: cell.minY + 2, width: 6, height: 6)), with: .color(.white))
+                                }
                                 if s == play { ctx.fill(Path(CGRect(x: cell.minX, y: cell.minY, width: cell.width, height: 3)), with: .color(Look.yellow)) }
                             }
                         }
                         _ = tick
                     }
                 }
-                .gesture(DragGesture(minimumDistance: 0).onEnded { v in
+                .gesture(DragGesture(minimumDistance: 0).onChanged { _ in if downAt == nil { downAt = Date() } }.onEnded { v in
+                    let held = Date().timeIntervalSince(downAt ?? Date()) > 0.45; downAt = nil
                     let rows = Int(st.rows(id: block)), label: CGFloat = 76
                     let p = v.location
                     let r = Int(p.y / (geo.size.height / CGFloat(rows)))
@@ -158,7 +163,8 @@ struct DrumGrid: View {
                     if p.x < label { IosAudio.shared.noteOn(id: block, key: Int32(0x1400_0000 + r), note: Int32(36 + r), vel: 0.85); IosAudio.shared.noteOff(id: block, key: Int32(0x1400_0000 + r)); return }
                     let s = Int((p.x - label) / ((geo.size.width - label) / 16))
                     guard s >= 0 && s < 16 else { return }
-                    st.tapStep(id: block, r: Int32(r), s: Int32(s)); tick += 1
+                    if held && block == "hollows" { st.holdStep(id: block, r: Int32(r), s: Int32(s)) } else { st.tapStep(id: block, r: Int32(r), s: Int32(s)) }
+                    tick += 1
                 })
             }
         }

@@ -136,20 +136,41 @@ Every block has an **amp envelope** and a **filter with its own envelope**.
   timpani), **snare drum** (the skin plus buzzing wires), **hand drum** (conga,
   bongo, tabla), **wood** (marimba bar with its tube, or a wood block), **metal
   bar** (glockenspiel, vibes), **bell** (a bell's partials or a cowbell's
-  clank), **cymbal** (hats, ride, crash, with sizzle) and **shaker** (beads in
-  a shell)
-- every sound comes from the struck thing's own ringing frequencies (its
-  modes), each dying at its own rate: **Pitch**, **Ring** (time to silence),
-  **Brightness**, **Mallet** (soft felt to a hard stick, and harder when hit
-  harder), **Where struck** (middle to edge), **Pitch drop** (a skin starts
-  tight and settles) and **Character** (shell, snare wires, tuning, tube,
-  sizzle or beads, depending on the model), plus level and pan
-- **Make it a…** sets an instrument from 21 recipes; **Kits…** loads all eight
-  (Wooden kit, Hand percussion, Mallets, Junkyard)
+  clank), **cymbal** (hats, ride, crash, china, splash) and **shaker** (beads
+  in a shell)
+- **every hit lands on what is still ringing.** Each instrument is a body that
+  keeps vibrating, and a new strike pushes into that motion instead of
+  starting fresh. Play a ride fast and its low ringing spreads into a roaring
+  **wash** that builds hit after hit, so the next stroke sounds different from
+  the first; strike a ringing tom and it reinforces or fights what's there
+- the settings come in four groups, each explained on screen:
+  - **Strike**: what hits it (**stick, felt mallet, brush, hand, rods**), how
+    hard (harder is brighter too), where (a skin's middle is deep and short,
+    towards the edge rings with more overtones, worked out from the real mode
+    shapes), **variation** from hit to hit, and the **second hit**
+  - **Body**: pitch and character, a skin's **bottom head** and its tuning
+    (lower than the top and the drum bends and sings), how much the **shell**
+    rings, and for cymbals the number of overtones, **thickness** and
+    **hammered or cast**
+  - **Ring**: ring time, how long the highs last, **muffling**, pitch that
+    falls as a loud hit settles, **wash**, **hi-hat pairs** (two hats sharing
+    one pair of cymbals, with how **open** each is, so a closed hit chokes an
+    open one) and **sympathy** (it rings along with the rest of the kit: snare
+    wires buzz when the kick plays)
+  - **Heard**: level, pan, stereo width and **close mic to room**
+- the whole kit: tuning, damping, drive, and a **room** (size and level of the
+  early reflections)
+- **second hits**: rimshot, cross-stick, the **bell** of a ride, the **edge**
+  of a crash, **choke** (a hand grabs the cymbal), flam and buzz roll. Hold a
+  step in the grid to switch it to the second hit (a dot marks it); keys
+  G#2–D#3 play them
+- **Make it a…** sets an instrument from 28 recipes (including jazz and sizzle
+  rides, china, splash, pedal hat, brush snare); **Kits…** loads all eight
+  (Wooden kit, Jazz kit, Hand percussion, Mallets, Junkyard)
 - a 16-step grid (tap a step for soft, medium, loud, off), swing and **Human
   feel** (a player's small timing, strength and position changes)
-- closed hats choke open ones; keys C2–G2 play the eight, any other key plays
-  the chosen instrument at that pitch (marimba, bells and tabla are melodic)
+- keys C2–G2 play the eight, any other key plays the chosen instrument at that
+  pitch (marimba, bells and tabla are melodic)
 
 **Pickup** (a 16-pad sampler):
 - **Load to pad** and **● Rec** to pad

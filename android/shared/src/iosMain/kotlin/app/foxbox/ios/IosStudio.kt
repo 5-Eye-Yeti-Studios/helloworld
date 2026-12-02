@@ -64,6 +64,10 @@ object IosStudio {
     fun step(id: String, r: Int, s: Int): Float = if (id == "hollows") Core.hollows.pattern[r][s] else Core.minds.pattern[r][s]
     /** Minds: on/off. Hollows: soft, medium, loud, off. */
     fun tapStep(id: String, r: Int, s: Int) { if (id == "hollows") Core.hollows.cycleStep(r, s) else Core.minds.toggleStep(r, s) }
+    /** Hollows: is this step the instrument's second hit (a rimshot, the bell, a choke…)? Holding a step switches it. */
+    fun stepAlt(id: String, r: Int, s: Int): Boolean = id == "hollows" && Core.hollows.alt[r][s]
+    fun holdStep(id: String, r: Int, s: Int) { if (id == "hollows") Core.hollows.toggleAlt(r, s) }
+    fun hollowsAltName(slot: Int): String = Hollows.ALTS[Core.hollows.slots[slot].alt.index]
     fun clearGrid(id: String) { if (id == "hollows") Core.hollows.clear() else Core.minds.clear() }
     fun playStep(id: String): Int = if (!Core.transport.playing) -1 else if (id == "hollows") Core.hollows.currentStep else Core.minds.currentStep
     /** The generative layer (Minds only): how much is mixed in, a new one, keep it. */
