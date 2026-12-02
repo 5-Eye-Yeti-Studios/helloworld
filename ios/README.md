@@ -1,4 +1,4 @@
-# 5 Eye Yeti for iOS
+# 5 Eye Yeti and Little Eye Yeti for iOS
 
 The iOS app shares its sound core with the Android app: the engines, the
 sequencer, the transport and the flowers live in the Kotlin Multiplatform module
@@ -19,7 +19,7 @@ Pick a simulator and run. To run on your own iPhone, choose your team under
 Signing & Capabilities (a free Apple ID works for 7-day installs; TestFlight and
 the App Store need a paid Apple Developer account).
 
-CI (`.github/workflows/iOS app`) builds it for the simulator on every push and
+CI (the *iOS app* workflow, started by hand) builds both apps for the simulator and
 uploads the app plus screenshots.
 
 ## TestFlight beta
@@ -44,14 +44,67 @@ processes it (usually 10 to 30 minutes). External testers need a one-time beta r
 The app declares no tracking and no data collection (`Resources/PrivacyInfo.xcprivacy`)
 and no non-exempt encryption, so uploads don't stop at export-compliance questions.
 
-## What's in this first version
+## What's in 5 Eye Yeti on the iPhone
 
-- Title screen, then the studio: every block on the rail, the XY pad, key /
-  octave / scale and the chord buttons (hold to play), pads for Pickup and Minds,
-  play / stop and tempo.
-- Same engines and sound as Android (Gusts, Reflections, Leaves, Minds, Bumble,
-  Pickup), mixed with the same flower rack, reverb and limiter.
+The studio runs on the same shared code as Android. The mixer (`Mixer`) and the
+studio's logic (`Session`) are in `android/shared/.../session`, so the sound and
+the behaviour match. Projects use the same `project.json` as Android.
 
-Still to port from Android: projects and saving, the Jam / Clips bar and
-recording, the sound drawer and presets, sequencers, Pickup's banks and chops,
-Flowers, the Clip Launcher (and the eye, and the hall), audio tracks, MIDI.
+- **Projects:** new, open, rename, duplicate and delete. They save on their own
+  to Documents/Projects, which shows in the Files app.
+- **Blocks:** up to six in a session: Gusts, Reflections, Leaves, Minds, Bumble,
+  Pickup and Hollows. Hold a block to move it or take it out.
+- **Playing:** the XY pad, plus key, octave, scale and 7th with the chord buttons
+  (a running step sequence follows the chord). Pads for Pickup, Minds and Hollows.
+  MIDI keyboards over USB, Bluetooth or network play the block in front.
+- **SOUND:** every setting of the block, section by section, and its factory
+  presets. Hollows adds its kits, instruments and "Make it a…".
+- **STEPS:** the drum grids for Minds (with its generative layer) and Hollows (soft,
+  medium, loud), and the melodic step sequencer.
+- **Clip bar:** Jam loops or Clips, the loop length, and ● to record. Each clip can
+  be played, sent to the Clip Launcher, set to a length, renamed or deleted.
+- **LAUNCHER:** a column per block and per track. Tap to queue, then ▶ plays the
+  scene (on the next loop if already playing). Hold an item for its volume, pan,
+  mute or to lay it to rest. Planted flowers colour clips through daisy chains.
+- **FLOWERS:** the effect flowers. Shape every setting, audition one on everything,
+  set its bloom, and plant it in the launcher.
+- **MIXER:**
+  - every block's level, mute and inserts: pitch correct, filter, compressor and
+    multiband with sidechain, Wraith and flower effects;
+  - the three audio tracks: arm, monitor, input, level, inserts and strip, and
+    ● to record takes after a two-bar count-in;
+  - the master strip and the metronome;
+  - **RECORD SONG**, which records the whole mix while playing and offers to
+    share it (it's saved in Documents/Songs).
+- **Samples:** Reflections and Leaves load a sound from Files (any audio iOS
+  reads) or record one from the microphone. Hold a Pickup pad to load a sound,
+  record one, chop it across the pads (equal, at each hit, by beat, half beat or
+  bar) or go back to the kit.
+
+Android only, for now:
+- the Fire Escape arrangement;
+- amp models on the tracks (they need their own native library);
+- jamming over the internet;
+- Noodle Forge and the tuner;
+- the radio and the notebook;
+- Pickup's saved banks.
+
+## Little Eye Yeti (ages 5–10)
+
+The second app in the project (scheme `LittleEyeYeti`). It has the same synth,
+drums, sampler and silly effects as on Android, now in the shared code
+(`android/shared/.../kids`):
+
+- three tabs;
+- the TV effects pad (it springs back home);
+- the filter and pitch sliders and the envelope;
+- eight big keys or pads you can play with several fingers at once;
+- the root note;
+- recording for the sampler: a count-in, then it stops after 3 quiet seconds or
+  at 10 seconds, and the take is trimmed and evened out.
+
+Its settings and the last recording are kept between launches. It asks for the
+microphone only when ● is tapped.
+
+For TestFlight, create a second app in App Store Connect with the bundle ID
+`app.foxbox.littleeyeyeti`. The same workflow uploads both apps.
