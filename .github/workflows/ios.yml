@@ -111,6 +111,50 @@ jobs:
             little-eye-yeti-ios-simulator.zip
             shots/
 
+  # Unsigned .ipa files for real iPhones and iPads, to install with Sideloadly (or AltStore): the
+  # sideloading tool signs them with your own Apple ID. Download "5IY-ipa" from the run's Artifacts.
+  ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the shared sound core (optimised, for devices)
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon --configure-on-demand :shared:assembleSharedReleaseXCFramework -Pkotlin.apple.xcodeCompatibility.nowarn=true
+          # the Xcode project links the framework from the debug folder; put the optimised one there
+          rm -rf shared/build/XCFrameworks/debug && cp -R shared/build/XCFrameworks/release shared/build/XCFrameworks/debug
+
+      - name: Build both apps for iPhone without signing, and pack them as .ipa
+        run: |
+          set -o pipefail
+          brew install xcodegen
+          (cd ios && xcodegen generate)
+          mkdir -p ipa
+          for APP in FiveEyeYeti LittleEyeYeti; do
+            xcodebuild -project ios/FiveEyeYeti.xcodeproj -scheme $APP -configuration Release \
+              -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+              CURRENT_PROJECT_VERSION=${{ github.run_number }} build 2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)" | head -60
+            test -d build/Build/Products/Release-iphoneos/$APP.app
+            rm -rf Payload && mkdir Payload
+            cp -R build/Build/Products/Release-iphoneos/$APP.app Payload/
+            zip -qry "ipa/$APP.ipa" Payload
+          done
+          ls -la ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 5IY-ipa
+          path: ipa/*.ipa
+
   # Beta: a signed build uploaded to TestFlight. Runs only when started by hand (Actions → iOS app →
   # Run workflow) and the App Store Connect secrets are set (see ios/README.md, "TestFlight beta").
   testflight:
