@@ -5,6 +5,7 @@ import Shared
 /// the Android sound drawer. Hollows adds its kits, its eight instruments and "make it a…".
 struct SoundDrawer: View {
     let block: String
+    var title: String? = nil
     let done: () -> Void
     private let st = IosStudio.shared
     @State private var section = 0
@@ -17,11 +18,12 @@ struct SoundDrawer: View {
             Look.night.ignoresSafeArea()
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text(IosAudio.shared.title(id: block).uppercased() + " · SOUND").font(Look.head(12)).foregroundColor(.white)
+                    Text((title ?? IosAudio.shared.title(id: block) + " · sound").uppercased()).font(Look.head(12)).foregroundColor(.white)
                     Spacer()
                     Key(title: "DONE", color: Look.green, on: true) { done() }
                 }
                 if block == "hollows" { hollowsBar }
+                if !IosStudio.shared.blockTypes().filter({ $0 == block }).isEmpty && !StudioModel.shared.s.presetNames(blockId: block).isEmpty { presetsBar }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
                         ForEach(Array(sections.enumerated()), id: \.offset) { i, s in
@@ -43,6 +45,13 @@ struct SoundDrawer: View {
             }
             .padding(12)
         }
+    }
+
+    /// The block's factory sounds (the same as on Android).
+    private var presetsBar: some View {
+        Menu {
+            ForEach(Array(StudioModel.shared.s.presetNames(blockId: block).enumerated()), id: \.offset) { i, n in Button(n) { StudioModel.shared.s.applyPreset(blockId: block, i: Int32(i)); tick += 1 } }
+        } label: { Text("PRESETS…").font(Look.body(15)).foregroundColor(Look.ink).padding(.horizontal, 12).frame(minHeight: 38).plate() }
     }
 
     private var hollowsBar: some View {

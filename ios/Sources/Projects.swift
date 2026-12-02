@@ -1,43 +1,33 @@
 import SwiftUI
 import Shared
 
-/// Projects on the iPhone: each is a JSON file (the blocks, the tempo, every block's sound and
-/// patterns) in the app's Documents/Projects folder, so it also shows in the Files app.
+/// Projects on the iPhone: each is a folder in Documents/Projects (project.json, the same as Android's,
+/// with samples/ and takes/ beside it), so it also shows in the Files app.
 enum ProjectStore {
     static var folder: URL {
-        let d = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Projects", isDirectory: true)
+        let d = URL(fileURLWithPath: IosSession.shared.projectsFolder(), isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }
-    static func url(_ name: String) -> URL { folder.appendingPathComponent(safe(name) + ".json") }
+    static func url(_ name: String) -> URL { folder.appendingPathComponent(safe(name), isDirectory: true) }
     static func safe(_ name: String) -> String {
         let s = name.trimmingCharacters(in: .whitespaces).components(separatedBy: CharacterSet(charactersIn: "/\\:?*\"<>|")).joined(separator: "_")
         return s.isEmpty ? "Project" : s
     }
     /// The projects, newest first.
     static func list() -> [String] {
-        let fm = FileManager.default
-        let files = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        return files.filter { $0.pathExtension == "json" }
-            .sorted { a, b in
-                let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                return da > db
-            }
-            .map { $0.deletingPathExtension().lastPathComponent }
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        func date(_ u: URL) -> Date { (try? u.appendingPathComponent("project.json").resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast }
+        return files.filter { $0.hasDirectoryPath }.sorted { date($0) > date($1) }.map { $0.lastPathComponent }
     }
-    static func save(_ name: String, blocks: [String]) {
-        let json = IosStudio.shared.saveProject(name: name, blocks: blocks)
-        try? json.data(using: .utf8)?.write(to: url(name), options: .atomic)
-    }
-    /// Opens a project: its blocks (or the default two for a new or unreadable one).
-    static func open(_ name: String) -> [String] {
-        guard let d = try? Data(contentsOf: url(name)), let s = String(data: d, encoding: .utf8) else { return ["gusts", "minds"] }
-        let b = IosStudio.shared.loadProject(json: s)
-        return b.isEmpty ? ["gusts", "minds"] : b
+    /// Opens a project (a new one if it has no project.json yet) in the shared session.
+    static func open(_ name: String) {
+        IosSession.shared.openProject(name: safe(name))
+        IosSession.shared.saveProject()
     }
     static func delete(_ name: String) { try? FileManager.default.removeItem(at: url(name)) }
     static func rename(_ old: String, to new: String) { try? FileManager.default.moveItem(at: url(old), to: url(new)) }
+    static func duplicate(_ old: String, as new: String) { try? FileManager.default.copyItem(at: url(old), to: url(new)) }
     static func unique(_ base: String) -> String {
         let all = Set(list())
         if !all.contains(base) { return base }
@@ -49,7 +39,7 @@ enum ProjectStore {
 
 /// The projects: tap one to open it; + makes a new one. Long-press for rename, duplicate, delete.
 struct ProjectsView: View {
-    let open: (String, Bool) -> Void
+    let open: (String) -> Void
     @State private var names = ProjectStore.list()
     @State private var asking: Ask?
     @State private var text = ""
@@ -72,7 +62,7 @@ struct ProjectsView: View {
                         ForEach(names, id: \.self) { n in
                             Text(n).font(Look.body(18)).foregroundColor(Look.ink).lineLimit(2)
                                 .frame(maxWidth: .infinity, minHeight: 64).padding(.horizontal, 10).plate()
-                                .onTapGesture { open(n, false) }
+                                .onTapGesture { open(n) }
                                 .contextMenu {
                                     Button("Rename") { text = n; asking = .rename(n) }
                                     Button("Duplicate") { text = ProjectStore.unique(n + " copy"); asking = .duplicate(n) }
@@ -96,9 +86,9 @@ struct ProjectsView: View {
     private func finish() {
         let name = ProjectStore.unique(ProjectStore.safe(text))
         switch asking {
-        case .new: open(name, true)
+        case .new: open(name)
         case .rename(let old): ProjectStore.rename(old, to: name)
-        case .duplicate(let old): try? FileManager.default.copyItem(at: ProjectStore.url(old), to: ProjectStore.url(name))
+        case .duplicate(let old): ProjectStore.duplicate(old, as: name)
         case .none: break
         }
         asking = nil; names = ProjectStore.list()

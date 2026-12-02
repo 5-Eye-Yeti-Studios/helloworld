@@ -1,103 +1,131 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import Shared
 
-/// The studio, first iOS version: pick a block, play it with the XY pad and
-/// the chord buttons (or the pads on Pickup and Minds), with the transport and
-/// tempo along the top. The same Kotlin engines as the Android app make the sound.
+/// The studio: the blocks down the left, the block in front (XY pad and chords, pads, or its steps),
+/// the clip bar along the bottom, and the transport, sound, the Clip Launcher, Flowers and the mixer
+/// along the top. Everything runs on the shared session, the same as the Android app.
 struct StudioView: View {
     let project: String
-    @State var blocks: [String]
     let close: () -> Void
-    private let audio = IosAudio.shared
-    private let st = IosStudio.shared
-    @State private var block = "gusts"
-    @State private var playing = false
-    @State private var bpm: Float = IosAudio.shared.bpm
-    @State private var root = 0
-    @State private var octave = 0
-    @State private var scale = 0
-    @State private var seventh = false
+    @ObservedObject private var m = StudioModel.shared
+    private var s: Session { m.s }
     @State private var steps = false
     @State private var drawer = false
     @State private var adding = false
+    @State private var launcher = false
+    @State private var flowers = false
+    @State private var mixer = false
+    @State private var importing: (String, Int)?
     @Environment(\.scenePhase) private var phase
-    private let saver = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
-
-    init(project: String, blocks: [String], close: @escaping () -> Void) {
-        self.project = project; self._blocks = State(initialValue: blocks); self.close = close
-        self._block = State(initialValue: blocks.first ?? "gusts")
-    }
+    private let saver = Timer.publish(every: 8, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        ZStack {
+        let _ = m.tick
+        let block = s.page
+        ZStack(alignment: .bottom) {
             Look.night.ignoresSafeArea()
             VStack(spacing: 6) {
                 topBar
                 HStack(spacing: 6) {
                     rail
                     if steps {
-                        if st.isDrums(id: block) { DrumGrid(block: block) } else if st.hasNoteSeq(id: block) { NoteGrid(block: block) } else { Text("This block has no step sequencer.").font(Look.body(16)).foregroundColor(Look.hi).frame(maxWidth: .infinity) }
+                        if IosStudio.shared.isDrums(id: block) { DrumGrid(block: block) }
+                        else if IosStudio.shared.hasNoteSeq(id: block) { NoteGrid(block: block) }
+                        else { Text("This block has no step sequencer.").font(Look.body(16)).foregroundColor(Look.hi).frame(maxWidth: .infinity) }
                     } else {
-                        XYPad(block: block).aspectRatio(1, contentMode: .fit)
-                        if audio.isPads(id: block) {
-                            PadGrid(block: block)
-                        } else {
-                            ChordColumn(block: block, root: $root, octave: $octave, scale: $scale, seventh: $seventh)
+                        VStack(spacing: 4) {
+                            XYPad(block: block).aspectRatio(1, contentMode: .fit)
+                            if block == "reflections" || block == "leaves" { samplerKeys(block) }
                         }
+                        if IosAudio.shared.isPads(id: block) { PadGrid(block: block) { pad in importing = ("pickup", pad) } }
+                        else { ChordColumn() }
                     }
                 }
+                ClipBar()
             }
             .padding(8)
+            Toast()
         }
-        .onAppear { audio.setActive(ids: blocks); bpm = audio.bpm }
-        .onChange(of: blocks) { b in audio.setActive(ids: b); save() }
-        .onReceive(saver) { _ in save() }
-        .onChange(of: phase) { p in if p != .active { save() } }
-        .fullScreenCover(isPresented: $drawer) { SoundDrawer(block: block) { drawer = false; save() } }
+        .onReceive(saver) { _ in IosSession.shared.saveProject() }
+        .onChange(of: phase) { p in if p != .active { IosSession.shared.saveProject() } }
+        .fullScreenCover(isPresented: $drawer) { SoundDrawer(block: block) { drawer = false; s.save() } }
         .fullScreenCover(isPresented: $adding) {
-            BlockPicker(have: blocks, pick: { id in blocks.append(id); block = id; adding = false }, cancel: { adding = false })
+            BlockPicker(have: s.blockIds(), pick: { id in s.addBlock(id: id); adding = false }, cancel: { adding = false })
         }
+        .fullScreenCover(isPresented: $launcher) { LauncherView { launcher = false } }
+        .fullScreenCover(isPresented: $flowers) { FlowersView { flowers = false } }
+        .fullScreenCover(isPresented: $mixer) { MixerView { mixer = false } }
+        .fileImporter(isPresented: Binding(get: { importing != nil }, set: { if !$0 { importing = nil } }), allowedContentTypes: [.audio]) { r in
+            if case .success(let url) = r, let t = importing { SoundFile.load(url, into: t.0, pad: t.1) }
+            importing = nil
+        }
+        .sheet(item: Binding(get: { m.songFile.map { SongFile(url: $0) } }, set: { if $0 == nil { m.songFile = nil } })) { f in ShareSheet(items: [f.url]) }
     }
-
-    private func save() { if project != "Demo" { ProjectStore.save(project, blocks: blocks) } }
 
     private var topBar: some View {
-        HStack(spacing: 6) {
-            Key(title: "◀\u{FE0E}", color: Look.purple) { audio.stop(); save(); close() }
-            Key(title: "▶\u{FE0E}", color: Look.green, on: playing) { audio.play(); playing = true }
-            Key(title: "■\u{FE0E}", color: Look.red) { audio.stop(); playing = false }
-            TimelineView(.periodic(from: .now, by: 0.1)) { _ in
-                Text(audio.position()).font(Look.body(14)).foregroundColor(Look.ink).frame(width: 70, height: 38).plate(Look.faceD)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 5) {
+                Key(title: "◀\u{FE0E}", color: Look.purple) { s.stop(); IosSession.shared.saveProject(); close() }
+                Key(title: "▶\u{FE0E}", color: Look.green, on: s.playing) { s.play() }
+                Key(title: "■\u{FE0E}", color: Look.red) { s.stop() }
+                TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+                    Text(s.position()).font(Look.body(14)).foregroundColor(Look.ink).frame(width: 64, height: 38).plate(Look.faceD)
+                }
+                Stepper5(label: "BPM", value: "\(Int(s.bpm))") { d in s.setBpm(v: s.bpm + Float(d)) }.frame(width: 100)
+                Key(title: steps ? "STEPS" : "PLAY", color: Look.yellow, on: steps) { steps.toggle() }
+                Key(title: "SOUND", color: Look.purple) { drawer = true }
+                Key(title: "LAUNCHER", color: Look.green) { launcher = true }
+                Key(title: "FLOWERS", color: Look.accent(2)) { flowers = true }
+                Key(title: "MIXER", color: Look.accent(1)) { mixer = true }
+                Key(title: "↶", color: Look.purple) { s.undo() }
+                Key(title: "↷", color: Look.purple) { s.redo() }
+                if MidiIn.shared.sources > 0 { Text("MIDI").font(Look.body(12)).foregroundColor(Look.green) }
+                Text(project).font(Look.body(13)).foregroundColor(Look.hi).lineLimit(1)
             }
-            Stepper5(label: "BPM", value: "\(Int(bpm))") { d in bpm = max(40, min(220, bpm + Float(d))); audio.bpm = bpm }.frame(width: 104)
-            Key(title: steps ? "STEPS" : "PLAY", color: Look.yellow, on: steps) { steps.toggle() }
-            Key(title: "SOUND", color: Look.purple) { drawer = true }
-            Spacer()
-            Text(project).font(Look.body(13)).foregroundColor(Look.hi).lineLimit(1)
         }
     }
 
-    /// The session's blocks down the left, like the Android rail; + adds one (up to six), hold one to take it out.
+    /// The session's blocks down the left; + adds one (up to six); hold one to move it or take it out.
     private var rail: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 4) {
-                ForEach(Array(blocks.enumerated()), id: \.element) { k, id in
-                    Key(title: audio.title(id: id), color: Look.accent(k), on: id == block, minWidth: 96) { block = id }
+                let ids = s.blockIds()
+                ForEach(Array(ids.enumerated()), id: \.element) { k, id in
+                    Key(title: s.engineTitle(id: id), color: Look.accent(k), on: id == s.page, minWidth: 96) { s.select(id: id) }
                         .contextMenu {
-                            if blocks.count > 1 {
-                                Button("Take \(audio.title(id: id)) out", role: .destructive) {
-                                    audio.allOff(id: id); blocks.removeAll { $0 == id }; if block == id { block = blocks.first ?? "gusts" }
-                                }
-                            }
+                            if k > 0 { Button("Move up") { s.moveBlock(id: id, to: Int32(k - 1)) } }
+                            if k < ids.count - 1 { Button("Move down") { s.moveBlock(id: id, to: Int32(k + 1)) } }
+                            if ids.count > 1 { Button("Take \(s.engineTitle(id: id)) out", role: .destructive) { s.removeBlock(id: id) } }
                         }
                 }
-                if blocks.count < 6 {   // a session holds up to six blocks, as on Android
-                    Key(title: "+", color: Look.green, minWidth: 96) { adding = true }
-                }
+                if ids.count < 6 { Key(title: "+", color: Look.green, minWidth: 96) { adding = true } }
             }
         }
         .frame(width: 104)
     }
+
+    /// Reflections and Leaves: their sound from a file, or from the microphone.
+    private func samplerKeys(_ block: String) -> some View {
+        HStack(spacing: 4) {
+            Text(s.sampleName(blockId: block)).font(Look.body(12)).foregroundColor(Look.hi).lineLimit(1)
+            Spacer()
+            Key(title: "LOAD…", color: Look.purple) { importing = (block, -1) }
+            Key(title: MicIn.shared.recordingSample ? "■ STOP" : "● MIC", color: Look.red, on: MicIn.shared.recordingSample) {
+                if MicIn.shared.recordingSample { MicIn.shared.stopSample() }
+                else { MicIn.shared.startSample { d in SoundFile.set(d, block: block, pad: -1, name: "Mic take") }; m.say("Recording: tap ■ STOP when you're done") }
+                m.refresh()
+            }
+        }
+    }
+}
+
+struct SongFile: Identifiable { let url: URL; var id: String { url.path } }
+/// Shares (or saves to Files) a recorded song.
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
+    func updateUIViewController(_ c: UIActivityViewController, context: Context) {}
 }
 
 /// The XY pad: drag to move the block's two chosen parameters.
@@ -123,112 +151,84 @@ struct XYPad: View {
                     ctx.fill(Path(CGRect(x: px - 7, y: py - 7, width: 5, height: 5)), with: .color(.white))
                 }
             }
-            .overlay(alignment: .bottomLeading) {
-                Text("X  " + audio.xyXName(id: block)).font(Look.body(12)).foregroundColor(Look.hi).padding(8)
-            }
-            .overlay(alignment: .topLeading) {
-                Text("Y  " + audio.xyYName(id: block)).font(Look.body(12)).foregroundColor(Look.hi).padding(8)
-            }
+            .overlay(alignment: .bottomLeading) { Text("X  " + audio.xyXName(id: block)).font(Look.body(12)).foregroundColor(Look.hi).padding(8) }
+            .overlay(alignment: .topLeading) { Text("Y  " + audio.xyYName(id: block)).font(Look.body(12)).foregroundColor(Look.hi).padding(8) }
             .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { v in
-                    audio.setXy(id: block, x: Float(v.location.x / geo.size.width), y: Float(1 - v.location.y / geo.size.height), touching: true)
-                }
-                .onEnded { v in
-                    audio.setXy(id: block, x: Float(v.location.x / geo.size.width), y: Float(1 - v.location.y / geo.size.height), touching: false)
-                })
+                .onChanged { v in audio.setXy(id: block, x: Float(v.location.x / geo.size.width), y: Float(1 - v.location.y / geo.size.height), touching: true) }
+                .onEnded { v in audio.setXy(id: block, x: Float(v.location.x / geo.size.width), y: Float(1 - v.location.y / geo.size.height), touching: false) })
         }
     }
 }
 
-/// Key, octave and scale, then one button per chord of the scale: hold to play.
+/// The project's key, octave and scale, then a button per chord: hold to play (a running step
+/// sequence follows the chord you hold instead).
 struct ChordColumn: View {
-    let block: String
-    @Binding var root: Int
-    @Binding var octave: Int
-    @Binding var scale: Int
-    @Binding var seventh: Bool
-    private let audio = IosAudio.shared
-
+    @ObservedObject private var m = StudioModel.shared
+    private var s: Session { m.s }
     var body: some View {
-        let names = audio.scaleNames()
-        let count = Int(audio.chordCount(scale: Int32(scale)))
+        let _ = m.tick
+        let names = s.scaleNames()
         VStack(spacing: 4) {
             HStack(spacing: 4) {
-                Stepper5(label: "Key", value: audio.noteName(n: Int32(root))) { d in root = ((root + d) % 12 + 12) % 12 }
-                Stepper5(label: "Octave", value: audio.noteNameOct(n: Int32(48 + octave * 12 + root))) { d in octave = max(-2, min(2, octave + d)) }
-                Stepper5(label: "Scale", value: names[((scale % names.count) + names.count) % names.count]) { d in scale = ((scale + d) % names.count + names.count) % names.count }
-                    .frame(minWidth: 130)
+                Stepper5(label: "Key", value: IosAudio.shared.noteName(n: s.root)) { d in s.setKey(root: s.root + Int32(d), scale: s.scale, seventh: s.seventh, octave: s.octave) }
+                Stepper5(label: "Octave", value: "\(s.octave >= 0 ? "+" : "")\(s.octave)") { d in s.setKey(root: s.root, scale: s.scale, seventh: s.seventh, octave: s.octave + Int32(d)) }
+                Stepper5(label: "Scale", value: names[Int(s.scale) % max(1, names.count)]) { d in s.setKey(root: s.root, scale: s.scale + Int32(d), seventh: s.seventh, octave: s.octave) }.frame(minWidth: 130)
             }
-            ForEach(0..<count, id: \.self) { d in
-                ChordKey(block: block, degree: d, root: root, octave: octave, scale: scale, seventh: seventh)
-            }
+            ForEach(0..<Int(s.chordCount()), id: \.self) { d in ChordKey(degree: d) }
             HStack {
-                Key(title: "7th", color: Look.purple, on: seventh) { seventh.toggle() }
+                Key(title: "7th", color: Look.purple, on: s.seventh) { s.setKey(root: s.root, scale: s.scale, seventh: !s.seventh, octave: s.octave) }
                 Spacer()
+                Text("Plays " + s.engineTitle(id: s.target.id)).font(Look.body(11)).foregroundColor(Look.hi)
             }
         }
     }
 }
 
 struct ChordKey: View {
-    let block: String
     let degree: Int
-    let root: Int, octave: Int, scale: Int
-    let seventh: Bool
-    private let audio = IosAudio.shared
-    @State private var held: [Int32] = []
-
+    private var s: Session { StudioModel.shared.s }
+    @State private var held = false
     var body: some View {
-        let s = Int32(scale), r = Int32(root), o = Int32(octave), d = Int32(degree)
+        let d = Int32(degree)
         HStack {
-            Text(audio.chordRoman(scale: s, root: r, octave: o, degree: d, seventh: seventh)).font(Look.head(10)).foregroundColor(Look.accent(degree))
+            Text(s.chordRoman(d: d)).font(Look.head(10)).foregroundColor(Look.accent(degree))
             Spacer()
-            Text(audio.chordName(scale: s, root: r, octave: o, degree: d, seventh: seventh)).font(Look.body(18)).foregroundColor(held.isEmpty ? Look.ink : .white)
+            Text(s.chordName(d: d)).font(Look.body(18)).foregroundColor(held ? .white : Look.ink)
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .plate(held.isEmpty ? Look.face : Look.accent(degree))
+        .plate(held ? Look.accent(degree) : Look.face)
         .gesture(DragGesture(minimumDistance: 0)
-            .onChanged { _ in
-                guard held.isEmpty else { return }
-                let notes = audio.chordNotes(scale: s, root: r, octave: o, degree: d, seventh: seventh).map { $0.int32Value }
-                let base = Int32(0x1000_0000) + d * 8
-                for (i, n) in notes.enumerated() { audio.noteOn(id: block, key: base + Int32(i), note: n, vel: 0.8) }
-                held = notes
-            }
-            .onEnded { _ in
-                let base = Int32(0x1000_0000) + d * 8
-                for i in 0..<max(held.count, 4) { audio.noteOff(id: block, key: base + Int32(i)) }
-                held = []
-            })
+            .onChanged { _ in if !held { held = true; s.chordOn(degree: d, keyBase: Int32(0x1000_0000) + d * 8, vel: 0.8) } }
+            .onEnded { _ in held = false; s.chordOff(keyBase: Int32(0x1000_0000) + d * 8) })
     }
 }
 
-/// Pickup's 16 pads, or Minds' and Hollows' eight drums: pad 1 bottom left, like the hardware.
+/// Pickup's 16 pads, or Minds' and Hollows' eight drums: pad 1 bottom left, like the hardware. On
+/// Pickup, hold a pad to load a sound into it, record one, chop it across the pads, or go back to the kit.
 struct PadGrid: View {
     let block: String
-    private let audio = IosAudio.shared
+    var load: (Int) -> Void = { _ in }
     var body: some View {
         let n = (block == "minds" || block == "hollows") ? 8 : 16
-        let rows = n / 4
         VStack(spacing: 6) {
-            ForEach((0..<rows).reversed(), id: \.self) { r in
-                HStack(spacing: 6) {
-                    ForEach(0..<4, id: \.self) { c in Pad(block: block, index: r * 4 + c) }
-                }
+            ForEach((0..<(n / 4)).reversed(), id: \.self) { r in
+                HStack(spacing: 6) { ForEach(0..<4, id: \.self) { c in Pad(block: block, index: r * 4 + c, load: load) } }
             }
         }
-        .padding(8)
-        .plate(Look.faceD)
+        .padding(8).plate(Look.faceD)
     }
 }
 
 struct Pad: View {
     let block: String
     let index: Int
-    private let audio = IosAudio.shared
+    let load: (Int) -> Void
+    @ObservedObject private var m = StudioModel.shared
     @State private var down = false
     var body: some View {
+        let _ = m.tick
+        let name = block == "pickup" ? m.s.padName(i: Int32(index)) : IosAudio.shared.padName(id: block, i: Int32(index))
         VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text("\(index + 1)").font(Look.head(9)).foregroundColor(Look.deep)
@@ -236,20 +236,34 @@ struct Pad: View {
                 Rectangle().fill(Look.accent(index / 4)).frame(width: 9, height: 9).overlay(Rectangle().stroke(Look.ink, lineWidth: 1))
             }
             Spacer()
-            Text(audio.padName(id: block, i: Int32(index))).font(Look.body(12)).foregroundColor(down ? .white : Look.ink).lineLimit(1).minimumScaleFactor(0.6)
+            Text(name).font(Look.body(12)).foregroundColor(down ? .white : Look.ink).lineLimit(1).minimumScaleFactor(0.6)
         }
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .plate(down ? Look.accent(index / 4) : Look.face)
         .gesture(DragGesture(minimumDistance: 0)
-            .onChanged { v in
+            .onChanged { _ in
                 guard !down else { return }
                 down = true
-                audio.noteOn(id: block, key: Int32(0x3200_0000 + index), note: Int32(36 + index), vel: 0.9)
+                m.s.noteOnId(id: block, key: Int32(0x3200_0000 + index), note: Int32(36 + index), vel: 0.9)
             }
-            .onEnded { _ in
-                down = false
-                audio.noteOff(id: block, key: Int32(0x3200_0000 + index))
-            })
+            .onEnded { _ in down = false; m.s.noteOffId(id: block, key: Int32(0x3200_0000 + index)) })
+        .contextMenu {
+            if block == "pickup" {
+                Button("Load a sound…") { load(index) }
+                Button(MicIn.shared.recordingSample ? "Stop recording" : "Record from the microphone") {
+                    if MicIn.shared.recordingSample { MicIn.shared.stopSample() }
+                    else { MicIn.shared.startSample { d in SoundFile.set(d, block: "pickup", pad: index, name: "Mic \(index + 1)") }; m.say("Recording into pad \(index + 1): hold the pad again and stop") }
+                }
+                Menu("Chop across the pads") {
+                    Button("Equal slices") { m.s.chopPad(pad: Int32(index), how: "equal") }
+                    Button("At each hit") { m.s.chopPad(pad: Int32(index), how: "hits") }
+                    Button("By the beat") { m.s.chopPad(pad: Int32(index), how: "beat") }
+                    Button("By half beats") { m.s.chopPad(pad: Int32(index), how: "half") }
+                    Button("By the bar") { m.s.chopPad(pad: Int32(index), how: "bar") }
+                }
+                Button("Back to the kit (all pads)") { m.s.resetPickupKit() }
+            }
+        }
     }
 }

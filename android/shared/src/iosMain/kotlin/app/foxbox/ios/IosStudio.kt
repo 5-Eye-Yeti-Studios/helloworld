@@ -6,8 +6,6 @@ import app.foxbox.audio.Param
 import app.foxbox.blocks.Blocks
 import app.foxbox.engines.Hollows
 import app.foxbox.engines.Minds
-import app.foxbox.json.JSONArray
-import app.foxbox.json.JSONObject
 
 /**
  * More of the studio for the iPhone: every block's sound (its parameters, section by section), the
@@ -16,7 +14,30 @@ import app.foxbox.json.JSONObject
  */
 object IosStudio {
     private fun e(id: String): Engine = Core.engine(id)
-    private fun p(id: String, pid: String): Param? = e(id).p.all[pid]
+    /**
+     * Whose settings: a block ("gusts"), a lane's inserts ("lane:gusts", "lane:track0"), its Wraith
+     * ("wraith:gusts"), its flower effects ("laneflower:gusts"), a track's strip ("strip:0"), the master
+     * strip ("master"), or a flower ("flower:<id>").
+     */
+    private fun params(target: String): app.foxbox.audio.Params? {
+        val mx = IosAudio.mixer
+        val k = target.substringAfter(':')
+        return when {
+            target.startsWith("lane:") -> mx.laneFx(k).p
+            target.startsWith("wraith:") -> mx.laneFx(k).wraith.p
+            target.startsWith("laneflower:") -> mx.laneFx(k).flower.p
+            target.startsWith("strip:") -> mx.stripFx.getOrNull(k.toIntOrNull() ?: -1)?.p
+            target == "master" -> mx.masterFx.p
+            target.startsWith("flower:") -> IosSession.session.flowerById(k)?.p
+            else -> runCatching { e(target).p }.getOrNull()
+        }
+    }
+    private fun p(id: String, pid: String): Param? = params(id)?.all?.get(pid)
+    /** The lanes (each block type, then the three tracks) and their names. */
+    fun laneIds(): List<String> = IosAudio.mixer.laneIds
+    fun laneName(i: Int): String = IosAudio.mixer.laneNames.getOrElse(i) { "" }
+    fun laneActive(id: String): Boolean = IosAudio.mixer.laneFx(id).active
+    fun laneReduction(id: String): Float = IosAudio.mixer.laneFx(id).compReduction
 
     // ------------------------------------------------------------------ blocks in the session
     /** Every kind of block (id), and its name and one-line description. */
@@ -25,8 +46,8 @@ object IosStudio {
     const val MAX_BLOCKS = Blocks.MAX
 
     // ------------------------------------------------------------------ the sound, section by section
-    fun sections(id: String): List<String> = e(id).p.sections.keys.toList()
-    fun params(id: String, section: String): List<String> = e(id).p.sections[section]?.map { it.id } ?: emptyList()
+    fun sections(id: String): List<String> = params(id)?.sections?.keys?.toList() ?: emptyList()
+    fun params(id: String, section: String): List<String> = params(id)?.sections?.get(section)?.map { it.id } ?: emptyList()
     fun paramName(id: String, pid: String): String = p(id, pid)?.name ?: pid
     fun paramText(id: String, pid: String): String = p(id, pid)?.text() ?: ""
     fun paramNorm(id: String, pid: String): Float = p(id, pid)?.norm?.coerceIn(0f, 1f) ?: 0f
@@ -80,32 +101,4 @@ object IosStudio {
     fun hollowsCharacter(slot: Int): String = Hollows.CHARACTER[Core.hollows.slots[slot].model.index]
     var hollowsChosen: Int get() = Core.hollows.chosen; set(v) { Core.hollows.chosen = v.coerceIn(0, Hollows.SLOTS - 1) }
 
-    // ------------------------------------------------------------------ projects
-    /** The whole studio as JSON: the blocks, the tempo, and every engine's sound and patterns. */
-    fun saveProject(name: String, blocks: List<String>): String {
-        val engines = JSONObject()
-        for (en in Core.engines) { val o = JSONObject(); o.put("params", en.p.save()); en.saveExtra(o); engines.put(en.id, o) }
-        return JSONObject().put("format", "5iy-ios-project").put("version", 1).put("name", name)
-            .put("bpm", Core.transport.bpm.toDouble()).put("blocks", JSONArray(blocks)).put("engines", engines).toString()
-    }
-    /** Reads a project: sets every engine; returns its blocks (empty if it can't be read). */
-    fun loadProject(json: String): List<String> = runCatching {
-        val o = org.json.JSONObject(json)   // the iOS JSON (common code has no parser)
-        val engines = o.optJSONObject("engines")
-        for (en in Core.engines) {
-            val eo = engines?.optJSONObject(en.id) ?: continue
-            en.p.load(eo.optJSONObject("params"))
-            IosAudio.post { en.loadExtra(eo) }
-        }
-        Core.transport.bpm = o.optDouble("bpm", 120.0).toFloat().coerceIn(40f, 220f)
-        val a = o.optJSONArray("blocks")
-        val list = ArrayList<String>()
-        if (a != null) for (i in 0 until a.length()) { val id = a.getString(i); if (Blocks.type(id) != null) list += id }
-        list
-    }.getOrDefault(emptyList())
-    /** Puts every engine back as it starts (for a new project). */
-    fun resetAll() {
-        for (en in Core.engines) { en.p.all.values.forEach { it.set(it.def) }; IosAudio.post { en.allOff() } }
-        Core.transport.bpm = 120f
-    }
 }

@@ -15,19 +15,25 @@ struct FiveEyeYetiApp: App {
 
 /// Title screen, then the projects, then the studio.
 struct RootView: View {
-    enum Screen { case title, projects, studio(String, [String]) }
-    // `-studio` (used by the CI screenshot) opens straight into the studio
-    @State private var screen: Screen = ProcessInfo.processInfo.arguments.contains("-studio") ? .studio("Demo", ["gusts", "minds", "hollows"]) : .title
+    enum Screen { case title, projects, studio(String) }
+    // `-studio` (used by the CI screenshot) opens straight into a demo project's studio
+    @State private var screen: Screen = .title
     var body: some View {
-        switch screen {
-        case .title: TitleView { screen = .projects }
-        case .projects:
-            ProjectsView { name, isNew in
-                if isNew { IosStudio.shared.resetAll(); ProjectStore.save(name, blocks: ["gusts", "minds"]); screen = .studio(name, ["gusts", "minds"]) }
-                else { screen = .studio(name, ProjectStore.open(name)) }
+        Group {
+            switch screen {
+            case .title: TitleView { screen = .projects }
+            case .projects: ProjectsView { name in ProjectStore.open(name); screen = .studio(ProjectStore.safe(name)) }
+            case .studio(let name): StudioView(project: name) { screen = .projects }
             }
-        case .studio(let name, let blocks):
-            StudioView(project: name, blocks: blocks) { screen = .projects }
+        }
+        .onAppear {
+            _ = StudioModel.shared
+            if ProcessInfo.processInfo.arguments.contains("-studio") {
+                ProjectStore.open("Demo")
+                let s = StudioModel.shared.s
+                if !s.blockIds().contains("hollows") { s.addBlock(id: "hollows") }
+                screen = .studio("Demo")
+            }
         }
     }
 }
