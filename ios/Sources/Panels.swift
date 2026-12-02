@@ -165,7 +165,7 @@ struct FlowersView: View {
                     Key(title: "◀\u{FE0E} STUDIO", color: Look.purple) { s.setAudition(on: false); close() }
                     Text("FLOWERS").font(Look.head(12)).foregroundColor(.white)
                     Spacer()
-                    Key(title: "+ NEW FLOWER", color: Look.green) { _ = s.newFlower() }
+                    Key(title: "+ NEW FLOWER", color: Look.green) { _ = s.addFlower() }
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {

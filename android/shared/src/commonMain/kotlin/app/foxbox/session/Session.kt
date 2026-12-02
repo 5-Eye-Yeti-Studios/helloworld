@@ -446,7 +446,7 @@ class Session(private val host: SessionHost) : Transport.Listener {
     var flower: Flower? = null; private set
     var auditioning = false; private set
     fun selectFlower(id: String) { flower = flowers.firstOrNull { it.id == id } ?: flower; if (auditioning) Core.flowers.audition = flower; host.changed() }
-    fun newFlower(): String {
+    fun addFlower(): String {
         val f = Flower(name = FLOWER_NAMES[flowers.size % FLOWER_NAMES.size]); f.variant = flowers.size
         flowers += f; selectFlower(f.id); save(); return f.id
     }
