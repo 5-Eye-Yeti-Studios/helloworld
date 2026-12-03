@@ -154,6 +154,8 @@ object IosSession : SessionHost {
         val d = app.foxbox.audio.Core.pickup.samples.getOrNull(pad) ?: return
         for (i in 0 until minOf(n, d.size)) p[i] = d[i]
     }
+    /** The input, for Noodler (on the audio input thread; only while it listens). */
+    fun noodleFeed(p: CPointer<FloatVar>, n: Int) { val nd = session.noodler; if (nd.active) nd.feedWith(n) { p[it] } }
     val sampleRate get() = SR
     fun blockIds(): List<String> = Core.engines.map { it.id }
 }

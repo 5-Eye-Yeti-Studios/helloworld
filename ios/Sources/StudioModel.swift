@@ -46,6 +46,7 @@ final class MicIn {
                 guard ok else { StudioModel.shared.say("Allow the microphone in Settings to record"); then(false); return }
                 self.open = AudioHost.shared.enableInput { p, n in
                     IosSession.shared.micFeed(p: p, n: Int32(n))
+                    IosSession.shared.noodleFeed(p: p, n: Int32(n))
                     if self.sampling != nil { self.sampling!.append(contentsOf: UnsafeBufferPointer(start: p, count: n)) }
                     self.tap?(p, n)
                 }

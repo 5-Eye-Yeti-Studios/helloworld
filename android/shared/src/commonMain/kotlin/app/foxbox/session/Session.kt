@@ -70,7 +70,7 @@ class DaisyChain(val flowerId: String, val clipIds: MutableList<String> = mutabl
  * and Pickup's pads (and chopping), factory presets, recording the song, undo and saving. The project
  * file is the same JSON as Android's project.json.
  */
-class Session(private val host: SessionHost) : Transport.Listener {
+class Session(internal val host: SessionHost) : Transport.Listener {
     companion object {
         const val MAX_CLIPS = 3; const val MAX_PLANTED = 5; const val MAX_CHAINS = 3; const val MAX_JAM = 8; const val MAX_TRAY = 8
         val CHANNEL_NAMES = listOf("Red", "Yellow", "Blue")
@@ -322,6 +322,20 @@ class Session(private val host: SessionHost) : Transport.Listener {
     val flowerId get() = flower?.id ?: ""
     fun engineTitle(id: String) = runCatching { Core.engine(id).title }.getOrDefault(id)
     fun clipsFor(id: String) = clips.filter { it.engine == id && !it.jam && !it.arr }
+    /** The project's scale as a pitch-class mask (bit n = pitch class n). */
+    val scaleMask get() = mx.scaleMask
+    /** Noodler (audio to notes) and Noodle Forge. */
+    val noodler by lazy { Noodler(this) }
+    /** A clip of notes Noodler caught, on a block's clip bar; null when the block has no room. */
+    fun addNoodleClip(e: Engine, notes: List<Clip.Note>, lengthTicks: Int): Clip? {
+        if (clipsFor(e.id).size >= MAX_TRAY) { host.message("${e.title} holds $MAX_TRAY clips. Delete one to make room."); return null }
+        val n = clipsFor(e.id).size + 1
+        val c = Clip(engine = e.id, name = "${e.title} noodle $n", lengthTicks = lengthTicks, notes = notes.toMutableList())
+        c.variant = n - 1
+        clips += c; selectedClip = c
+        save(); host.changed()
+        return c
+    }
     fun clipById(id: String) = clips.firstOrNull { it.id == id }
     fun takeById(id: String) = audioClips.firstOrNull { it.id == id }
     fun isPlaying(id: String) = id in t.playing_ids

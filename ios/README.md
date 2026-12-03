@@ -96,14 +96,15 @@ the behaviour match. Projects use the same `project.json` as Android.
   bar) or go back to the kit.
 
 Also on iPhone: the Fire Escape arrangement (ARRANGE), the tuner (TUNER), the
-radio (RADIO: stations, search, REC off the air into a sampler), and
+radio (RADIO: stations, search, REC off the air into a sampler), Noodler and
+Noodle Forge (NOODLE: sing an idea into a clip, or set tempo and scale from it), and
 Pickup's banks (BANKS above the pads: save, load, import and share .foxbank
 files, which are the same files the Android app makes).
 
 Android only, for now:
 - amp models on the tracks (they need their own native library);
 - jamming over the internet;
-- Noodle Forge;
+
 - the notebook.
 
 ## Little Eye Yeti (ages 5–10)
