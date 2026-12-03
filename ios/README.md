@@ -104,7 +104,6 @@ files, which are the same files the Android app makes).
 Android only, for now:
 - amp models on the tracks (they need their own native library);
 - jamming over the internet;
-
 - the notebook.
 
 ## Little Eye Yeti (ages 5–10)
