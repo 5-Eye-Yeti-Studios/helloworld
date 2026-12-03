@@ -26,6 +26,7 @@ final class AudioHost {
                   let left = buffers[0].mData?.assumingMemoryBound(to: Float.self),
                   let right = buffers[1].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
             IosAudio.shared.render(left: left, right: right, frames: Int32(frameCount))
+            JamRing.current?.write(left, right, Int(frameCount))
             return noErr
         }
         engine.attach(node)

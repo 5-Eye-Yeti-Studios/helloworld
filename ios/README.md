@@ -106,8 +106,10 @@ Modeler runner as Android (`android/app/src/main/cpp/nam_core.h`, built into the
 shared framework through cinterop), the same bundled captures and cabs, and your
 own .nam and .wav files.
 
+Jamming over the internet (JAM): the same relay and the same AAC packets as
+Android, so an iPhone and an Android phone can jam together.
+
 Android only, for now:
-- jamming over the internet;
 - the notebook.
 
 ## Little Eye Yeti (ages 5–10)

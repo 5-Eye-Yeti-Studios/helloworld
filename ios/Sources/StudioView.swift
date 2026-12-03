@@ -20,6 +20,7 @@ struct StudioView: View {
     @State private var tuner = false
     @State private var radio = false
     @State private var noodle = false
+    @State private var jam = false
     @State private var forge = false
     @State private var importing: (String, Int)?
     @Environment(\.scenePhase) private var phase
@@ -52,6 +53,7 @@ struct StudioView: View {
             .padding(8)
             if tuner { TunerPanel { tuner = false }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 56) }
             if noodle { NoodlePanel(close: { noodle = false }, forge: { noodle = false; forge = true }).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 56) }
+            if jam { JamPanel { jam = false }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 56) }
             if radio { RadioPanel { radio = false }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.top, 56).padding(.trailing, 12) }
             Toast()
         }
@@ -92,6 +94,7 @@ struct StudioView: View {
                 Key(title: "TUNER", color: Look.accent(5), on: tuner) { tuner.toggle() }
                 Key(title: "NOODLE", color: Look.accent(7), on: noodle || Noodle.shared.active) { noodle.toggle() }
                 Key(title: "RADIO", color: Look.accent(6), on: radio) { radio.toggle() }
+                Key(title: "JAM", color: Look.accent(8), on: jam || Jam.shared.state == .connected) { jam.toggle() }
                 Key(title: "↶", color: Look.purple) { s.undo() }
                 Key(title: "↷", color: Look.purple) { s.redo() }
                 if MidiIn.shared.sources > 0 { Text("MIDI").font(Look.body(12)).foregroundColor(Look.green) }
