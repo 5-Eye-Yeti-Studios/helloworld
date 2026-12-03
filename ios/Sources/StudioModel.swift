@@ -35,6 +35,8 @@ final class MicIn {
     private(set) var open = false
     private var sampling: [Float]?
     private var samplingDone: (([Float]) -> Void)?
+    /// Anything else listening to the input (the tuner, Noodle Forge), on the audio input thread.
+    var tap: ((UnsafePointer<Float>, Int) -> Void)?
 
     /// Asks for the microphone (once), then switches the audio to play-and-record and starts listening.
     func ensure(_ then: @escaping (Bool) -> Void) {
@@ -45,6 +47,7 @@ final class MicIn {
                 self.open = AudioHost.shared.enableInput { p, n in
                     IosSession.shared.micFeed(p: p, n: Int32(n))
                     if self.sampling != nil { self.sampling!.append(contentsOf: UnsafeBufferPointer(start: p, count: n)) }
+                    self.tap?(p, n)
                 }
                 IosSession.shared.micOpen = self.open
                 then(self.open)

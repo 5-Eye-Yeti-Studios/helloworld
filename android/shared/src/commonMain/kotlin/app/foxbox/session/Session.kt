@@ -97,7 +97,8 @@ class Session(private val host: SessionHost) : Transport.Listener {
     val flowers = mutableListOf<Flower>()
     var audioMaster = 0.75f; private set
     private var layoutSeed = 0
-    private var arrangement: JSONObject? = null
+    /** The arranger (the Fire Escape): the song laid out in time. */
+    val arranger = Arranger(this, host)
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("name", name); put("bpm", bpm.toDouble()); put("root", root); put("scale", scale); put("seventh", seventh); put("octave", octave)
@@ -113,7 +114,7 @@ class Session(private val host: SessionHost) : Transport.Listener {
         put("trackFx", JSONArray().apply { mx.stripFx.forEach { put(it.p.save()) } })
         put("masterFx", mx.masterFx.p.save())
         put("laneFx", JSONObject().apply { mx.laneIds.forEachIndexed { i, id -> val f = mx.laneFx[i]; put(id, f.p.save().put("wraith", f.wraith.p.save()).put("flower", f.flower.p.save())) } })
-        arrangement?.let { put("arrangement", it) }
+        put("arrangement", arranger.arr.toJson())
     }
 
     /** Opens a project from its project.json (or a new one, if null). */
@@ -137,7 +138,7 @@ class Session(private val host: SessionHost) : Transport.Listener {
         if (flowers.isEmpty()) flowers += Flower(name = "Dewdrop")
         layoutSeed = o?.optInt("layoutSeed") ?: 0
         audioMaster = o?.optDouble("audioMaster", 0.75)?.toFloat() ?: 0.75f
-        arrangement = o?.optJSONObject("arrangement")
+        arranger.arr.load(o?.optJSONObject("arrangement"))
         // the mix: track faders and strips, the master strip, every lane's inserts
         val lv = o?.optJSONArray("trackLevels")
         for (ch in 0 until 3) mx.channelLevel[ch] = if (lv != null && ch < lv.length()) lv.getDouble(ch).toFloat() else 0.9f
@@ -303,7 +304,7 @@ class Session(private val host: SessionHost) : Transport.Listener {
             save(); host.changed()
         }
     }
-    override fun onChanged() { host.onMain { tapeFollowsTransport(); host.changed() } }
+    override fun onChanged() { host.onMain { tapeFollowsTransport(); arranger.sync(); host.changed() } }
 
     val jamLoops get() = clips.filter { it.jam && it.engine in blocks }
     fun jamLoopIds(): List<String> = jamLoops.map { it.id }
@@ -524,9 +525,12 @@ class Session(private val host: SessionHost) : Transport.Listener {
         host.changed()
     }
 
+    override fun onPerformance(clips: List<Clip>, startTick: Double) = arranger.performance(clips, startTick)
+
     override fun onAudioTakeEnded() {
         val input = t.audioIn as? TakeSource ?: return
         t.audioIn = null
+        if (arranger.takeFrom >= 0) { host.onMain { mx.liveIn = null; arranger.takeEnded(input); refreshLive() }; return }
         host.onMain {
             mx.liveIn = null
             val (in1, in2) = input.finish(); input.close()

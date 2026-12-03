@@ -16,6 +16,8 @@ struct StudioView: View {
     @State private var launcher = false
     @State private var flowers = false
     @State private var mixer = false
+    @State private var arranger = false
+    @State private var tuner = false
     @State private var importing: (String, Int)?
     @Environment(\.scenePhase) private var phase
     private let saver = Timer.publish(every: 8, on: .main, in: .common).autoconnect()
@@ -45,6 +47,7 @@ struct StudioView: View {
                 ClipBar()
             }
             .padding(8)
+            if tuner { TunerPanel { tuner = false }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 56) }
             Toast()
         }
         .onReceive(saver) { _ in IosSession.shared.saveProject() }
@@ -56,6 +59,7 @@ struct StudioView: View {
         .fullScreenCover(isPresented: $launcher) { LauncherView { launcher = false } }
         .fullScreenCover(isPresented: $flowers) { FlowersView { flowers = false } }
         .fullScreenCover(isPresented: $mixer) { MixerView { mixer = false } }
+        .fullScreenCover(isPresented: $arranger) { ArrangerView { arranger = false } }
         .fileImporter(isPresented: Binding(get: { importing != nil }, set: { if !$0 { importing = nil } }), allowedContentTypes: [.audio]) { r in
             if case .success(let url) = r, let t = importing { SoundFile.load(url, into: t.0, pad: t.1) }
             importing = nil
@@ -78,6 +82,8 @@ struct StudioView: View {
                 Key(title: "LAUNCHER", color: Look.green) { launcher = true }
                 Key(title: "FLOWERS", color: Look.accent(2)) { flowers = true }
                 Key(title: "MIXER", color: Look.accent(1)) { mixer = true }
+                Key(title: "ARRANGE", color: Look.accent(4)) { s.stop(); arranger = true }
+                Key(title: "TUNER", color: Look.accent(5), on: tuner) { tuner.toggle() }
                 Key(title: "↶", color: Look.purple) { s.undo() }
                 Key(title: "↷", color: Look.purple) { s.redo() }
                 if MidiIn.shared.sources > 0 { Text("MIDI").font(Look.body(12)).foregroundColor(Look.green) }
