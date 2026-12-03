@@ -95,13 +95,15 @@ the behaviour match. Projects use the same `project.json` as Android.
   record one, chop it across the pads (equal, at each hit, by beat, half beat or
   bar) or go back to the kit.
 
+Also on iPhone: the Fire Escape arrangement (ARRANGE), the tuner (TUNER), and
+Pickup's banks (BANKS above the pads: save, load, import and share .foxbank
+files, which are the same files the Android app makes).
+
 Android only, for now:
-- the Fire Escape arrangement;
 - amp models on the tracks (they need their own native library);
 - jamming over the internet;
-- Noodle Forge and the tuner;
-- the radio and the notebook;
-- Pickup's saved banks.
+- Noodle Forge;
+- the radio and the notebook.
 
 ## Little Eye Yeti (ages 5–10)
 

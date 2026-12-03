@@ -601,6 +601,35 @@ class Session(private val host: SessionHost) : Transport.Listener {
     fun sampleName(blockId: String): String = (Core.engine(blockId) as? SampleEngine)?.sampleName ?: ""
     fun padName(i: Int): String = Core.pickup.names.getOrElse(i) { "Pad ${i + 1}" }
     fun resetPickupKit() { Core.pickup.resetKit(); for (i in 0 until Pickup.PADS) host.delete("samples/pickup_pad$i.f32"); save(); host.changed() }
+
+    // ------------------------------------------------------------------ Pickup banks
+    // The bank file itself (a zip of bank.json plus pads/pad<N>.wav, the same .foxbank the
+    // Android app makes) is written and read by the app; the sound core gives and takes its parts.
+    private val padParamRx = Regex("^p\\d+[a-z]+$")
+    private fun padParams() = Core.pickup.p.all.values.filter { padParamRx.matches(it.id) }
+    /** bank.json for the pads as they are now. */
+    fun bankJson(name: String): String {
+        val params = JSONObject(); padParams().forEach { params.put(it.id, it.value.toDouble()) }
+        return JSONObject().put("app", "5IY").put("version", 1).put("name", name)
+            .put("names", JSONArray(Core.pickup.names.toList())).put("params", params).toString()
+    }
+    /** A built-in kit ("studio" or "classic"): its sounds, names and every pad setting back to start. */
+    fun loadBuiltInBank(kit: String) {
+        Core.pickup.kitId = if (kit == Pickup.KIT_CLASSIC) Pickup.KIT_CLASSIC else Pickup.KIT_STUDIO
+        Core.pickup.resetKit()
+        padParams().forEach { it.set(it.def) }
+        for (i in 0 until Pickup.PADS) host.delete("samples/pickup_pad$i.f32")
+        save(); host.changed()
+    }
+    /** One pad's sound from a bank (before [bankDone]). */
+    fun bankPad(pad: Int, data: FloatArray, sampleName: String) { if (pad in 0 until Pickup.PADS) setSampleQuiet(pad, data, sampleName) }
+    /** After the pads: the bank's pad names (for pads with no sound in it) and settings. */
+    fun bankDone(json: String) {
+        val m = runCatching { host.parse(json) }.getOrNull()
+        val params = m?.optJSONObject("params")
+        padParams().forEach { p -> p.set(if (params != null && params.has(p.id)) params.getDouble(p.id).toFloat() else p.def) }
+        host.message("Loaded the ${m?.optString("name", "") ?: ""} bank".replace("  ", " ")); save(); host.changed()
+    }
     /**
      * Cuts a pad's sound across the pads from there: "equal" slices, "hits" (at each transient),
      * "beat", "half" (half beats) or "bar". Fills the pads after it, up to 16.

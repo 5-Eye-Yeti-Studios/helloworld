@@ -218,6 +218,7 @@ struct PadGrid: View {
     var load: (Int) -> Void = { _ in }
     @State private var second = false
     @State private var rec = IosStudio.shared.hollowsPadRec
+    @State private var banks = false
     var body: some View {
         let n = (block == "minds" || block == "hollows") ? 8 : 16
         VStack(spacing: 6) {
@@ -230,11 +231,19 @@ struct PadGrid: View {
                     Key(title: "● REC", color: Look.red, on: rec) { rec.toggle(); IosStudio.shared.hollowsPadRec = rec }
                 }
             }
+            if block == "pickup" {
+                HStack(spacing: 6) {
+                    Text("Hold a pad to load, record or chop").font(Look.body(12)).foregroundColor(Look.deep)
+                    Spacer()
+                    Key(title: "BANKS", color: Look.purple) { banks = true }
+                }
+            }
             ForEach((0..<(n / 4)).reversed(), id: \.self) { r in
                 HStack(spacing: 6) { ForEach(0..<4, id: \.self) { c in Pad(block: block, index: r * 4 + c, load: load, second: second) } }
             }
         }
         .padding(8).plate(Look.faceD)
+        .sheet(isPresented: $banks) { BanksSheet() }
     }
 }
 

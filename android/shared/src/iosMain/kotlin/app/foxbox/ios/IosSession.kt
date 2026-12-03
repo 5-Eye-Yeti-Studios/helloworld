@@ -146,6 +146,14 @@ object IosSession : SessionHost {
         val d = FloatArray(n) { p[it] }
         session.setSample(blockId, pad, d, name)
     }
+    /** A pad's sound from a bank file (decoded by the app). */
+    fun bankPad(pad: Int, p: CPointer<FloatVar>, n: Int, name: String) { session.bankPad(pad, FloatArray(n) { p[it] }, name) }
+    /** How long a Pickup pad's sound is (frames), and its frames into the app's buffer, for saving a bank. */
+    fun pickupPadFrames(pad: Int): Int = app.foxbox.audio.Core.pickup.samples.getOrNull(pad)?.size ?: 0
+    fun pickupPadInto(pad: Int, p: CPointer<FloatVar>, n: Int) {
+        val d = app.foxbox.audio.Core.pickup.samples.getOrNull(pad) ?: return
+        for (i in 0 until minOf(n, d.size)) p[i] = d[i]
+    }
     val sampleRate get() = SR
     fun blockIds(): List<String> = Core.engines.map { it.id }
 }
