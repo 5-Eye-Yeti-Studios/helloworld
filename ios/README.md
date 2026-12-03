@@ -109,8 +109,9 @@ own .nam and .wav files.
 Jamming over the internet (JAM): the same relay and the same AAC packets as
 Android, so an iPhone and an Android phone can jam together.
 
-Android only, for now:
-- the notebook.
+The notebook (NOTES in the top bar) is the same pocket memo pad as on Android: write on a line with a finger or an Apple Pencil and it's set in a handwritten font (read on the phone by Apple's text recognition, nothing leaves it). Tap to place the cursor, TYPE for the keyboard, the eraser takes out whole words, a line through words crosses them out and a tick becomes a ✓. Draw a box over empty lines for a sketch window and tap it to draw (PencilKit). Swipe up or down in the margin, or with two fingers, to turn pages. Memo books, bookmarks, search across books, and export as PDF, Markdown or text. Books are kept in Files → 5 Eye Yeti → Notebooks.
+
+Everything in the Android studio is now on iPhone too.
 
 ## Little Eye Yeti (ages 5–10)
 

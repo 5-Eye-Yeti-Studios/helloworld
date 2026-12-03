@@ -38,7 +38,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIBackgroundModes: [audio]
-        UIAppFonts: [PressStart2P-Regular.ttf, PixelifySans.ttf]
+        UIAppFonts: [PressStart2P-Regular.ttf, PixelifySans.ttf, CoveredByYourGrace.ttf]
         NSMicrophoneUsageDescription: "5 Eye Yeti records audio takes, and sounds for its samplers and pads, from the microphone or an audio interface. Recordings stay on this device."
         # no encryption beyond what iOS itself provides: no export-compliance questions on each upload
         ITSAppUsesNonExemptEncryption: false
