@@ -45,17 +45,24 @@ final class NotePage {
     var json: [String: Any] { ["id": id, "lines": lines, "sketches": sketches.map { $0.json }] }
     /// A page from the file; one written with more lines a page is split into pages of `Notes.lines`.
     static func split(_ o: [String: Any]) -> [NotePage] {
-        let arr = (o["lines"] as? [Any])?.map { ($0 as? String) ?? "" } ?? []
+        let raw: [Any] = (o["lines"] as? [Any]) ?? []
+        let arr: [String] = raw.map { ($0 as? String) ?? "" }
         let sk = ((o["sketches"] as? [[String: Any]]) ?? []).compactMap { NoteSketch.from($0) }
         let chunks = max(1, (arr.count + Notes.lines - 1) / Notes.lines)
-        return (0..<chunks).map { c in
-            let ls = (0..<Notes.lines).map { i in c * Notes.lines + i < arr.count ? arr[c * Notes.lines + i] : "" }
-            let mine = sk.filter { $0.line / Notes.lines == c }.map { s -> NoteSketch in
-                let line = s.line - c * Notes.lines
-                return NoteSketch(id: s.id, line: line, x: s.x, w: s.w, lines: min(s.lines, Notes.lines - line), square: s.square, tall: s.tall)
+        let n = Notes.lines
+        var out: [NotePage] = []
+        for c in 0..<chunks {
+            var ls: [String] = []
+            for i in 0..<n { let k = c * n + i; ls.append(k < arr.count ? arr[k] : "") }
+            var mine: [NoteSketch] = []
+            for s in sk where s.line / n == c {
+                let line = s.line - c * n
+                mine.append(NoteSketch(id: s.id, line: line, x: s.x, w: s.w, lines: min(s.lines, n - line), square: s.square, tall: s.tall))
             }
-            return NotePage(id: c == 0 ? ((o["id"] as? String) ?? Notes.newId()) : Notes.newId(), lines: ls, sketches: mine)
+            let pid: String = c == 0 ? ((o["id"] as? String) ?? Notes.newId()) : Notes.newId()
+            out.append(NotePage(id: pid, lines: ls, sketches: mine))
         }
+        return out
     }
 }
 
