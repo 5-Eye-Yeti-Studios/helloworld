@@ -68,6 +68,11 @@ object IosStudio {
     fun stepAlt(id: String, r: Int, s: Int): Boolean = id == "hollows" && Core.hollows.alt[r][s]
     fun holdStep(id: String, r: Int, s: Int) { if (id == "hollows") Core.hollows.toggleAlt(r, s) }
     fun hollowsAltName(slot: Int): String = Hollows.ALTS[Core.hollows.slots[slot].alt.index]
+    /** Hollows: a step's exact velocity (drag a step up or down). */
+    fun setStepVel(id: String, r: Int, s: Int, v: Float) { if (id == "hollows") Core.hollows.setStep(r, s, v) }
+    /** Hollows: pads write into the grid while playing. */
+    var hollowsPadRec: Boolean get() = Core.hollows.padRec; set(v) { Core.hollows.padRec = v }
+    fun hollowsRecordPad(slot: Int, vel: Float, second: Boolean): Int = Core.hollows.recordPad(slot, vel, second)
     fun clearGrid(id: String) { if (id == "hollows") Core.hollows.clear() else Core.minds.clear() }
     fun playStep(id: String): Int = if (!Core.transport.playing) -1 else if (id == "hollows") Core.hollows.currentStep else Core.minds.currentStep
     /** The generative layer (Minds only): how much is mixed in, a new one, keep it. */

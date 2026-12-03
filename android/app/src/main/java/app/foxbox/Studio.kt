@@ -1040,7 +1040,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
             padKeys[key] = i
             when {
                 page == "minds" -> noteOn(Audio.minds, key, 36 + i % 8, vel)
-                page == "hollows" -> noteOn(Audio.hollows, key, 36 + i % 8, vel)
+                page == "hollows" -> { noteOn(Audio.hollows, key, (if (i >= 8) 44 else 36) + i % 8, vel); if (Audio.hollows.recordPad(i % 8, vel, i >= 8) >= 0) main.post { save() } }   // pads 9–16: the second hits
                 page == "pickup" -> hitPad(i, vel)
                 i < 7 -> chordOn(i, padChordKey(dev, i), vel)
                 else -> noteOn(target, key, scaleNote(i - 7), vel)

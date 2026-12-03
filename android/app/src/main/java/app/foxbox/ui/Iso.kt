@@ -196,6 +196,8 @@ object Iso {
     val iconBoat by lazy { Sprite(listOf("....b.....", "....b.....", "BBBBBBBBBB", ".BrrrrrrB.", "..BBBBBB..", "aaaaaaaaaa"), mapOf('r' to 0xFF5A3A22.toInt())) }
     val iconTree by lazy { Sprite(listOf("..GGGG..", ".GgGGGG.", "GgGGGGGG", "GGGGGGqG", ".GGGGqG.", "...BB...", "...BB..."), mapOf('q' to 0xFF3F7A3A.toInt())) }
     val iconMushroom by lazy { Sprite(listOf("..rrrr....", ".rOOOOr...", "rOOOOOOr..", "..WW..rr..", "..WW.rOOr.", "..WW..WW..", ".WWWW.WW.."), mapOf('r' to 0xFFB8521B.toInt())) }
+    /** Hollows: a little ghost (the hollow things that ring). */
+    val iconGhost by lazy { Sprite(listOf("...WWWW...", "..WWWWWW..", ".WWWWWWWW.", ".WDDWWDDW.", ".WDDWWDDW.", ".WWWWWWWW.", ".WWWmmWWW.", ".WWWmmWWW.", ".WWWWWWWW.", ".WW.WW.WW.", ".W..W..W.."), mapOf('m' to 0xFF5A3A5A.toInt()), outline = Pal.AQUA_D) }
     val iconFlower by lazy { Sprite(listOf("..o.o..", ".oOoOo.", "oOOWOOo", ".oOoOo.", "..oGo..", "...G...", "..GG...")) }
     /** The rail button for Clibbins: a few black boxes in the grass. */
     /** The Fire Escape: a little window with iron stairs across a brick wall. */

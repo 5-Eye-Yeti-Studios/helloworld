@@ -64,5 +64,5 @@ fun android.view.View.onStudio(fn: () -> Unit) {
 /** A block's icon (the little isometric ones from the valley). */
 fun Sprites.icon(pageId: String) = when (pageId) {
     "gusts" -> Iso.iconCloud; "reflections" -> Iso.iconBoat; "leaves" -> Iso.iconTree; "minds" -> Iso.iconMushroom
-    "bumble" -> Iso.iconHive; "pickup" -> Iso.iconTruck; else -> Iso.iconFlower
+    "bumble" -> Iso.iconHive; "pickup" -> Iso.iconTruck; "hollows" -> Iso.iconGhost; else -> Iso.iconFlower
 }

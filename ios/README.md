@@ -22,6 +22,20 @@ the App Store need a paid Apple Developer account).
 CI (the *iOS app* workflow, started by hand) builds both apps for the simulator and
 uploads the app plus screenshots.
 
+## Installing on your own iPhone with Sideloadly (no developer account)
+
+1. On GitHub: **Actions › iOS app › Run workflow** (on this branch). When it finishes,
+   download the **5IY-ipa** artifact and unzip it: `FiveEyeYeti.ipa` and
+   `LittleEyeYeti.ipa` (unsigned; Sideloadly signs them).
+2. In Sideloadly (Windows or Mac), plug in the iPhone, drop in the .ipa, enter your
+   Apple ID and press Start.
+3. On the iPhone: **Settings › General › VPN & Device Management**, trust your Apple ID.
+   On iOS 16 and later also turn on **Settings › Privacy & Security › Developer Mode**
+   (the phone restarts).
+
+With a free Apple ID an installed app runs for 7 days, then needs installing again
+(Sideloadly can refresh it), and up to 3 sideloaded apps at a time.
+
 ## TestFlight beta
 
 The *iOS app* workflow has a `testflight` job that archives a signed Release build and

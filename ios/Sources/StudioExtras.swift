@@ -13,7 +13,8 @@ struct SoundDrawer: View {
     @State private var tick = 0   // redraws after a kit or recipe changes many values
 
     var body: some View {
-        let sections = st.sections(id: block)
+        // Hollows: only the chosen instrument's groups (Strike, Body, Ring, Tone A, Tone B, Mix, Heard) and the kit's own
+        let sections = st.sections(id: block).filter { block != "hollows" || !$0.hasPrefix("Instrument ") || $0.hasPrefix("Instrument \(slot + 1) ·") }
         ZStack {
             Look.night.ignoresSafeArea()
             VStack(alignment: .leading, spacing: 6) {
@@ -61,7 +62,7 @@ struct SoundDrawer: View {
             } label: { Text("KITS…").font(Look.body(15)).foregroundColor(Look.ink).padding(.horizontal, 12).frame(minHeight: 38).plate() }
             Stepper5(label: "Instrument", value: "\(slot + 1) " + IosStudio.shared.rowName(id: "hollows", r: Int32(slot))) { d in
                 slot = (slot + d + 8) % 8; st.hollowsChosen = Int32(slot)
-                if let i = st.sections(id: block).firstIndex(of: "Instrument \(slot + 1)") { section = i }
+                section = 0
             }.frame(width: 220)
             Menu {
                 ForEach(Array(st.hollowsRecipes().enumerated()), id: \.offset) { r, n in Button(n) { st.hollowsApplyRecipe(slot: Int32(slot), r: Int32(r)); tick += 1 } }
@@ -106,12 +107,13 @@ struct ParamRow: View {
 }
 
 /// The drum grid (Minds, Hollows): a row per drum, 16 steps. Minds: tap on/off. Hollows: tap for
-/// soft, medium, loud, off; hold a step for the instrument's second hit (a dot marks it). The playhead shows while playing.
+/// soft, medium, loud, off; drag a step up or down for its exact velocity; hold a step for the instrument's second hit (a dot marks it). The playhead shows while playing.
 struct DrumGrid: View {
     let block: String
     private let st = IosStudio.shared
     @State private var tick = 0
     @State private var downAt: Date?
+    @State private var dragV: Float = -1   // while dragging a step up/down: its velocity when the drag started
     var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: 4) {
@@ -154,8 +156,19 @@ struct DrumGrid: View {
                         _ = tick
                     }
                 }
-                .gesture(DragGesture(minimumDistance: 0).onChanged { _ in if downAt == nil { downAt = Date() } }.onEnded { v in
+                .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                    if downAt == nil { downAt = Date() }
+                    // Hollows: drag a step up or down for its exact velocity
+                    guard block == "hollows" else { return }
+                    let rows = Int(st.rows(id: block)), label: CGFloat = 76
+                    let p = v.startLocation
+                    let r = Int(p.y / (geo.size.height / CGFloat(rows))), s = Int((p.x - label) / ((geo.size.width - label) / 16))
+                    guard p.x >= label, r >= 0, r < rows, s >= 0, s < 16 else { return }
+                    if dragV < 0 && abs(v.translation.height) > 10 { let cur = st.step(id: block, r: Int32(r), s: Int32(s)); dragV = cur > 0 ? cur : 0.5 }
+                    if dragV >= 0 { st.setStepVel(id: block, r: Int32(r), s: Int32(s), v: max(0.05, min(1, dragV + Float(-v.translation.height / 140)))); tick += 1 }
+                }.onEnded { v in
                     let held = Date().timeIntervalSince(downAt ?? Date()) > 0.45; downAt = nil
+                    if dragV >= 0 { dragV = -1; return }
                     let rows = Int(st.rows(id: block)), label: CGFloat = 76
                     let p = v.location
                     let r = Int(p.y / (geo.size.height / CGFloat(rows)))

@@ -11,6 +11,7 @@ import app.foxbox.audio.Svf
 import app.foxbox.audio.TAU
 import app.foxbox.audio.mtof
 import app.foxbox.json.JSONArray
+import app.foxbox.seq.Ticks
 import app.foxbox.json.JSONObject
 import kotlin.concurrent.Volatile
 import kotlin.math.abs
@@ -19,6 +20,7 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -62,6 +64,10 @@ class Hollows : Engine("hollows", "Hollows") {
         )
         val STICKS = listOf("Stick", "Mallet (felt)", "Brush", "Hand", "Rods")
         val ALTS = listOf("Rimshot", "Cross-stick", "Bell", "Edge (crash)", "Choke (grab)", "Flam", "Buzz roll")
+        /** A tone layer's source (as on a drum synth): off, the four waves, noise, or a cluster of metallic squares. */
+        val LAYER_SRC = listOf("Off", "Sine", "Triangle", "Saw", "Square", "Noise", "Metal")
+        /** How a tone layer's pitch moves: falls to its note, rises to it, wobbles, or jumps at random. */
+        val LAYER_MOD = listOf("Falls", "Rises", "Wobble", "Random")
         val LINKS = listOf("Its own", "Hi-hat pair A", "Hi-hat pair B")
 
         // ---- the modes of each shape, as multiples of the lowest
@@ -114,6 +120,19 @@ class Hollows : Engine("hollows", "Hollows") {
             Recipe("Maraca", 7, 91f, 0.12f, 0.6f, 0.5f, 0.5f, 0f, 0.3f, 0.6f),
             Recipe("Gong", 5, 43f, 7f, 0.5f, 0.3f, 0.7f, -0.04f, 0.4f, 0.6f, mapOf("stick" to 1f)),
             Recipe("Timpani", 0, 43f, 3.5f, 0.4f, 0.3f, 0.6f, 0.04f, 1f, 0.8f, mapOf("stick" to 1f, "reso" to 0f)),
+            // drum-synth starting points: tone layers, with the body low or off
+            Recipe("Boom kick", 0, 33f, 0.5f, 0.3f, 0.7f, 0.2f, 0f, 0.3f, 0.9f, mapOf("bodyLvl" to 0.25f, "aSrc" to 1f, "aLevel" to 0.9f, "aMod" to 0f, "aAmt" to 30f, "aRate" to 0.5f, "aDec" to 0.6f,
+                "bSrc" to 5f, "bLevel" to 0.25f, "bDec" to 0.02f, "bColor" to 0.4f)),
+            Recipe("Click kick", 0, 36f, 0.3f, 0.5f, 0.9f, 0.2f, 0f, 0.3f, 0.9f, mapOf("bodyLvl" to 0f, "aSrc" to 2f, "aAmt" to 24f, "aRate" to 0.65f, "aDec" to 0.35f, "grit" to 0.35f)),
+            Recipe("Noise snare", 1, 50f, 0.3f, 0.6f, 0.8f, 0.3f, 0f, 0.4f, 0.8f, mapOf("bodyLvl" to 0.3f, "reso" to 0.3f, "aSrc" to 2f, "aLevel" to 0.6f, "aAmt" to 7f, "aRate" to 0.6f, "aDec" to 0.12f,
+                "bSrc" to 5f, "bLevel" to 0.7f, "bDec" to 0.22f, "bColor" to 0.35f)),
+            Recipe("Laser tom", 0, 48f, 0.4f, 0.5f, 0.7f, 0.3f, 0f, 0.3f, 0.8f, mapOf("bodyLvl" to 0f, "aSrc" to 1f, "aAmt" to 36f, "aRate" to 0.3f, "aDec" to 0.45f)),
+            Recipe("Tube tom", 0, 45f, 0.8f, 0.5f, 0.6f, 0.3f, 0.1f, 0.3f, 0.8f, mapOf("bodyLvl" to 0.7f, "into" to 0.6f, "aSrc" to 1f, "aLevel" to 0.6f, "aAmt" to 5f, "aRate" to 0.55f, "aDec" to 0.25f)),
+            Recipe("Metal hat", 6, 90f, 0.15f, 0.8f, 0.8f, 0.6f, 0f, 0.2f, 0.7f, mapOf("bodyLvl" to 0.2f, "aSrc" to 6f, "aLevel" to 0.7f, "aAmt" to 0f, "aDec" to 0.07f, "aColor" to 0.6f)),
+            Recipe("Metal open hat", 6, 90f, 0.8f, 0.8f, 0.8f, 0.6f, 0f, 0.2f, 0.7f, mapOf("bodyLvl" to 0.25f, "aSrc" to 6f, "aLevel" to 0.6f, "aAmt" to 0f, "aDec" to 0.5f, "aColor" to 0.55f)),
+            Recipe("Zap", 3, 60f, 0.2f, 0.5f, 0.8f, 0.3f, 0f, 0.5f, 0.7f, mapOf("bodyLvl" to 0f, "aSrc" to 4f, "aLevel" to 0.9f, "aAmt" to 48f, "aRate" to 0.35f, "aDec" to 0.25f, "aColor" to -0.3f)),
+            Recipe("Wobble perc", 4, 67f, 0.5f, 0.5f, 0.6f, 0.3f, 0f, 0.3f, 0.7f, mapOf("bodyLvl" to 0.4f, "into" to 0.4f, "aSrc" to 1f, "aMod" to 2f, "aAmt" to 6f, "aRate" to 0.55f, "aDec" to 0.4f)),
+            Recipe("Crushed clap", 7, 70f, 0.25f, 0.6f, 0.8f, 0.3f, 0f, 0.5f, 0.8f, mapOf("bodyLvl" to 0.2f, "aSrc" to 5f, "aLevel" to 0.8f, "aMod" to 3f, "aAmt" to 0f, "aAtk" to 0.08f, "aDec" to 0.2f, "aColor" to 0.3f, "crush" to 0.35f)),
         )
         /** Kits: a recipe for each of the eight. */
         val KITS = listOf(
@@ -121,10 +140,12 @@ class Hollows : Engine("hollows", "Hollows") {
             "Jazz kit" to listOf("Kick", "Brush snare", "Closed hat", "Pedal hat", "Floor tom", "High tom", "Jazz ride", "Splash"),
             "Hand percussion" to listOf("Conga", "Bongo", "Tabla", "Shaker", "Maraca", "Woodblock", "Cowbell", "Timpani"),
             "Mallets" to listOf("Marimba", "Vibes", "Glockenspiel", "Woodblock", "Bell", "Gong", "Kick", "Shaker"),
+            "Synth kit" to listOf("Boom kick", "Noise snare", "Metal hat", "Metal open hat", "Laser tom", "Tube tom", "Zap", "Crushed clap"),
             "Junkyard" to listOf("Kick", "Cowbell", "Gong", "Woodblock", "Snare", "Closed hat", "China", "Maraca"),
         )
         fun recipe(name: String) = RECIPES.first { it.name == name }
         /** Evens out the models' loudness. */
+        private val METAL = floatArrayOf(1f, 1.483f, 1.8f, 2.546f, 2.63f, 3.897f)
         private val MODEL_GAIN = floatArrayOf(1.25f, 0.55f, 1.2f, 1.4f, 1.5f, 1.1f, 1.2f, 0.3f)
         private const val MAXM = 80
     }
@@ -154,17 +175,26 @@ class Hollows : Engine("hollows", "Hollows") {
         val reso: Param, val resoTune: Param, val shell: Param,
         val complexity: Param, val thick: Param, val cast: Param, val wash: Param, val link: Param, val open: Param,
         val sympathy: Param, val width: Param, val mic: Param,
+        val velSens: Param, val toneA: Layer, val toneB: Layer, val bodyLvl: Param, val into: Param, val grit: Param, val crush: Param,
     ) {
-        val all get() = listOf(model, note, decay, bright, hard, pos, drop, ch, level, pan, stick, alt, muffle, variation, reso, resoTune, shell, complexity, thick, cast, wash, link, open, sympathy, width, mic)
+        val all get() = listOf(model, note, decay, bright, hard, pos, drop, ch, level, pan, stick, alt, muffle, variation, reso, resoTune, shell, complexity, thick, cast, wash, link, open, sympathy, width, mic,
+            velSens, bodyLvl, into, grit, crush) + toneA.all + toneB.all
         /** The knobs (the model is chosen apart). */
         val knobs get() = all.drop(1)
         /** The settings in groups: what strikes it, the body, how it rings, and where it's heard. */
         val groups: List<Pair<String, List<Param>>> get() = listOf(
-            "Strike" to listOf(stick, hard, pos, variation, alt),
+            "Strike" to listOf(stick, hard, pos, variation, velSens, alt),
             "Body" to listOf(note, ch, reso, resoTune, shell, complexity, thick, cast),
             "Ring" to listOf(decay, bright, muffle, drop, wash, link, open, sympathy),
+            "Tone A" to toneA.all,
+            "Tone B" to toneB.all,
+            "Mix" to listOf(bodyLvl, into, grit, crush),
             "Heard" to listOf(level, pan, width, mic),
         )
+    }
+    /** A tone layer's settings: source, level, pitch, how the pitch moves (and how far and fast), attack, decay, colour. */
+    class Layer(val src: Param, val level: Param, val pitch: Param, val mod: Param, val amt: Param, val rate: Param, val attack: Param, val decay: Param, val color: Param) {
+        val all get() = listOf(src, level, pitch, mod, amt, rate, attack, decay, color)
     }
     val slots: List<Slot> = List(SLOTS) { i ->
         val r = recipe(KITS[0].second[i])
@@ -175,6 +205,7 @@ class Hollows : Engine("hollows", "Hollows") {
         val hard = num("hard", "Hardness", 0f, 1f, r.hard)
         val pos = num("pos", "Where Struck", 0f, 1f, r.pos)
         val variation = num("var", "Hit Variation", 0f, 1f, 0.3f)
+        val velSens = num("velSens", "Velocity Feel", 0f, 1f, 0.75f)
         val alt = p.choice("s${i}alt", "Second Hit", ALTS, 0)
         p.section("$n · Body")
         val model = p.choice("s${i}model", "Model", MODELS, r.model)
@@ -200,7 +231,28 @@ class Hollows : Engine("hollows", "Hollows") {
         val pan = p.num("s${i}pan", "Pan", -1f, 1f, 0f)
         val width = num("width", "Stereo Width", 0f, 1f, 0.4f)
         val mic = num("mic", "Mic Distance", 0f, 1f, 0.3f)
-        Slot(model, note, decay, bright, hard, pos, drop, ch, level, pan, stick, alt, muffle, variation, reso, resoTune, shell, complexity, thick, cast, wash, link, open, sympathy, width, mic)
+        fun layer(k: String, name: String): Layer {
+            p.section("$n · Tone $name")
+            return Layer(
+                p.choice("s$i${k}Src", "Tone $name Source", LAYER_SRC, 0),
+                num("${k}Level", "Tone $name Level", 0f, 1f, 0.7f),
+                num("${k}Pitch", "Tone $name Pitch", -36f, 36f, 0f, Fmt.ST, step = 1f),
+                p.choice("s$i${k}Mod", "Tone $name Pitch Moves", LAYER_MOD, 0),
+                num("${k}Amt", "Tone $name Move Amount", 0f, 48f, 12f, Fmt.ST),
+                num("${k}Rate", "Tone $name Move Speed", 0f, 1f, 0.4f),
+                num("${k}Atk", "Tone $name Attack", 0f, 1f, 0f),
+                num("${k}Dec", "Tone $name Decay", 0.01f, 4f, 0.3f, Fmt.SEC, exp = true),
+                num("${k}Color", "Tone $name Colour", -1f, 1f, 0f),
+            )
+        }
+        val toneA = layer("a", "A"); val toneB = layer("b", "B")
+        p.section("$n · Mix")
+        val bodyLvl = num("bodyLvl", "Body Level", 0f, 1f, 1f)
+        val into = num("into", "Tone Into Body", 0f, 1f, 0f)
+        val grit = num("grit", "Grit (fold)", 0f, 1f, 0f)
+        val crush = num("crush", "Crush", 0f, 1f, 0f)
+        Slot(model, note, decay, bright, hard, pos, drop, ch, level, pan, stick, alt, muffle, variation, reso, resoTune, shell, complexity, thick, cast, wash, link, open, sympathy, width, mic,
+            velSens, toneA, toneB, bodyLvl, into, grit, crush)
     }
     /** The names shown for the eight (the recipe each started from, or renamed). */
     val names = Array(SLOTS) { KITS[0].second[it] }
@@ -241,6 +293,17 @@ class Hollows : Engine("hollows", "Hollows") {
     /** The second hit (rimshot, bell, choke…) on a step; turns the step on if it was off. */
     fun toggleAlt(slot: Int, step: Int) { alt[slot][step] = !alt[slot][step]; if (alt[slot][step] && pattern[slot][step] <= 0f) pattern[slot][step] = 0.85f }
     fun clear() { pattern.forEach { it.fill(0f) }; alt.forEach { it.fill(false) } }
+    /** A step's own velocity (0 takes it away), as finely as you like. */
+    fun setStep(slot: Int, step: Int, vel: Float) { pattern[slot][step] = vel.coerceIn(0f, 1f); if (pattern[slot][step] <= 0f) alt[slot][step] = false }
+    /** Pads write what you play into the grid (at the nearest step, at the velocity you hit) while this is on and it's playing. */
+    @Volatile var padRec = false
+    /** Called with each pad hit: returns the step it was written to, or -1. */
+    fun recordPad(slot: Int, vel: Float, second: Boolean): Int {
+        if (!padRec || !Core.transport.playing) return -1
+        val step = (((Core.transport.tick / Ticks.STEP) + 0.5).toLong() % STEPS).toInt()
+        pattern[slot][step] = vel.coerceIn(0.05f, 1f); alt[slot][step] = second
+        return step
+    }
 
     // ------------------------------------------------------------------ sequencing
     private val pendSlot = IntArray(64); private val pendVel = FloatArray(64); private val pendDelay = FloatArray(64); private val pendAlt = BooleanArray(64)
@@ -286,7 +349,9 @@ class Hollows : Engine("hollows", "Hollows") {
         return base * 1000 + (note?.toInt() ?: 999)
     }
 
-    private fun strike(slot: Int, vel: Float, note: Float?, a: Boolean, record: Boolean) {
+    private fun strike(slot: Int, vel0: Float, note: Float?, a: Boolean, record: Boolean) {
+        // Velocity Feel: 0 = every hit the same, 1 = soft hits really soft (the hit's own velocity is still recorded)
+        val vel = 1f - slots[slot].velSens.value * (1f - vel0.coerceIn(0f, 1f))
         val k = keyOf(slot, note)
         var b = bodies.firstOrNull { it.active && it.key == k }
         if (b == null) {
@@ -294,9 +359,9 @@ class Hollows : Engine("hollows", "Hollows") {
             b.reset(k)
         }
         b.hit(slot, vel, note, a, ++clock)
-        hits.push(slot.toFloat(), vel)
+        hits.push(slot.toFloat(), vel0)
         noted(36 + slot)
-        if (record) Core.transport.recHit(this, (if (a) 44 else 36) + slot, vel)
+        if (record) Core.transport.recHit(this, (if (a) 44 else 36) + slot, vel0)
     }
 
     // the room: a few early reflections either side, and what the kit sounded like last block (for sympathy)
@@ -392,6 +457,10 @@ class Hollows : Engine("hollows", "Hollows") {
         private var grabT = 0; private var grabK = 1f
         private var level = 1f; private var gL = 1f; private var gR = 1f; private var mic = 0.3f; private var sympathy = 0f
         private var quiet = 0
+        // the tone layers and the mix
+        private val tA = Tone(); private val tB = Tone()
+        private var bodyLvl = 1f; private var into = 0f; private var grit = 0f; private var crush = 0f
+        private var crushN = 0; private var crushL = 0f; private var crushR = 0f; private var crushQ = 0f
 
         fun reset(k: Int) {
             key = k; active = true; held = false; quiet = 0; t = 0; evN = 0
@@ -421,6 +490,8 @@ class Hollows : Engine("hollows", "Hollows") {
             val muffle = sl.muffle.value
             f0 = mtof((note ?: sl.note.value) + kitTune.value)
             level = sl.level.value; mic = sl.mic.value; sympathy = sl.sympathy.value
+            bodyLvl = sl.bodyLvl.value; into = sl.into.value; grit = sl.grit.value; crush = sl.crush.value
+            crushQ = if (crush > 0.01f) 2f.pow(14f - crush * 11f) else 0f
             val pn = sl.pan.value; gL = min(1f, 1f - pn); gR = min(1f, 1f + pn)
             drop = sl.drop.value; wash = 0f; sizzle = 0f; wires = 0f; reso = 0f; shell = 0f
             val width = sl.width.value
@@ -537,6 +608,7 @@ class Hollows : Engine("hollows", "Hollows") {
             age = ag; held = false
             configure(s, note, vel, a)
             val sl = slots[s]
+            tA.trigger(sl.toneA, vel); tB.trigger(sl.toneB, vel)
             val altK = if (a) sl.alt.index else -1
             val vari = sl.variation.value
             val hard = ((sl.hard.value + rng.bi() * vari * 0.1f) * (0.55f + 0.45f * vel)).coerceIn(0f, 1f)
@@ -592,6 +664,12 @@ class Hollows : Engine("hollows", "Hollows") {
                 // sympathy: the kit's sound (from just before) moves this body too
                 val heard = if (sympathy > 0f && kitN > 0) kit[s % kitN] - own[s % kitN] else 0f
                 val symIn = heard * sympathy * 0.12f
+                // the tone layers (a drum synth's oscillators): heard directly, and/or pushing the body
+                var tv = 0f
+                if (tA.on) tv += tA.next(f0)
+                if (tB.on) tv += tB.next(f0)
+                if (grit > 0.001f && tv != 0f) tv = sin(1.5708f * tv * (1f + grit * 6f)) * (0.8f + 0.2f * (1f - grit))
+                val toneIn = tv * into
                 val washIn = if (wash > 0f) rng.bi() * washE * wash * 0.004f else 0f
                 val drv = x + brush + click * 0.15f
                 var yl = 0f; var yr = 0f; var y0 = 0f
@@ -599,6 +677,7 @@ class Hollows : Engine("hollows", "Hollows") {
                     var inp = drv * g[i] * sw[i]
                     if (i >= low && washIn != 0f) inp += washIn * g[i]
                     if (symIn != 0f) inp += symIn * symK[i]
+                    if (toneIn != 0f) inp += toneIn * symK[i] * g[i] * 3f
                     val o = inp + a1[i] * y1[i] - a2[i] * y2[i]
                     y2[i] = y1[i]; y1[i] = o
                     yl += o * pl[i]; yr += o * pr[i]
@@ -636,11 +715,19 @@ class Hollows : Engine("hollows", "Hollows") {
                     val sv = sizz.high * sizzle * follow * 1.6f
                     yl += sv; yr += sv
                 }
+                // the mix: how much of the body, then the tone straight out
+                if (bodyLvl < 0.999f) { yl *= bodyLvl; yr *= bodyLvl }
+                if (tv != 0f) { val d = tv * (1f - into * 0.7f); yl += d; yr += d }
                 // a hand or a grab on it
                 if (grabT > 0) { grabT--; if (grabT == 0) for (i in 0 until modes) { y1[i] *= 0.02f; y2[i] *= 0.02f } }
                 if (click != 0f) { yl += click * 0.06f; yr += click * 0.06f }
                 env += (abs(y0) - env) * 0.002f
                 if (drive > 0.001f) { val gg = 1f + drive * 6f; yl = yl * gg / (1f + abs(yl * gg)) * (1f + drive * 0.5f); yr = yr * gg / (1f + abs(yr * gg)) * (1f + drive * 0.5f) }
+                if (crushQ > 0f) {
+                    // crush: fewer samples a second and fewer steps of loudness
+                    if (crushN <= 0) { crushL = (yl * crushQ).roundToInt() / crushQ; crushR = (yr * crushQ).roundToInt() / crushQ; crushN = 1 + (crush * crush * 24f).toInt() }
+                    crushN--; yl = crushL; yr = crushR
+                }
                 val lv = level * 0.5f
                 val ol = yl * lv * gL; val or = yr * lv * gR
                 // the close microphone, and what goes to the room
@@ -652,7 +739,72 @@ class Hollows : Engine("hollows", "Hollows") {
             }
             // done once it's quiet (unless it rings along with the kit)
             if (held) return
-            if (peak < 0.00004f && evN == 0 && (model != 7 || washE < 0.0005f)) { if (++quiet > 6) active = false } else quiet = 0
+            if (peak < 0.00004f && evN == 0 && !tA.on && !tB.on && (model != 7 || washE < 0.0005f)) { if (++quiet > 6) active = false } else quiet = 0
+        }
+    }
+
+    /** One tone layer while it sounds: its oscillator(s), pitch movement, envelope and colour. */
+    private inner class Tone {
+        var on = false
+        private var src = 0; private var t = 0; private var ph = 0f; private val mph = FloatArray(6)
+        private var env = 0f; private var atkStep = 1f; private var decK = 1f; private var rising = false; private var lvl = 0f
+        private var semis = 0f; private var mod = 0; private var amt = 0f; private var modE = 1f; private var modK = 1f; private var rate = 1f
+        private var hold = 0f; private var holdN = 1; private var inc = 0f
+        private var color = 0f; private val f = Svf()
+
+        fun trigger(l: Layer, vel: Float) {
+            src = l.src.index
+            if (src == 0 || l.level.value <= 0.001f) { on = false; return }
+            on = true; t = 0; ph = 0f; for (k in mph.indices) mph[k] = k * 0.17f
+            lvl = l.level.value * (0.25f + 0.75f * vel)
+            val atk = l.attack.value * l.attack.value * 0.5f
+            rising = atk > 0.0005f; env = if (rising) 0f else 1f; atkStep = if (rising) 1f / (atk * SRF) else 1f
+            decK = exp(-6.91f / (l.decay.value * SRF))
+            semis = l.pitch.value; mod = l.mod.index; amt = l.amt.value
+            val r = l.rate.value
+            // Falls/Rises: how long the move takes (2 ms to 1 s); Wobble/Random: how fast (0.3 to 45 a second)
+            val tau = 0.002f * 500f.pow(1f - r); modE = 1f; modK = exp(-1f / (tau * SRF))
+            rate = 0.3f * 150f.pow(r); holdN = max(1, (SRF / rate).toInt()); hold = 0f
+            color = l.color.value
+            if (color < -0.02f) f.set(18000f * 0.003f.pow(-color), 0.15f) else if (color > 0.02f) f.set(30f * 500f.pow(color), 0.15f)
+        }
+
+        private fun blep(p: Float, dt: Float): Float = when {
+            p < dt -> { val x = p / dt; x + x - x * x - 1f }
+            p > 1f - dt -> { val x = (p - 1f) / dt; x * x + x + x + 1f }
+            else -> 0f
+        }
+
+        fun next(f0: Float): Float {
+            if (rising) { env += atkStep; if (env >= 1f) { env = 1f; rising = false } } else { env *= decK; if (env < 0.0002f) { on = false; return 0f } }
+            // the pitch, worked out every 8 samples
+            if ((t and 7) == 0) {
+                val m = when (mod) {
+                    0 -> amt * modE
+                    1 -> -amt * modE
+                    2 -> amt * 0.25f * sin(TAU * rate * t / SRF)
+                    else -> { if (t % holdN < 8) hold = rng.bi() * amt * 0.5f; hold }
+                }
+                inc = min(0.45f, f0 * 2f.pow((semis + m) / 12f) / SRF)
+            }
+            if (mod <= 1) modE *= modK
+            var v: Float
+            when (src) {
+                1 -> v = sin(TAU * ph)
+                2 -> v = 1f - 4f * abs(ph - 0.5f)
+                3 -> v = 2f * ph - 1f - blep(ph, inc)
+                4 -> { v = (if (ph < 0.5f) 1f else -1f) + blep(ph, inc) - blep((ph + 0.5f) % 1f, inc) }
+                5 -> v = rng.bi()
+                else -> {
+                    // six squares at odd ratios, the classic metallic cluster
+                    v = 0f
+                    for (k in 0 until 6) { mph[k] += inc * METAL[k] * 0.5f; if (mph[k] >= 1f) mph[k] -= 1f; v += if (mph[k] < 0.5f) 0.25f else -0.25f }
+                }
+            }
+            ph += inc; if (ph >= 1f) ph -= 1f
+            if (color < -0.02f) v = f.process(v) else if (color > 0.02f) { f.process(v); v = f.high }
+            t++
+            return v * env * lvl
         }
     }
 

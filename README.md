@@ -131,7 +131,8 @@ Every block has an **amp envelope** and a **filter with its own envelope**.
 - a mod envelope to pitch and pulse width, and two LFOs
 - glide, accent, and the step sequencer
 
-**Hollows** (drums and percussion by physical modelling; nothing is recorded):
+**Hollows** (the little ghost: drums and percussion by physical modelling and
+drum synthesis; nothing is recorded):
 - eight instruments, each one of eight models: **drum skin** (kick, toms,
   timpani), **snare drum** (the skin plus buzzing wires), **hand drum** (conga,
   bongo, tabla), **wood** (marimba bar with its tube, or a wood block), **metal
@@ -164,9 +165,27 @@ Every block has an **amp envelope** and a **filter with its own envelope**.
   of a crash, **choke** (a hand grabs the cymbal), flam and buzz roll. Hold a
   step in the grid to switch it to the second hit (a dot marks it); keys
   G#2–D#3 play them
-- **Make it a…** sets an instrument from 28 recipes (including jazz and sizzle
-  rides, china, splash, pedal hat, brush snare); **Kits…** loads all eight
-  (Wooden kit, Jazz kit, Hand percussion, Mallets, Junkyard)
+- **any pad can be any sound** (like a drum synth): each instrument also has
+  two **tone layers**, each a sine, triangle, saw, square, noise or metallic
+  cluster at its own pitch, with the pitch **falling** (a kick's boom),
+  **rising**, **wobbling** or jumping at **random** (how far and how fast),
+  attack, decay and **colour** (darker or thinner). The **Mix** sets how much
+  of the struck body you hear (all the way down for a pure drum synth), how
+  much the tones **play the body** (so it rings at its own pitches, like a
+  tube or a string), **grit** (wavefolding) and **crush** (lo-fi)
+- **velocity on every hit**: drag a step up or down for its exact velocity;
+  **Velocity Feel** sets how much softer soft hits are (and softer is
+  darker too)
+- **pads**: GRID/PADS switches to eight pads for finger drumming, several at
+  once. Hit near the top of a pad for loud, near the bottom for soft; **2nd
+  hit** plays the second hits; **● Rec** writes what you play into the grid
+  (at the nearest step, at the velocity you hit) while it plays. A MIDI pad
+  controller plays them with its own velocity (pads 9–16: the second hits)
+- **Make it a…** sets an instrument from 38 recipes (jazz and sizzle rides,
+  china, splash, pedal hat, brush snare, and drum-synth ones: boom and click
+  kicks, noise snare, laser and tube toms, metal hats, zap); **Kits…** loads
+  all eight (Wooden kit, Jazz kit, Synth kit, Hand percussion, Mallets,
+  Junkyard)
 - a 16-step grid (tap a step for soft, medium, loud, off), swing and **Human
   feel** (a player's small timing, strength and position changes)
 - keys C2–G2 play the eight, any other key plays the chosen instrument at that

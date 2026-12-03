@@ -92,17 +92,18 @@ struct StudioView: View {
             VStack(spacing: 4) {
                 let ids = s.blockIds()
                 ForEach(Array(ids.enumerated()), id: \.element) { k, id in
-                    Key(title: s.engineTitle(id: id), color: Look.accent(k), on: id == s.page, minWidth: 96) { s.select(id: id) }
+                    Key(title: "     " + s.engineTitle(id: id), color: Look.accent(k), on: id == s.page, minWidth: 112) { s.select(id: id) }
+                        .overlay(alignment: .leading) { BlockIcon(id: id).frame(width: 24, height: 24).padding(.leading, 6).allowsHitTesting(false) }
                         .contextMenu {
                             if k > 0 { Button("Move up") { s.moveBlock(id: id, to: Int32(k - 1)) } }
                             if k < ids.count - 1 { Button("Move down") { s.moveBlock(id: id, to: Int32(k + 1)) } }
                             if ids.count > 1 { Button("Take \(s.engineTitle(id: id)) out", role: .destructive) { s.removeBlock(id: id) } }
                         }
                 }
-                if ids.count < 6 { Key(title: "+", color: Look.green, minWidth: 96) { adding = true } }
+                if ids.count < 6 { Key(title: "+", color: Look.green, minWidth: 112) { adding = true } }
             }
         }
-        .frame(width: 104)
+        .frame(width: 120)
     }
 
     /// Reflections and Leaves: their sound from a file, or from the microphone.
@@ -209,11 +210,22 @@ struct ChordKey: View {
 struct PadGrid: View {
     let block: String
     var load: (Int) -> Void = { _ in }
+    @State private var second = false
+    @State private var rec = IosStudio.shared.hollowsPadRec
     var body: some View {
         let n = (block == "minds" || block == "hollows") ? 8 : 16
         VStack(spacing: 6) {
+            if block == "hollows" {
+                // where you hit a pad sets how hard: the top is loud, the bottom soft
+                HStack(spacing: 6) {
+                    Text("Hit high for loud, low for soft").font(Look.body(12)).foregroundColor(Look.deep)
+                    Spacer()
+                    Key(title: "2ND HIT", color: Look.yellow, on: second) { second.toggle() }
+                    Key(title: "● REC", color: Look.red, on: rec) { rec.toggle(); IosStudio.shared.hollowsPadRec = rec }
+                }
+            }
             ForEach((0..<(n / 4)).reversed(), id: \.self) { r in
-                HStack(spacing: 6) { ForEach(0..<4, id: \.self) { c in Pad(block: block, index: r * 4 + c, load: load) } }
+                HStack(spacing: 6) { ForEach(0..<4, id: \.self) { c in Pad(block: block, index: r * 4 + c, load: load, second: second) } }
             }
         }
         .padding(8).plate(Look.faceD)
@@ -224,6 +236,9 @@ struct Pad: View {
     let block: String
     let index: Int
     let load: (Int) -> Void
+    var second = false
+    @State private var size = CGSize(width: 1, height: 1)
+    @State private var lastVel: CGFloat = 0
     @ObservedObject private var m = StudioModel.shared
     @State private var down = false
     var body: some View {
@@ -241,11 +256,21 @@ struct Pad: View {
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .plate(down ? Look.accent(index / 4) : Look.face)
+        .overlay(alignment: .trailing) {
+            // how hard the last hit was (drum blocks)
+            if down && block != "pickup" { Rectangle().fill(Color.white).frame(width: 5, height: max(4, (size.height - 12) * lastVel)).frame(maxHeight: .infinity, alignment: .bottom).padding(6) }
+        }
+        .background(GeometryReader { g in Color.clear.onAppear { size = g.size }.onChange(of: g.size) { size = $0 } })
         .gesture(DragGesture(minimumDistance: 0)
-            .onChanged { _ in
+            .onChanged { v in
                 guard !down else { return }
                 down = true
-                m.s.noteOnId(id: block, key: Int32(0x3200_0000 + index), note: Int32(36 + index), vel: 0.9)
+                // drums: where the pad is hit sets the velocity (top loud, bottom soft)
+                let vel: Float = block == "pickup" ? 0.9 : Float(max(0.05, min(1, 0.15 + 0.85 * (1 - v.startLocation.y / max(1, size.height)))))
+                lastVel = CGFloat(vel)
+                let note = (block == "hollows" && second ? 44 : 36) + index
+                m.s.noteOnId(id: block, key: Int32(0x3200_0000 + index), note: Int32(note), vel: vel)
+                if block == "hollows" { _ = IosStudio.shared.hollowsRecordPad(slot: Int32(index), vel: vel, second: second) }
             }
             .onEnded { _ in down = false; m.s.noteOffId(id: block, key: Int32(0x3200_0000 + index)) })
         .contextMenu {
