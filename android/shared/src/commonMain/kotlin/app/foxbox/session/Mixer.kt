@@ -22,12 +22,14 @@ interface LiveInput {
  * lane, Wraith, flower effects), its volume, pan and reverb send, the daisy chains' flowers; the three
  * audio tracks (their takes and live input) through their inserts, strip and fader; the reverb, the
  * auditioned flower, the master strip, the click and the limiter; and a tap for recording the mix to tape.
- * (Android also puts an amp model on each track; that needs its own native library and isn't here.)
+ * Each audio track can also run an amp capture and cab ([amps]), before its inserts, as on Android.
  */
 class Mixer(private val block: Int) {
     private val t get() = Core.transport
     val engines: List<Engine> = Core.engines
     /** Every lane: each block type (in [engines] order), then the three audio tracks. */
+    /** An amp and cab on each audio track (off until switched on). */
+    val amps = Array(3) { TrackAmp(it) }
     val laneIds: List<String> = engines.map { it.id } + listOf("track0", "track1", "track2")
     val laneNames: List<String> = engines.map { it.title } + listOf("Red track", "Yellow track", "Blue track")
     val laneFx: Array<LaneFx> = Array(laneIds.size) { LaneFx(laneNames) }
@@ -95,6 +97,7 @@ class Mixer(private val block: Int) {
                 if (laneFx[E + ch].stereo.on) for (i in 0 until n) { bl[i] += inL[i]; br[i] += inR[i] }
                 else { val src = liveInput[ch]; for (i in 0 until n) { val v = when (src) { 0 -> inL[i]; 1 -> inR[i]; else -> (inL[i] + inR[i]) * 0.5f }; bl[i] += v; br[i] += v } }
             }
+            amps[ch].process(bl, br, n)
             val key = keyBuf[E + ch]
             for (i in 0 until n) key[i] = (bl[i] + br[i]) * 0.5f
             keyLive[E + ch] = true

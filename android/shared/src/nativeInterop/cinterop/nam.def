@@ -1,0 +1,5 @@
+# The amp runner (Neural Amp Modeler captures and cabinet impulses), the same C the Android app
+# runs: app/src/main/cpp/nam_core.h. Its functions are static, so cinterop builds them in here.
+headers = nam_core.h
+headerFilter = nam_core.h
+compilerOpts = -O3 -ffast-math

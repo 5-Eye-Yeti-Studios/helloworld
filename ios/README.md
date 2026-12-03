@@ -101,8 +101,12 @@ Noodle Forge (NOODLE: sing an idea into a clip, or set tempo and scale from it),
 Pickup's banks (BANKS above the pads: save, load, import and share .foxbank
 files, which are the same files the Android app makes).
 
+Amp models on the tracks (AMP on each track in the mixer): the same Neural Amp
+Modeler runner as Android (`android/app/src/main/cpp/nam_core.h`, built into the
+shared framework through cinterop), the same bundled captures and cabs, and your
+own .nam and .wav files.
+
 Android only, for now:
-- amp models on the tracks (they need their own native library);
 - jamming over the internet;
 - the notebook.
 

@@ -81,6 +81,9 @@ object IosSession : SessionHost {
     override fun delete(path: String) { if (folder.isNotEmpty()) NSFileManager.defaultManager.removeItemAtPath("$folder/$path", null) }
     override fun parse(text: String): JSONObject = org.json.JSONObject(text)
     override fun message(text: String) { onMain { onMessage?.invoke(text) } }
+    /** A project's amp settings were loaded: the app loads the chosen captures and cabs. */
+    var onAmpsChanged: (() -> Unit)? = null
+    override fun ampsChanged() { onMain { onAmpsChanged?.invoke() } }
     override fun changed() { onMain { onChanged?.invoke() } }
 
     private fun write(path: String, bytes: ByteArray) {

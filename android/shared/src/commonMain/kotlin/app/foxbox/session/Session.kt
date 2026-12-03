@@ -41,6 +41,8 @@ interface SessionHost {
     fun songRecorded(l: FloatArray, r: FloatArray, frames: Int)
     fun message(text: String)
     fun changed()
+    /** The tracks' amp settings were loaded (a project opened): load the chosen captures and cabs. */
+    fun ampsChanged() {}
 }
 
 /** An audio take being recorded: marks where it starts and ends, then hands over what each input heard. */
@@ -113,6 +115,7 @@ class Session(internal val host: SessionHost) : Transport.Listener {
         put("trackLevels", JSONArray(mx.channelLevel.map { it.toDouble() }))
         put("trackFx", JSONArray().apply { mx.stripFx.forEach { put(it.p.save()) } })
         put("masterFx", mx.masterFx.p.save())
+        put("amps", JSONArray().apply { mx.amps.forEach { put(it.save()) } })
         put("laneFx", JSONObject().apply { mx.laneIds.forEachIndexed { i, id -> val f = mx.laneFx[i]; put(id, f.p.save().put("wraith", f.wraith.p.save()).put("flower", f.flower.p.save())) } })
         put("arrangement", arranger.arr.toJson())
     }
@@ -145,6 +148,9 @@ class Session(internal val host: SessionHost) : Transport.Listener {
         val fx = o?.optJSONArray("trackFx")
         mx.stripFx.forEachIndexed { ch, f -> f.reset(); f.p.load(if (fx != null && ch < fx.length()) fx.getJSONObject(ch) else null) }
         mx.masterFx.reset(); mx.masterFx.p.load(o?.optJSONObject("masterFx"))
+        val amps = o?.optJSONArray("amps")
+        mx.amps.forEachIndexed { ch, a -> a.load(if (amps != null && ch < amps.length()) amps.getJSONObject(ch) else null) }
+        host.ampsChanged()
         val lanes = o?.optJSONObject("laneFx")
         mx.laneIds.forEachIndexed { i, id -> val f = mx.laneFx[i]; val lo = lanes?.optJSONObject(id); f.reset(); f.p.load(lo); f.wraith.p.load(lo?.optJSONObject("wraith")); lo?.optJSONObject("flower")?.let { f.flower.p.load(it) } }
         // every block's sound, then its samples, and the takes

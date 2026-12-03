@@ -12,6 +12,12 @@ kotlin {
     jvm { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
     val xcf = XCFramework("Shared")
     listOf(iosArm64(), iosSimulatorArm64(), iosX64()).forEach {
+        // the amp runner, from the Android app's C (see src/nativeInterop/cinterop/nam.def)
+        it.compilations.getByName("main").cinterops.create("nam") {
+            defFile(project.file("src/nativeInterop/cinterop/nam.def"))
+            packageName("app.foxbox.nam")
+            includeDirs(project.file("../app/src/main/cpp"))
+        }
         it.binaries.framework {
             baseName = "Shared"
             isStatic = true

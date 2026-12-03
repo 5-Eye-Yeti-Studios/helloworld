@@ -30,6 +30,9 @@ expect class JSONObject() {
     fun optJSONArray(name: String): JSONArray?
     fun getJSONObject(name: String): JSONObject
     fun optJSONObject(name: String): JSONObject?
+    fun opt(name: String): Any?
+    fun isNull(name: String): Boolean
+    fun keys(): Iterator<String>
 }
 
 expect class JSONArray() {
@@ -47,3 +50,6 @@ expect class JSONArray() {
     fun getJSONObject(index: Int): JSONObject
     fun optJSONArray(index: Int): JSONArray?
 }
+
+/** JSON text into an object. */
+expect fun parseJson(text: String): JSONObject

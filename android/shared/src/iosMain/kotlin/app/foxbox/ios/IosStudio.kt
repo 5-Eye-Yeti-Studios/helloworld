@@ -17,7 +17,7 @@ object IosStudio {
     /**
      * Whose settings: a block ("gusts"), a lane's inserts ("lane:gusts", "lane:track0"), its Wraith
      * ("wraith:gusts"), its flower effects ("laneflower:gusts"), a track's strip ("strip:0"), the master
-     * strip ("master"), or a flower ("flower:<id>").
+     * strip ("master"), a track's amp ("amp:0"), or a flower ("flower:<id>").
      */
     private fun params(target: String): app.foxbox.audio.Params? {
         val mx = IosAudio.mixer
@@ -28,6 +28,7 @@ object IosStudio {
             target.startsWith("laneflower:") -> mx.laneFx(k).flower.p
             target.startsWith("strip:") -> mx.stripFx.getOrNull(k.toIntOrNull() ?: -1)?.p
             target == "master" -> mx.masterFx.p
+            target.startsWith("amp:") -> mx.amps.getOrNull(k.toIntOrNull() ?: -1)?.p
             target.startsWith("flower:") -> IosSession.session.flowerById(k)?.p
             else -> runCatching { e(target).p }.getOrNull()
         }

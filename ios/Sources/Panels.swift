@@ -208,6 +208,7 @@ struct MixerView: View {
     private var s: Session { m.s }
     let close: () -> Void
     @State private var editing: (String, String)?
+    @State private var amp: Int?
     var body: some View {
         let _ = m.tick
         ZStack {
@@ -234,6 +235,9 @@ struct MixerView: View {
         }
         .fullScreenCover(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
             if let e = editing { SoundDrawer(block: e.0, title: e.1) { editing = nil; s.save() } }
+        }
+        .sheet(isPresented: Binding(get: { amp != nil }, set: { if !$0 { amp = nil } })) {
+            if let ch = amp { AmpSheet(ch: ch, title: Session.companion.CHANNEL_NAMES[ch] + " track · amp") }
         }
     }
 
@@ -263,6 +267,7 @@ struct MixerView: View {
             Key(title: s.laneMuted(laneId: lane) ? "MUTED" : "MUTE", color: Look.yellow, on: s.laneMuted(laneId: lane)) { s.toggleLaneMute(laneId: lane) }
             fxKeys(lane, name + " track")
             Key(title: "STRIP", color: Look.purple) { editing = ("strip:\(ch)", name + " track · strip") }
+            Key(title: IosAmps.shared.isOn(ch: c) ? "AMP ●" : "AMP", color: Look.red, on: IosAmps.shared.isOn(ch: c)) { amp = ch }
         }
         .padding(8).frame(width: 150).plate(Look.faceD)
     }

@@ -17,6 +17,7 @@ final class StudioModel: ObservableObject {
         IosSession.shared.documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].path
         IosSession.shared.onChanged = { [weak self] in self?.tick += 1 }
         IosSession.shared.onMessage = { [weak self] m in self?.say(m) }
+        IosSession.shared.onAmpsChanged = { AmpLibrary.prepareAll() }
         IosSession.shared.onSong = { [weak self] path in self?.songFile = URL(fileURLWithPath: path) }
         MidiIn.shared.start()
     }
