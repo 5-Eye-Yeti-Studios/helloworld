@@ -41,7 +41,7 @@ object IosAmps : AmpMaker {
             nam_process(m, b.p, n)
             for (i in 0 until n) buf[i] = b.p[i]
         }
-        override fun free() { nam_free(m); nativeHeap.free(b.p) }
+        override fun free() { nam_free(m); nativeHeap.free(b.p.rawValue) }
     }
     private class IrModel(val r: CPointer<Ir>) : AmpModel {
         private val b = Buf()
@@ -50,7 +50,7 @@ object IosAmps : AmpMaker {
             ir_process(r, b.p, n)
             for (i in 0 until n) buf[i] = b.p[i]
         }
-        override fun free() { ir_free(r); nativeHeap.free(b.p) }
+        override fun free() { ir_free(r); nativeHeap.free(b.p.rawValue) }
     }
 
     override fun amp(cfg: IntArray, weights: FloatArray): AmpModel? {
