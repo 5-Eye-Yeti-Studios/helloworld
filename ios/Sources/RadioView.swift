@@ -108,10 +108,10 @@ final class Radio: NSObject, ObservableObject {
                     for i in 0..<n { var s: Float = 0; for c in chs { s += c[i] }; r.buf.append(s / Float(chs.count)) }
                 }
             })
-        var tap: MTAudioProcessingTap?
-        guard MTAudioProcessingTapCreate(kCFAllocatorDefault, &cb, kMTAudioProcessingTapCreationFlag_PreEffects, &tap) == noErr, let tap else { return }
+        var tapRef: Unmanaged<MTAudioProcessingTap>?
+        guard MTAudioProcessingTapCreate(kCFAllocatorDefault, &cb, kMTAudioProcessingTapCreationFlag_PreEffects, &tapRef) == noErr, let tapRef else { return }
         let params = AVMutableAudioMixInputParameters(track: track)
-        params.audioTapProcessor = tap
+        params.audioTapProcessor = tapRef.takeRetainedValue()
         let mix = AVMutableAudioMix(); mix.inputParameters = [params]
         item.audioMix = mix
     }

@@ -106,6 +106,9 @@ class Noodler(private val s: Session) {
     /** The notes caught so far (newest last). */
     fun caught(): List<Int> = locked(notes) { notes.filter { it.endMs - it.startMs > 40 || it === notes.last() }.map { it.note } }
 
+    /** For the iPhone screens: "capture", "live" or "forge". */
+    fun startNamed(name: String) = start(when (name) { "live" -> Mode.LIVE; "forge" -> Mode.FORGE; else -> Mode.CAPTURE })
+    val isLive get() = mode == Mode.LIVE
     fun start(m: Mode) {
         if (active) return
         mode = m; target = targetEngine(); result = null; message = ""

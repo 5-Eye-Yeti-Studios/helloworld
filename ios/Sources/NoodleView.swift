@@ -32,11 +32,11 @@ final class Noodle: ObservableObject {
         tick += 1
     }
 
-    func start(_ mode: NoodlerMode) {
+    func start(_ mode: String) {
         MicIn.shared.ensure { ok in
             guard ok else { return }
             IosSession.shared.session.stop()
-            self.n.start(m: mode)
+            self.n.startNamed(name: mode)
             self.active = true
             let t = DispatchSource.makeTimerSource(queue: self.q)
             t.schedule(deadline: .now() + 0.05, repeating: .milliseconds(10))
@@ -111,15 +111,15 @@ struct NoodlePanel: View {
                     Text(n.caught().suffix(10).map { noteText(Int(truncating: $0)) }.joined(separator: " ")).font(Look.body(13)).foregroundColor(Look.deep).lineLimit(1)
                 }
                 LevelBar(db: n.levelDb, gate: n.sensitivity)
-                Key(title: n.mode == .live ? "■ STOP" : "■ DONE: MAKE THE CLIP", color: Look.green) { nd.stop() }
+                Key(title: n.isLive ? "■ STOP" : "■ DONE: MAKE THE CLIP", color: Look.green) { nd.stop() }
             } else if n.working {
                 Text("Listening back carefully…").font(Look.body(14)).foregroundColor(Look.deep)
                 ProgressView(value: Double(n.workProgress))
             } else {
                 Text("Plays and writes to " + n.targetTitle()).font(Look.body(13)).foregroundColor(Look.deep)
                 HStack(spacing: 6) {
-                    Key(title: "CAPTURE", color: Look.green) { nd.start(.capture) }
-                    Key(title: "LIVE", color: Look.yellow) { nd.start(.live) }
+                    Key(title: "CAPTURE", color: Look.green) { nd.start("capture") }
+                    Key(title: "LIVE", color: Look.yellow) { nd.start("live") }
                     Key(title: "FORGE…", color: Look.purple) { forge() }
                     Key(title: "⚙", color: Look.purple, on: settings) { settings.toggle() }
                 }
@@ -200,12 +200,12 @@ struct ForgeView: View {
             switch st {
             case .ready:
                 big("Clap, tap or click four steady beats: that sets the tempo. Then sing or play your idea, one note at a time. Its notes set the key and scale, and it becomes a clip on \(n.targetTitle()).")
-                Key(title: "START", color: Look.green, minWidth: 160) { nd.start(.forge); st = .count }
+                Key(title: "START", color: Look.green, minWidth: 160) { nd.start("forge"); st = .count }
             case .count:
                 HStack(spacing: 14) { ForEach(0..<4, id: \.self) { i in Circle().fill(i < Int(n.beatsLit) ? Look.yellow : Look.faceD).frame(width: 40, height: 40) } }
                 big(n.countHint.isEmpty ? "Four steady beats…" : n.countHint)
                 LevelBar(db: n.levelDb, gate: n.sensitivity).frame(maxWidth: 400)
-                Key(title: "START OVER", color: Look.red) { nd.cancel(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { nd.start(.forge) } }
+                Key(title: "START OVER", color: Look.red) { nd.cancel(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { nd.start("forge") } }
                     .onChange(of: n.phase) { p in if p == 1 { st = .idea } }
             case .idea:
                 Text("\(Int(n.countBpm.rounded())) BPM").font(Look.head(30)).foregroundColor(Look.ink)

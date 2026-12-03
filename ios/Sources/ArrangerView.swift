@@ -44,7 +44,7 @@ struct ArrangerView: View {
             if let id = menuItem {
                 Button("Duplicate (after it)") { a.duplicate(id: id) }
                 Button("Split at the playhead") { a.split(id: id, tick: Int32(a.playhead)) }
-                Button("Copy") { a.copyItem(id: id) }
+                Button("Copy") { a.takeCopy(id: id) }
                 Button("Loop it") { a.select(id: id); if a.loopOn { a.toggleLoop() }; a.toggleLoop() }
                 Button("Delete", role: .destructive) { a.delete(id: id) }
             }

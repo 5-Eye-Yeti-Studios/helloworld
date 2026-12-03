@@ -157,7 +157,7 @@ class Arranger(private val s: Session, private val host: SessionHost) {
         arr.items += right; selected = right.id
         changed()
     }
-    fun copyItem(id: String) { val it = item(id) ?: return; clipboard = listOf(it.copy()); host.message("Copied ${nameOf(it)}: move the playhead, then Paste") }
+    fun takeCopy(id: String) { val it = item(id) ?: return; clipboard = listOf(it.copy()); host.message("Copied ${nameOf(it)}: move the playhead, then Paste") }
     fun paste(laneId: String?, tick: Int) {
         if (clipboard.isEmpty()) return host.message("Copy a clip first")
         val first = clipboard.minOf { it.start }

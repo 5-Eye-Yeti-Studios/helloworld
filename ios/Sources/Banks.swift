@@ -39,7 +39,7 @@ enum Banks {
             d.withUnsafeMutableBufferPointer { p in s.pickupPadInto(pad: Int32(i), p: p.baseAddress!, n: Int32(n)) }
             entries.append(("pads/pad\(i + 1).wav", wav(d, rate: Int(s.sampleRate))))
         }
-        let url = folder.appendingPathComponent(Projects.safe(name) + ".foxbank")
+        let url = folder.appendingPathComponent(ProjectStore.safe(name) + ".foxbank")
         do { try Data(Zip.write(entries)).write(to: url) } catch { return nil }
         return url
     }
