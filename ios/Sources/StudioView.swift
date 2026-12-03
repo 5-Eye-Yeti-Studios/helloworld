@@ -18,6 +18,7 @@ struct StudioView: View {
     @State private var mixer = false
     @State private var arranger = false
     @State private var tuner = false
+    @State private var radio = false
     @State private var importing: (String, Int)?
     @Environment(\.scenePhase) private var phase
     private let saver = Timer.publish(every: 8, on: .main, in: .common).autoconnect()
@@ -48,6 +49,7 @@ struct StudioView: View {
             }
             .padding(8)
             if tuner { TunerPanel { tuner = false }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 56) }
+            if radio { RadioPanel { radio = false }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.top, 56).padding(.trailing, 12) }
             Toast()
         }
         .onReceive(saver) { _ in IosSession.shared.saveProject() }
@@ -84,6 +86,7 @@ struct StudioView: View {
                 Key(title: "MIXER", color: Look.accent(1)) { mixer = true }
                 Key(title: "ARRANGE", color: Look.accent(4)) { s.stop(); arranger = true }
                 Key(title: "TUNER", color: Look.accent(5), on: tuner) { tuner.toggle() }
+                Key(title: "RADIO", color: Look.accent(6), on: radio) { radio.toggle() }
                 Key(title: "↶", color: Look.purple) { s.undo() }
                 Key(title: "↷", color: Look.purple) { s.redo() }
                 if MidiIn.shared.sources > 0 { Text("MIDI").font(Look.body(12)).foregroundColor(Look.green) }
