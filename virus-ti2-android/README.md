@@ -13,8 +13,13 @@ landscape tablets but works on phones too.
 * **MIDI:** connect a class-compliant USB MIDI interface (or an audio
   interface with MIDI ports) to the Virus's 5-pin **MIDI IN and OUT**. The
   TI2's own USB port needs Access's computer driver, so Android can't use it.
-  Plug in any USB controllers too (use a hub if you need one). Bluetooth
-  controllers connect from **SETUP → Bluetooth MIDI…**.
+  Plug in any USB controllers too (use a hub if you need one).
+* **Bluetooth MIDI:** in **SETUP → Bluetooth MIDI…**, allow Bluetooth when
+  asked, put the controller (or a Bluetooth MIDI adapter such as a WIDI on the
+  Virus's MIDI ports) into pairing mode, and tap it in the list. The scan
+  stops after 30 seconds. PHAGE remembers the device: it reconnects on its own
+  when the app starts and keeps retrying if the connection drops. Remembered
+  devices are listed in SETUP with **Reconnect** and **Forget** buttons.
 * Everything connects by itself. PHAGE asks the Virus for its current sound,
   and the port that answers becomes "the Virus". You can also pick it by hand
   in SETUP.
@@ -28,7 +33,7 @@ landscape tablets but works on phones too.
 | Screen | What's there |
 | --- | --- |
 | **EDIT** | Every TI2 parameter, grouped: OSC, FILTER, ENV, LFO, MOD (the 6 mod-matrix slots), FX (chorus, phaser, distortion, EQ, character, delay/tape delay, reverb, filter bank, atomizer), ARP (with a drawable 32-step user pattern), VOICE (amp, common, input, vocoder, input follower, soft knobs) and GLOBAL. Each section shows 12 knobs at most. |
-| **PLAY** | The 5 Eye Yeti melodic layout: **XY pad · VU meter · chord column · strum pad**. A strip of knobs above it can be folded away with the **Knobs** button. |
+| **PLAY** | The 5 Eye Yeti melodic layout: **XY pad · VU meter · chord column · strum pad**. It fills the screen below the top bar. **Knobs** slides a knob drawer over the top half when you want to tweak or drag parameters. |
 | **SOUNDS** | Preset library, the generator, import/export, and getting sounds from and sending them to the Virus. |
 | **SETUP** | MIDI devices, the Virus channel and device ID, controller mappings and MIDI learn, audio interface. |
 
@@ -57,7 +62,7 @@ parameter (wave, filter mode, mod destination…) to pick its value from a list.
   * Sequences have names and are saved in your folder
     (`Android/data/com.phage.ti2/files/Sequences`). They are not tied to any
     sound.
-* **Phage folder:** long-press any knob (in PLAY's knob strip or in EDIT) and
+* **Phage folder:** long-press any knob (in PLAY's knob drawer or in EDIT) and
   drag it. A neon bacteriophage rises from the bottom of the screen, about a
   sixth of its height. Drop the knob on the phage to add that parameter to the
   **XY folder of the current sound**. Tap the small phage next to the XY
@@ -69,6 +74,12 @@ parameter (wave, filter mode, mod destination…) to pick its value from a list.
     folder. Set an **Amount** for each one (−100…+100%). In the quadrant
     modes, **Bleed** sets how far each quadrant reaches into its neighbours.
   * **Spring** makes the pad return to its rest point when you let go.
+  * **The pad is alive:** a lattice bends toward your finger, hexagonal
+    shock rings go out when you touch it and with every note played (from
+    the chords, the strum pad, the sequencer or your controller), and the
+    reticle spins faster the faster you move. Each quadrant holds a spinning
+    wireframe solid that grows with that quadrant's weight. With an audio
+    input selected, the lattice also pulses with the Virus's level.
   * **⛶** opens the pad full screen. MIDI keeps working there: notes from
     your controller still play, mapped knobs still move parameters, and knobs
     learned to **XY X / XY Y** move the pad itself.

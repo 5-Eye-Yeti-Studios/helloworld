@@ -51,9 +51,9 @@ class Stepper(ctx: Context, private val label: String, private val value: () -> 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         p.style = Paint.Style.FILL; p.color = Ui.PANEL2
-        c.drawRoundRect(1f, 1f, w - 1, h - 1, 10 * d, 10 * d, p)
+        Hud.cut(c, 1f, 1f, w - 1, h - 1, 10 * d, p)
         p.style = Paint.Style.STROKE; p.strokeWidth = 1.2f * d; p.color = Ui.withAlpha(color, 150)
-        c.drawRoundRect(1f, 1f, w - 1, h - 1, 10 * d, 10 * d, p)
+        Hud.cut(c, 1f, 1f, w - 1, h - 1, 10 * d, p)
         p.style = Paint.Style.FILL
         p.color = color; p.textSize = 13 * d
         c.drawText("◀", 10 * d, h / 2 + 5 * d, p); c.drawText("▶", w - 10 * d, h / 2 + 5 * d, p)
@@ -151,16 +151,16 @@ class ChordButtons(ctx: Context) : View(ctx) {
             val t = dg * rh
             r.set(0f, t + gap, width.toFloat(), t + rh - gap)
             val col = noteColor(ch.notes[0])
-            if (on && !quiet) { glow.color = accent; c.drawRoundRect(r, 10 * d, 10 * d, glow) }
+            if (on && !quiet) { glow.color = accent; Hud.cut(c, r, 10 * d, glow) }
             p.style = Paint.Style.FILL
             p.color = if (on && !quiet) accent else if (dg % 2 == 0) Ui.PANEL2 else Ui.PANEL
-            c.drawRoundRect(r, 10 * d, 10 * d, p)
+            Hud.cut(c, r, 10 * d, p)
             p.style = Paint.Style.STROKE; p.strokeWidth = 1.2f * d; p.color = Ui.withAlpha(col, 170)
-            c.drawRoundRect(r, 10 * d, 10 * d, p)
+            Hud.cut(c, r, 10 * d, p)
             // the strings tab
             p.style = Paint.Style.FILL
             p.color = if (quiet) accent else Ui.withAlpha(col, 30)
-            c.drawRoundRect(r.left + 3 * d, r.top + 3 * d, tabW, r.bottom - 3 * d, 8 * d, 8 * d, p)
+            Hud.cut(c, r.left + 3 * d, r.top + 3 * d, tabW, r.bottom - 3 * d, 8 * d, p)
             p.color = if (quiet) Ui.BG else col; p.strokeWidth = 1.3f * d
             for (k in 0 until 3) {
                 val sx = r.left + 3 * d + (tabW - r.left - 3 * d) * (k + 1) / 4f
@@ -225,7 +225,8 @@ class StrumPad(ctx: Context, private val chords: ChordButtons) : View(ctx), Engi
     private val lastX = HashMap<Int, Float>()     // pointer -> x (strum mode)
     private val ringing = HashMap<Int, Int>()     // string -> note
     private val plucked = FloatArray(32)
-    private var strumDegree: Int? = null
+    var strumDegree: Int? = null
+        private set
     private val tick = object : Runnable {
         override fun run() { if (strumDegree != null) { invalidate(); postDelayed(this, 16) } }
     }
@@ -278,12 +279,12 @@ class StrumPad(ctx: Context, private val chords: ChordButtons) : View(ctx), Engi
             val root = Key.isRoot(note)
             val nc = noteColor(note)
             r.set(col * tw + gap, row * th + gap, (col + 1) * tw - gap, (row + 1) * th - gap)
-            if (on) { glow.color = nc; c.drawRoundRect(r, 12 * d, 12 * d, glow) }
+            if (on) { glow.color = nc; Hud.cut(c, r, 12 * d, glow) }
             p.style = Paint.Style.FILL
             p.color = when { on -> nc; root -> Ui.withAlpha(nc, 60); (col + row) % 2 == 0 -> Ui.PANEL2; else -> Ui.PANEL }
-            c.drawRoundRect(r, 12 * d, 12 * d, p)
+            Hud.cut(c, r, 12 * d, p)
             p.style = Paint.Style.STROKE; p.strokeWidth = (if (root) 2f else 1f) * d; p.color = Ui.withAlpha(nc, if (root) 230 else 110)
-            c.drawRoundRect(r, 12 * d, 12 * d, p)
+            Hud.cut(c, r, 12 * d, p)
             txt.color = if (on) Ui.BG else Ui.TEXT
             txt.textSize = 16 * d
             val nm = Theory.noteName(note)
@@ -298,7 +299,7 @@ class StrumPad(ctx: Context, private val chords: ChordButtons) : View(ctx), Engi
     private fun paintStrings(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         p.style = Paint.Style.FILL; p.shader = LinearGradient(0f, 0f, 0f, h, 0xFF0C0C18.toInt(), 0xFF140A1E.toInt(), Shader.TileMode.CLAMP)
-        c.drawRoundRect(0f, 0f, w, h, 14 * d, 14 * d, p); p.shader = null
+        Hud.cut(c, 0f, 0f, w, h, 14 * d, p); p.shader = null
         val s = strings()
         val now = SystemClock.uptimeMillis() / 1000f
         val sw = w / s.size
@@ -402,7 +403,7 @@ class VuMeter(ctx: Context) : View(ctx) {
         val now = SystemClock.uptimeMillis()
         if (db > -0.5f) peakUntil = now + 800
         p.style = Paint.Style.FILL; p.color = Ui.PANEL
-        c.drawRoundRect(0f, 0f, w, h, 10 * d, 10 * d, p)
+        Hud.cut(c, 0f, 0f, w, h, 10 * d, p)
         val top = 22 * d; val bot = h - 22 * d
         val span = bot - top
         // scale ticks
@@ -414,7 +415,7 @@ class VuMeter(ctx: Context) : View(ctx) {
         // the lit column
         val y = bot - span * shown
         p.shader = LinearGradient(0f, bot, 0f, top, intArrayOf(Ui.LIME, Ui.YELLOW, Ui.RED), floatArrayOf(0f, 0.75f, 1f), Shader.TileMode.CLAMP)
-        c.drawRoundRect(w * 0.45f, y, w * 0.8f, bot, 3 * d, 3 * d, p)
+        Hud.cut(c, w * 0.45f, y, w * 0.8f, bot, 3 * d, p)
         p.shader = null
         // needle line
         p.color = Ui.TEXT
@@ -459,7 +460,7 @@ class SeqGrid(ctx: Context) : View(ctx) {
         val s = Sequencer.seq
         val w = width.toFloat(); val h = height.toFloat()
         p.style = Paint.Style.FILL; p.color = Ui.PANEL
-        c.drawRoundRect(0f, 0f, w, h, 12 * d, 12 * d, p)
+        Hud.cut(c, 0f, 0f, w, h, 12 * d, p)
         val cw = (w - labW - 4 * d) / 16; val rh = (h - 8 * d) / rowsN
         lab.textSize = 11 * d
         for (row in 0 until rowsN) {
@@ -482,9 +483,9 @@ class SeqGrid(ctx: Context) : View(ctx) {
                     k % 4 == 0 -> Ui.PANEL2
                     else -> 0xFF13131F.toInt()
                 }
-                if (litCell && inRange) { glow.color = if (cur) Ui.YELLOW else col; c.drawRoundRect(r, 4 * d, 4 * d, glow) }
+                if (litCell && inRange) { glow.color = if (cur) Ui.YELLOW else col; Hud.cut(c, r, 4 * d, glow) }
                 p.color = if (litCell && cur) Ui.YELLOW else col
-                c.drawRoundRect(r, 4 * d, 4 * d, p)
+                Hud.cut(c, r, 4 * d, p)
             }
         }
     }

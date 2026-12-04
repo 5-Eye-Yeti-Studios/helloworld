@@ -68,7 +68,9 @@ class AppTest {
 
         a.show(1); shoot(root, "01_play")
 
-        // drag a knob to the phage folder
+        // open the knob drawer, then drag a knob to the phage folder
+        button(root, "Knobs")!!.performClick(); ShadowLooper.idleMainLooper()
+        shoot(root, "01b_play_knob_drawer")
         val knob = find(root) { it is KnobView } as KnobView
         val loc = IntArray(2); knob.getLocationOnScreen(loc)
         DragManager.start(knob, knob.def, loc[0] + 20f, loc[1] + 20f)
@@ -79,6 +81,7 @@ class AppTest {
         shoot(root, "02_drag_to_phage")
         DragManager.end(o.width / 2f, o.height - o.height / 14f)
         assertTrue(Xy.config.folder.contains(knob.def.key))
+        button(root, "Knobs")!!.performClick(); ShadowLooper.idleMainLooper()
 
         // quad + xy mode with assignments
         val names = listOf("Cutoff", "Filter1 Resonance", "Lfo1 Rate", "Delay Send", "Osc2 Detune", "Amp Env Release")
@@ -91,10 +94,30 @@ class AppTest {
         assertTrue(Engine.patch[Params.byName("Cutoff")!!.key] != Engine.patch[Params.byName("Cutoff")!!.key] + 1)
         shoot(root, "03_play_quad")
 
-        // hold a chord: strum pad turns into strings
+        // the strings tab: brings up the chord's strings WITHOUT sounding the chord
         val chords = find(root) { it is ChordButtons } as ChordButtons
+        val strumPad = find(root) { it is StrumPad } as StrumPad
+        var notesOn = 0
+        val counter = object : Engine.NoteListener {
+            override fun onNote(note: Int, velocity: Int, on: Boolean, fromController: Boolean) { if (on && velocity > 0) notesOn++ }
+        }
+        Engine.addNoteListener(counter)
+        val tt = android.os.SystemClock.uptimeMillis()
+        chords.dispatchTouchEvent(android.view.MotionEvent.obtain(tt, tt, android.view.MotionEvent.ACTION_DOWN, 8f, chords.height * 0.1f, 0))
+        ShadowLooper.idleMainLooper()
+        assertEquals(0, strumPad.strumDegree)
+        assertEquals("strings tab must not sound the chord", 0, notesOn)
+        shoot(root, "03a_strings_tab")
+        chords.dispatchTouchEvent(android.view.MotionEvent.obtain(tt, tt + 50, android.view.MotionEvent.ACTION_UP, 8f, chords.height * 0.1f, 0))
+        ShadowLooper.idleMainLooper()
+        assertEquals(null, strumPad.strumDegree)
+        assertEquals(0, notesOn)
+        // ...while pressing the chord itself does sound it
         val t0 = android.os.SystemClock.uptimeMillis()
         chords.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, chords.width * 0.6f, chords.height * 0.5f, 0))
+        ShadowLooper.idleMainLooper()
+        assertTrue("chord press should sound notes", notesOn >= 3)
+        Engine.removeNoteListener(counter)
         shoot(root, "03b_strum")
         chords.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 50, android.view.MotionEvent.ACTION_UP, chords.width * 0.6f, chords.height * 0.5f, 0))
 

@@ -25,7 +25,7 @@ class PresetsScreen(ctx: Context, private val host: MainActivity) : LinearLayout
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(Ui.BG)
+        background = HudBackground(resources.displayMetrics.density)
         val m = Ui.dpi(ctx, 4f)
         val h = Ui.dpi(ctx, 36f)
         fun bar(): LinearLayout { val r = Ui.row(ctx); addView(HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; addView(r) }, Ui.lp(Ui.MATCH, Ui.WRAP).apply { setMargins(m, m, m, 0) }); return r }
@@ -70,8 +70,8 @@ class PresetsScreen(ctx: Context, private val host: MainActivity) : LinearLayout
         lists.addView(folderList, Ui.lp(0, Ui.MATCH, 1f).apply { setMargins(m, m, m, m) })
         lists.addView(presetList, Ui.lp(0, Ui.MATCH, 2.4f).apply { setMargins(m, m, m, m) })
         addView(lists, Ui.lp(Ui.MATCH, 0, 1f))
-        folderList.background = Ui.bg(Ui.PANEL, Ui.dp(ctx, 12f))
-        presetList.background = Ui.bg(Ui.PANEL, Ui.dp(ctx, 12f))
+        folderList.background = HudDrawable(Ui.CYAN, false, resources.displayMetrics.density, 14f)
+        presetList.background = HudDrawable(Ui.MAGENTA, false, resources.displayMetrics.density, 14f)
 
         folderList.setOnItemClickListener { _, _, i, _ -> folder = folders[i]; refresh() }
         presetList.setOnItemClickListener { _, _, i, _ -> load(entries[i]) }

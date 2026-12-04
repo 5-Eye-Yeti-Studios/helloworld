@@ -26,7 +26,7 @@ class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx
     private val learnStatus = Ui.text(ctx, "", 13f, Ui.YELLOW, true)
 
     init {
-        setBackgroundColor(Ui.BG)
+        background = HudBackground(resources.displayMetrics.density)
         val p = Ui.dpi(ctx, 14f)
         col.setPadding(p, p, p, p)
         addView(col)
@@ -36,7 +36,7 @@ class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx
         col.addView(devices)
         val r1 = Ui.row(ctx)
         r1.addView(Ui.button(ctx, "Find Virus (request sound)", Ui.CYAN) { Engine.requestPatch() }, lp())
-        r1.addView(Ui.button(ctx, "Bluetooth MIDI…", Ui.VIOLET) { bluetooth() }, lp())
+        r1.addView(Ui.button(ctx, "Bluetooth MIDI…", Ui.VIOLET) { scanBluetooth() }, lp())
         r1.addView(Ui.button(ctx, "All notes off", Ui.RED) { Engine.allNotesOff() }, lp())
         col.addView(r1)
 
@@ -110,6 +110,7 @@ class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx
             if (p === virus) roles.add("VIRUS ⇄")
             if (p.sentNotes) roles.add("plays notes")
             if (p.sentVirusSysex) roles.add("answered as Virus")
+            if (p.isBluetooth) roles.add(0, "ᛒ Bluetooth")
             row.addView(Ui.text(ctx, "• ${p.name}  ${roles.joinToString(" · ")}", 13f, if (p === virus) Ui.MAGENTA else Ui.TEXT), Ui.lp(0, Ui.WRAP, 1f))
             if (p.canSend) row.addView(Ui.button(ctx, if (Engine.midi.virusName == p.name) "Virus ✓" else "Use as Virus", Ui.MAGENTA) {
                 Engine.midi.virusName = if (Engine.midi.virusName == p.name) "" else p.name
@@ -120,6 +121,23 @@ class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx
             cs(); ctl.setOnClickListener { Engine.midi.setControllerEnabled(p, !Engine.midi.isControllerEnabled(p)); cs() }
             if (p.canReceive) row.addView(ctl, lp())
             devices.addView(row)
+        }
+        // Bluetooth: devices being connected and remembered ones (they reconnect by themselves).
+        for ((_, name) in Engine.midi.pendingBt) devices.addView(Ui.text(ctx, "ᛒ Connecting $name…", 13f, Ui.VIOLET))
+        val remembered = Engine.midi.rememberedBluetoothEntries()
+        if (remembered.isNotEmpty()) {
+            devices.addView(Ui.text(ctx, "Remembered Bluetooth MIDI (reconnect automatically):", 12f, Ui.DIM).apply { setPadding(0, Ui.dpi(ctx, 8f), 0, 0) })
+            for ((addr, name) in remembered) {
+                val connected = ports.any { it.btAddress == addr }
+                val row = Ui.row(ctx)
+                val state = when { connected -> "connected"; Engine.midi.pendingBt.containsKey(addr) -> "connecting…"; else -> "waiting for it" }
+                row.addView(Ui.text(ctx, "ᛒ $name  · $state", 13f, if (connected) Ui.VIOLET else Ui.DIM), Ui.lp(0, Ui.WRAP, 1f))
+                if (!connected) row.addView(Ui.button(ctx, "Reconnect", Ui.VIOLET) {
+                    if (!host.hasBluetoothPermission()) host.requestBluetoothPermission() else Engine.midi.reconnectRemembered()
+                }, lp())
+                row.addView(Ui.button(ctx, "Forget", Ui.RED) { Engine.midi.forgetBluetooth(addr) }, lp())
+                devices.addView(row)
+            }
         }
         // learn
         learnStatus.text = if (Engine.learnMode) "LEARN ON · ${Engine.learnMessage.ifEmpty { "tap a knob, then move a controller knob" }}" else Engine.learnMessage
@@ -177,37 +195,61 @@ class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx
     }
 
     // ---- Bluetooth LE MIDI ----
+    /** Scan for Bluetooth LE MIDI devices (30 s), list them and connect the one tapped. */
     @SuppressLint("MissingPermission")
-    private fun bluetooth() {
+    fun scanBluetooth() {
         val ctx = context
         if (!host.hasBluetoothPermission()) { host.requestBluetoothPermission(); return }
         val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-        val scanner = bm?.adapter?.bluetoothLeScanner
-        if (scanner == null) { Ui.toast(ctx, "Bluetooth is off or not available"); return }
+        val adapter = bm?.adapter
+        if (adapter == null) { Ui.toast(ctx, "This device has no Bluetooth"); return }
+        if (!adapter.isEnabled) {
+            Ui.toast(ctx, "Turn Bluetooth on first")
+            try { ctx.startActivity(android.content.Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE)) } catch (_: Exception) {}
+            return
+        }
+        val scanner = adapter.bluetoothLeScanner
+        if (scanner == null) { Ui.toast(ctx, "Bluetooth LE is not available"); return }
         val found = LinkedHashMap<String, android.bluetooth.BluetoothDevice>()
         val listView = Ui.col(ctx)
-        val title = TextView(ctx).apply { text = "Scanning for Bluetooth MIDI…"; setTextColor(Ui.TEXT); setPadding(30, 20, 30, 10) }
+        val title = TextView(ctx).apply {
+            text = "Scanning for Bluetooth MIDI…\nSwitch the controller's Bluetooth / pairing mode on. Devices that are already connected won't show here."
+            setTextColor(Ui.TEXT); setPadding(30, 20, 30, 10)
+        }
         listView.addView(title)
         var dialog: android.app.AlertDialog? = null
+        var scanning = true
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val dev = result.device
                 if (found.containsKey(dev.address)) return
                 found[dev.address] = dev
-                val name = dev.name ?: dev.address
-                listView.addView(Ui.button(ctx, name, Ui.VIOLET) {
+                val name = dev.name ?: result.scanRecord?.deviceName ?: dev.address
+                listView.addView(Ui.button(ctx, "ᛒ $name", Ui.VIOLET) {
                     try { scanner.stopScan(this) } catch (_: Exception) {}
+                    scanning = false
                     Engine.midi.openBluetooth(dev)
                     Ui.toast(ctx, "Connecting $name…")
                     dialog?.dismiss()
                 }, Ui.lp(Ui.MATCH, Ui.dpi(ctx, 40f), 0f, Ui.dpi(ctx, 4f)))
             }
+            override fun onScanFailed(errorCode: Int) { title.text = "Bluetooth scan failed (error $errorCode). Try again."; scanning = false }
         }
         val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid.fromString("03B80E5A-EDE8-4B33-A751-6CE34EC4C700")).build()
-        scanner.startScan(listOf(filter), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb)
+        try {
+            scanner.startScan(listOf(filter), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb)
+        } catch (e: SecurityException) { host.requestBluetoothPermission(); return }
+        // Scanning drains the battery: stop after 30 s.
+        postDelayed({
+            if (scanning) {
+                scanning = false
+                try { scanner.stopScan(cb) } catch (_: Exception) {}
+                title.text = if (found.isEmpty()) "No Bluetooth MIDI devices found. Make sure the device is on and advertising, then scan again." else "Scan finished. Tap a device to connect."
+            }
+        }, 30_000)
         dialog = Ui.dialog(ctx).setView(ScrollView(ctx).apply { addView(listView) })
-            .setNegativeButton("Stop") { _, _ -> try { scanner.stopScan(cb) } catch (_: Exception) {} }
-            .setOnDismissListener { try { scanner.stopScan(cb) } catch (_: Exception) {} }
+            .setNegativeButton("Close") { _, _ -> }
+            .setOnDismissListener { if (scanning) { scanning = false; try { scanner.stopScan(cb) } catch (_: Exception) {} } }
             .show()
     }
 }
@@ -222,7 +264,7 @@ class ScopeView(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         p.color = Ui.LINE; p.strokeWidth = 1 * d
-        c.drawRoundRect(1f, 1f, w - 1, h - 1, 10 * d, 10 * d, p)
+        Hud.cut(c, 1f, 1f, w - 1, h - 1, 10 * d, p)
         val s = Engine.audio.scope
         p.color = Ui.ORANGE; p.strokeWidth = 2 * d
         var px = 0f; var py = h / 2

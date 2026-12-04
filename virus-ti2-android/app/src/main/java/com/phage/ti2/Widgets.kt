@@ -83,10 +83,10 @@ class ArpStepView(ctx: Context) : View(ctx), Engine.ParamListener {
                 val x = labelW + s * cw
                 r.set(x + 1 * d, top, x + cw - 1 * d, top + h)
                 p.color = if (s % 4 == 0) Ui.PANEL2 else Ui.PANEL
-                c.drawRoundRect(r, 3 * d, 3 * d, p)
+                Hud.cut(c, r, 3 * d, p)
                 val on = Engine.patch[key(s, 2)] != 0
                 when (row) {
-                    0 -> if (on) { p.color = colors[0]; c.drawRoundRect(r, 3 * d, 3 * d, p) }
+                    0 -> if (on) { p.color = colors[0]; Hud.cut(c, r, 3 * d, p) }
                     else -> {
                         val v = Engine.patch[key(s, if (row == 1) 1 else 0)] / 127f
                         p.color = Ui.withAlpha(colors[row], if (on) 230 else 70)

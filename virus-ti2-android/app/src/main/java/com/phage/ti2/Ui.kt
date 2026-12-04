@@ -70,7 +70,7 @@ object Ui {
 
     fun style(b: Button, color: Int, toggled: Boolean) {
         val ctx = b.context
-        b.background = bg(if (toggled) color else PANEL2, dp(ctx, 18f), dpi(ctx, 1.5f), color)
+        b.background = HudDrawable(color, toggled, ctx.resources.displayMetrics.density)
         b.setTextColor(if (toggled) BG else color)
         b.tag = toggled
     }

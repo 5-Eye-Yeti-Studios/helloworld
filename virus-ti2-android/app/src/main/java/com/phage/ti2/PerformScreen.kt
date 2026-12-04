@@ -13,7 +13,8 @@ import android.widget.TextView
 /**
  * Play screen, laid out like the 5 Eye Yeti melodic instruments:
  * XY pad | VU meter | chord column (key, scale, chords, 7th, Seq) | strum pad.
- * Above it a fold-away strip of knobs: long-press any of them and drop it on the phage.
+ * The instrument row fills the screen; the Knobs button slides a knob drawer over its top
+ * half: long-press any knob and drop it on the phage.
  * With the sequencer on, the chords step aside and the sequencer takes their place.
  */
 @SuppressLint("ViewConstructor")
@@ -21,6 +22,12 @@ class PerformScreen(ctx: Context, private val host: MainActivity) : LinearLayout
     private val prefs = ctx.getSharedPreferences("perform", Context.MODE_PRIVATE)
     private val pad = XyPadView(ctx)
     private val knobs = EditorScreen(ctx, compact = true)
+    /** Holds the knob drawer: it takes the top ~45% of the play area while open. */
+    private val knobDrawer = object : FrameLayout(ctx) {
+        override fun onMeasure(w: Int, h: Int) {
+            super.onMeasure(w, MeasureSpec.makeMeasureSpec((MeasureSpec.getSize(h) * 0.46f).toInt(), MeasureSpec.EXACTLY))
+        }
+    }
     private val chordCol = ChordColumn(ctx)
     private val strum = StrumPad(ctx, chordCol.chords)
     private val seqPanel = Ui.col(ctx)
@@ -47,12 +54,9 @@ class PerformScreen(ctx: Context, private val host: MainActivity) : LinearLayout
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(Ui.BG)
+        background = HudBackground(resources.displayMetrics.density)
         val m = Ui.dpi(ctx, 4f)
         setPadding(m, 0, m, m)
-
-        // ---- fold-away knob strip (drag source for the phage folder) ----
-        addView(knobs, Ui.lp(Ui.MATCH, 0, 0.62f))
 
         // ---- the instrument row ----
         val row = Ui.row(ctx, Gravity.TOP)
@@ -63,7 +67,7 @@ class PerformScreen(ctx: Context, private val host: MainActivity) : LinearLayout
         val bh = Ui.dpi(ctx, 32f)
         modeBtn = Ui.button(ctx, "", Ui.YELLOW) { cycleMode() }.apply { textSize = 11.5f }
         springBtn = Ui.button(ctx, "Spring", Ui.LIME) { Xy.config.spring = !Xy.config.spring; Xy.changed() }.apply { textSize = 11.5f }
-        knobsBtn = Ui.button(ctx, "Knobs", Ui.VIOLET) { showKnobs(knobs.visibility != View.VISIBLE) }.apply { textSize = 11.5f }
+        knobsBtn = Ui.button(ctx, "Knobs", Ui.VIOLET) { showKnobs(knobDrawer.visibility != View.VISIBLE) }.apply { textSize = 11.5f }
         xyBar.addView(modeBtn, Ui.lp(Ui.WRAP, bh).apply { setMargins(0, 0, m / 2, 0) })
         xyBar.addView(Ui.button(ctx, "Setup", Ui.CYAN) { XySetupDialog.show(ctx) }.apply { textSize = 11.5f }, Ui.lp(Ui.WRAP, bh).apply { setMargins(m / 2, 0, m / 2, 0) })
         xyBar.addView(springBtn, Ui.lp(Ui.WRAP, bh).apply { setMargins(m / 2, 0, m / 2, 0) })
@@ -81,7 +85,7 @@ class PerformScreen(ctx: Context, private val host: MainActivity) : LinearLayout
         seqFootBtn = Ui.button(ctx, "Seq", Ui.LIME) { setSeq(true) }
         chordCol.footer(seqFootBtn)
         val screenDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
-        val colW = (screenDp * 0.25f).coerceIn(190f, 226f)
+        val colW = (screenDp * 0.24f).coerceIn(180f, 300f)
         row.addView(chordCol, Ui.lp(Ui.dpi(ctx, colW), Ui.MATCH).apply { setMargins(m + m / 2, 0, 0, 0) })
 
         // strum pad, or the sequencer
@@ -92,10 +96,19 @@ class PerformScreen(ctx: Context, private val host: MainActivity) : LinearLayout
         seqPanel.addView(seqGrid, Ui.lp(Ui.MATCH, 0, 1f).apply { setMargins(0, m, 0, 0) })
         right.addView(seqPanel, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         row.addView(right, Ui.lp(0, Ui.MATCH, 1f).apply { setMargins(m + m / 2, 0, 0, 0) })
-        addView(row, Ui.lp(Ui.MATCH, 0, 1f).apply { setMargins(0, m, 0, 0) })
+        // The instrument row always fills the screen (like the Yeti melodic page). The knob
+        // strip is a drawer that slides over the top of it instead of squeezing it.
+        val stage = FrameLayout(ctx)
+        stage.addView(row, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        knobs.background = HudDrawable(Ui.VIOLET, false, resources.displayMetrics.density, 14f)
+        knobs.elevation = Ui.dp(ctx, 8f)
+        knobDrawer.setBackgroundColor(0xF0050509.toInt())
+        knobDrawer.addView(knobs, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        stage.addView(knobDrawer, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        addView(stage, Ui.lp(Ui.MATCH, 0, 1f).apply { setMargins(0, m, 0, 0) })
 
         if (currentSeqName.isNotEmpty()) SequenceStore.load(currentSeqName)?.let { Sequencer.seq.copyFrom(it) }
-        showKnobs(prefs.getBoolean("knobs", true))
+        showKnobs(prefs.getBoolean("knobs2", false))
         applySeq(seqOn, false)
         updateXyBar()
         updateSeqBar()
@@ -113,8 +126,8 @@ class PerformScreen(ctx: Context, private val host: MainActivity) : LinearLayout
     }
 
     private fun showKnobs(on: Boolean) {
-        knobs.visibility = if (on) View.VISIBLE else View.GONE
-        prefs.edit().putBoolean("knobs", on).apply()
+        knobDrawer.visibility = if (on) View.VISIBLE else View.GONE
+        prefs.edit().putBoolean("knobs2", on).apply()
         Ui.style(knobsBtn, Ui.VIOLET, on)
     }
 
@@ -283,7 +296,8 @@ class SquareColumn(ctx: Context, child: View) : FrameLayout(ctx) {
     init { addView(child, LayoutParams(Ui.MATCH, Ui.MATCH)) }
     override fun onMeasure(w: Int, h: Int) {
         val wpx = resources.displayMetrics.widthPixels
-        val share = if (wpx / resources.displayMetrics.density < 760f) 0.36f else 0.42f
+        // about a third of the screen, like the Yeti melodic page
+        val share = 0.34f
         val barH = Ui.dpi(context, 40f)
         val hh = MeasureSpec.getSize(h)
         val size = minOf(hh - barH, (wpx * share).toInt()).coerceAtLeast(Ui.dpi(context, 120f))
@@ -299,7 +313,7 @@ class XyFullscreen(ctx: Context, host: MainActivity) : FrameLayout(ctx), Engine.
     private val modeBtn: Button
 
     init {
-        setBackgroundColor(Ui.BG)
+        background = HudBackground(resources.displayMetrics.density)
         val m = Ui.dpi(ctx, 8f)
         addView(pad, LayoutParams(Ui.MATCH, Ui.MATCH).apply { setMargins(m, m, m, m) })
         val bar = Ui.row(ctx)

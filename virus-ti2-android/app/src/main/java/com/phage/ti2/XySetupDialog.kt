@@ -73,7 +73,7 @@ object XySetupDialog {
         val box = Ui.col(ctx)
         val p = Ui.dpi(ctx, 10f)
         box.setPadding(p, p, p, p)
-        box.background = Ui.bg(Ui.PANEL2, Ui.dp(ctx, 12f), Ui.dpi(ctx, 1f), color)
+        box.background = HudDrawable(color, false, ctx.resources.displayMetrics.density, 12f)
         box.layoutParams = Ui.lp(Ui.MATCH, Ui.WRAP).apply { setMargins(0, Ui.dpi(ctx, 8f), 0, 0) }
         box.addView(Ui.text(ctx, title, 13f, color, true))
 

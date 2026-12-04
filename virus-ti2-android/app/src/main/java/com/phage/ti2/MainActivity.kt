@@ -42,7 +42,7 @@ class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener {
         window.navigationBarColor = Ui.BG
 
         root = FrameLayout(this)
-        root.setBackgroundColor(Ui.BG)
+        root.background = HudBackground(resources.displayMetrics.density)
         val main = Ui.col(this)
         main.addView(topBar(), Ui.lp(Ui.MATCH, Ui.dpi(this, 52f)))
         learnBar = Ui.text(this, "", 12f, Ui.BG, true).apply {
@@ -87,7 +87,7 @@ class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener {
 
     private fun topBar(): View {
         val bar = Ui.row(this)
-        bar.setBackgroundColor(Ui.PANEL)
+        bar.background = HudBarDrawable(resources.displayMetrics.density)
         val m = Ui.dpi(this, 4f)
         bar.setPadding(m, 0, m, 0)
         val logo = PhageIcon(this)
@@ -148,12 +148,14 @@ class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener {
         if (on && full == null) {
             val f = XyFullscreen(this, this)
             full = f
+            XyPadView.fullscreenOpen = true
             root.addView(f, root.childCount - 1, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH)) // under the drag overlay
             root.setPadding(0, 0, 0, 0)
             immersive(true)
         } else if (!on) {
             full?.let { root.removeView(it) }
             full = null
+            XyPadView.fullscreenOpen = false
             immersive(false)
             root.requestApplyInsets()
         }
@@ -230,7 +232,10 @@ class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener {
             Engine.audio.enabled = true
             setup?.refresh()
         }
-        if (requestCode == REQ_BT && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) Ui.toast(this, "Now tap Bluetooth MIDI again")
+        if (requestCode == REQ_BT && grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
+            Engine.midi.reconnectRemembered()
+            setup?.let { if (it.isAttachedToWindow) it.scanBluetooth() }
+        }
     }
 
     companion object {

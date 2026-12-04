@@ -30,6 +30,7 @@ class KnobView(ctx: Context, val def: ParamDef, private val label: String, var c
     private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Ui.mono }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
+    private val hex = android.graphics.Path()
     private val d = resources.displayMetrics.density
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
     var compact = false
@@ -81,33 +82,67 @@ class KnobView(ctx: Context, val def: ParamDef, private val label: String, var c
         val armed = Engine.armed == Target.Param(def.key)
         val mapped = Engine.map.forTarget(Target.Param(def.key)).isNotEmpty()
 
-        // body
+        // body: dark disc, thin ring and a hexagonal core
+        fill.style = Paint.Style.FILL
         fill.color = Ui.PANEL2
         c.drawCircle(cx, cy, r - stroke, fill)
         if (learning) {
             fill.color = Ui.withAlpha(if (armed) Ui.YELLOW else Ui.CYAN, if (armed) 90 else 30)
             c.drawCircle(cx, cy, r - stroke, fill)
         }
-
-        track.strokeWidth = stroke; track.color = Ui.LINE
-        c.drawArc(rect, 135f, 270f, false, track)
-
         val n = def.norm(value)
-        val startN = if (def.bipolar) 0.5f else 0f
-        val a0 = 135f + 270f * startN
-        val sweep = 270f * (n - startN)
-        arc.strokeWidth = stroke; arc.color = color
-        glow.strokeWidth = stroke * 1.6f; glow.color = Ui.withAlpha(color, 160)
-        if (abs(sweep) > 0.5f) {
-            c.drawArc(rect, a0, sweep, false, glow)
-            c.drawArc(rect, a0, sweep, false, arc)
+        fill.style = Paint.Style.STROKE; fill.strokeWidth = 1f * d
+        fill.color = Ui.withAlpha(color, 70)
+        c.drawCircle(cx, cy, r - stroke * 1.9f, fill)
+        hex.reset()
+        val hr = r * 0.5f
+        for (k in 0 until 6) {
+            val a = Math.toRadians(k * 60.0 + 30 + n * 60).toFloat()
+            val x = cx + cos(a) * hr; val y = cy + sin(a) * hr
+            if (k == 0) hex.moveTo(x, y) else hex.lineTo(x, y)
         }
-        // pointer
+        hex.close()
+        fill.color = Ui.withAlpha(color, 45 + (n * 80).toInt())
+        c.drawPath(hex, fill)
+        fill.style = Paint.Style.FILL
+
+        // segmented track: 27 blocks, lit ones glow
+        val segs = 27
+        val segA = 270f / segs
+        val startN = if (def.bipolar) 0.5f else 0f
+        val lo = min(startN, n); val hi = maxOf(startN, n)
+        track.strokeWidth = stroke; arc.strokeWidth = stroke
+        glow.strokeWidth = stroke * 1.6f; glow.color = Ui.withAlpha(color, 140)
+        for (k in 0 until segs) {
+            val mid = (k + 0.5f) / segs
+            val a0 = 135f + k * segA + segA * 0.14f
+            val sw = segA * 0.72f
+            val lit = mid in lo..hi || (k == (n * segs).toInt().coerceAtMost(segs - 1))
+            if (lit) {
+                // brighter towards the value end
+                val f = if (hi > lo) 0.45f + 0.55f * ((if (n >= startN) mid - lo else hi - mid) / (hi - lo)).coerceIn(0f, 1f) else 1f
+                arc.color = Ui.withAlpha(color, (f * 255).toInt())
+                c.drawArc(rect, a0, sw, false, glow)
+                c.drawArc(rect, a0, sw, false, arc)
+            } else {
+                track.color = Ui.LINE
+                c.drawArc(rect, a0, sw, false, track)
+            }
+        }
+        // outer scale ticks
+        fill.style = Paint.Style.STROKE; fill.strokeWidth = 1f * d; fill.color = Ui.withAlpha(Ui.DIM, 120)
+        for (k in 0..10) {
+            val a = Math.toRadians((135f + 27f * k).toDouble())
+            val r0 = r + stroke * 0.75f; val r1 = r0 + (if (k % 5 == 0) 4f else 2f) * d
+            c.drawLine(cx + cos(a).toFloat() * r0, cy + sin(a).toFloat() * r0, cx + cos(a).toFloat() * r1, cy + sin(a).toFloat() * r1, fill)
+        }
+        fill.style = Paint.Style.FILL
+        // pointer: a bright notch at the value
         val ang = Math.toRadians((135f + 270f * n).toDouble())
-        val px = cx + cos(ang).toFloat() * (r - stroke * 2.2f)
-        val py = cy + sin(ang).toFloat() * (r - stroke * 2.2f)
-        arc.strokeWidth = stroke * 0.7f
-        c.drawLine(cx + cos(ang).toFloat() * r * 0.62f, cy + sin(ang).toFloat() * r * 0.62f, px, py, arc)
+        arc.color = Ui.TEXT
+        arc.strokeWidth = stroke * 0.55f
+        c.drawLine(cx + cos(ang).toFloat() * (r - stroke * 2.6f), cy + sin(ang).toFloat() * (r - stroke * 2.6f),
+            cx + cos(ang).toFloat() * (r - stroke * 1.3f), cy + sin(ang).toFloat() * (r - stroke * 1.3f), arc)
 
         // value in the middle
         txt.color = Ui.TEXT

@@ -16,6 +16,8 @@ import java.io.ByteArrayOutputStream
 class Port(val info: MidiDeviceInfo, val device: MidiDevice) {
     val name: String = info.properties.getString(MidiDeviceInfo.PROPERTY_NAME)
         ?: info.properties.getString(MidiDeviceInfo.PROPERTY_PRODUCT) ?: "MIDI device ${info.id}"
+    val isBluetooth = info.type == MidiDeviceInfo.TYPE_BLUETOOTH
+    val btAddress: String? = if (isBluetooth) (info.properties.get(MidiDeviceInfo.PROPERTY_BLUETOOTH_DEVICE) as? android.bluetooth.BluetoothDevice)?.address else null
     val inputs = ArrayList<MidiInputPort>()     // we send to these
     val outputs = ArrayList<MidiOutputPort>()   // we listen to these
     var sentNotes = false                       // something played notes on it -> a controller
@@ -64,20 +66,97 @@ class MidiHub(private val ctx: Context, private val listener: Listener) {
         m.registerDeviceCallback(object : MidiManager.DeviceCallback() {
             override fun onDeviceAdded(device: MidiDeviceInfo) { open(device) }
             override fun onDeviceRemoved(device: MidiDeviceInfo) {
+                var addr: String? = null
                 synchronized(ports) {
                     val p = ports.firstOrNull { it.info.id == device.id } ?: return
+                    addr = p.btAddress
                     close(p)
                     ports.remove(p)
                 }
                 listener.onDevicesChanged()
+                // A remembered Bluetooth device dropped out: keep trying to get it back.
+                addr?.let { if (it in rememberedBluetooth()) scheduleReconnect(it, 3000) }
             }
         }, handler)
+        reconnectRemembered()
     }
 
-    /** Connect a Bluetooth LE MIDI device found by a scan. */
+    // ---- Bluetooth LE MIDI ----
+
+    /** Bluetooth MIDI devices opened before, as "address|name". They reconnect on start. */
+    fun rememberedBluetoothEntries(): List<Pair<String, String>> =
+        (prefs.getStringSet("ble", emptySet()) ?: emptySet()).map { it.substringBefore('|') to it.substringAfter('|', it) }.sortedBy { it.second.lowercase() }
+    fun rememberedBluetooth(): Set<String> = rememberedBluetoothEntries().map { it.first }.toSet()
+
+    private fun remember(addr: String, name: String) {
+        val set = (prefs.getStringSet("ble", emptySet()) ?: emptySet()).filterNot { it.startsWith("$addr|") }.toMutableSet()
+        set.add("$addr|$name")
+        prefs.edit().putStringSet("ble", set).apply()
+    }
+
+    fun forgetBluetooth(addr: String) {
+        val set = (prefs.getStringSet("ble", emptySet()) ?: emptySet()).filterNot { it.startsWith("$addr|") }.toSet()
+        prefs.edit().putStringSet("ble", set).apply()
+        pendingBt.remove(addr)
+        synchronized(ports) { ports.filter { it.btAddress == addr }.forEach { close(it); ports.remove(it) } }
+        listener.onDevicesChanged()
+    }
+
+    /** Bluetooth devices we are connecting to right now (address -> name). */
+    val pendingBt = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun bluetoothAllowed(): Boolean =
+        android.os.Build.VERSION.SDK_INT < 31 ||
+            ctx.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+
+    private fun adapter(): android.bluetooth.BluetoothAdapter? =
+        (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager)?.adapter
+
+    /** Reconnect every remembered Bluetooth MIDI device that isn't open yet. */
+    fun reconnectRemembered() {
+        if (manager == null || !bluetoothAllowed()) return
+        for ((addr, _) in rememberedBluetoothEntries()) connectAddress(addr)
+    }
+
+    private fun isOpen(addr: String) = synchronized(ports) { ports.any { it.btAddress == addr } }
+
+    private fun connectAddress(addr: String) {
+        if (isOpen(addr) || pendingBt.containsKey(addr)) return
+        val a = adapter() ?: return
+        if (!a.isEnabled) return
+        val dev = try { a.getRemoteDevice(addr) } catch (_: Exception) { return }
+        openBluetooth(dev)
+    }
+
+    private fun scheduleReconnect(addr: String, delayMs: Long) {
+        handler.postDelayed({
+            if (addr in rememberedBluetooth() && !isOpen(addr)) {
+                connectAddress(addr)
+                // Out of range? Try again later (backs off to once a minute).
+                scheduleReconnect(addr, (delayMs * 2).coerceAtMost(60_000))
+            }
+        }, delayMs)
+    }
+
+    /** Connect a Bluetooth LE MIDI device (found by a scan, or remembered). */
+    @android.annotation.SuppressLint("MissingPermission")
     fun openBluetooth(dev: android.bluetooth.BluetoothDevice) {
         val m = manager ?: return
-        m.openBluetoothDevice(dev, { device -> if (device != null) attach(device.info, device) }, handler)
+        if (!bluetoothAllowed()) return
+        val addr = dev.address
+        if (isOpen(addr)) return
+        val name = try { dev.name } catch (_: SecurityException) { null } ?: rememberedBluetoothEntries().firstOrNull { it.first == addr }?.second ?: addr
+        pendingBt[addr] = name
+        listener.onDevicesChanged()
+        try {
+            m.openBluetoothDevice(dev, { device ->
+                pendingBt.remove(addr)
+                if (device != null) { remember(addr, name); attach(device.info, device) }
+                else { listener.onDevicesChanged(); if (addr in rememberedBluetooth()) scheduleReconnect(addr, 5000) }
+            }, handler)
+        } catch (e: Exception) { pendingBt.remove(addr); listener.onDevicesChanged() }
+        // The system can hang on a device that is off: give up after 15 s and let the retry loop handle it.
+        handler.postDelayed({ if (pendingBt.remove(addr) != null) listener.onDevicesChanged() }, 15_000)
     }
 
     private fun attach(info: MidiDeviceInfo, device: MidiDevice) {

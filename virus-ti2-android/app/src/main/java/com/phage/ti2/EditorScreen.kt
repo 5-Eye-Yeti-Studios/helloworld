@@ -27,7 +27,7 @@ class EditorScreen(ctx: Context, private val compact: Boolean = false) : LinearL
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(Ui.BG)
+        background = HudBackground(resources.displayMetrics.density)
         val m = Ui.dpi(ctx, 4f)
         addView(HorizontalScrollView(ctx).apply {
             isHorizontalScrollBarEnabled = false
