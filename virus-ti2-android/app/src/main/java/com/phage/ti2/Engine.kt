@@ -1,0 +1,348 @@
+package com.phage.ti2
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+
+/**
+ * App-wide state: the patch being edited, the MIDI hub, the controller map and MIDI learn.
+ * Everything here lives as long as the process, so MIDI keeps working whichever
+ * screen (or the full-screen XY pad) is showing.
+ */
+object Engine : MidiHub.Listener {
+
+    interface ParamListener { fun onParam(key: Int, value: Int, src: Source) }
+    interface PatchListener { fun onPatchLoaded() }
+    interface NoteListener { fun onNote(note: Int, velocity: Int, on: Boolean, fromController: Boolean) }
+    interface StatusListener { fun onStatus() }
+    interface XyAxisListener { fun onXyAxis(axisX: Boolean, value: Float) }
+
+    lateinit var app: Context
+    lateinit var midi: MidiHub
+    lateinit var map: MidiMap
+    lateinit var audio: AudioMonitor
+    val patch by lazy { Patch() }
+    val main = Handler(Looper.getMainLooper())
+
+    private val paramListeners = ArrayList<ParamListener>()
+    private val patchListeners = ArrayList<PatchListener>()
+    private val noteListeners = ArrayList<NoteListener>()
+    private val statusListeners = ArrayList<StatusListener>()
+    private val xyListeners = ArrayList<XyAxisListener>()
+
+    private var started = false
+
+    // ---- settings ----
+    private val prefs by lazy { app.getSharedPreferences("engine", Context.MODE_PRIVATE) }
+    /** MIDI channel the Virus listens on, 0..15. */
+    var channel: Int
+        get() = prefs.getInt("channel", 0)
+        set(v) { prefs.edit().putInt("channel", v).apply() }
+    /** Virus device id; 0x10 = omni. */
+    var deviceId: Int
+        get() = prefs.getInt("devid", 0x10)
+        set(v) { prefs.edit().putInt("devid", v).apply() }
+    /** false = all parameters as sysex (works everywhere), true = page A as CC, page B as poly pressure. */
+    var useControllers: Boolean
+        get() = prefs.getBoolean("usecc", false)
+        set(v) { prefs.edit().putBoolean("usecc", v).apply() }
+    /** Pass controller CCs that are not mapped straight to the Virus (it has its own CC map). */
+    var thruUnmapped: Boolean
+        get() = prefs.getBoolean("thru", true)
+        set(v) { prefs.edit().putBoolean("thru", v).apply() }
+    /** Selected part for multi-page parameters. */
+    var part: Int
+        get() = prefs.getInt("part", 0)
+        set(v) { prefs.edit().putInt("part", v).apply() }
+
+    // ---- MIDI learn ----
+    var learnMode = false
+        set(v) { field = v; armed = null; lastCc = -1; fireStatus() }
+    /** Target picked on screen, waiting for a hardware knob. */
+    var armed: Target? = null
+        set(v) { field = v; fireStatus() }
+    /** Last CC moved while learning with nothing armed (move first, then tap). */
+    var lastCc = -1
+    var lastCcChannel = -1
+    var learnMessage = ""
+
+    // ---- activity indicators ----
+    @Volatile var lastIn = 0L
+    @Volatile var lastOut = 0L
+    @Volatile var lastVirusIn = 0L
+    var bankDumps = 0
+
+    fun init(ctx: Context) {
+        if (started) return
+        started = true
+        app = ctx.applicationContext
+        Params.load(app)
+        map = MidiMap(app)
+        patch.copyFrom(restoreLast() ?: PresetGenerator.init())
+        midi = MidiHub(app, this)
+        midi.start()
+        audio = AudioMonitor(app)
+        startSender()
+    }
+
+    // ---- listeners ----
+    fun addParamListener(l: ParamListener) { paramListeners.add(l) }
+    fun removeParamListener(l: ParamListener) { paramListeners.remove(l) }
+    fun addPatchListener(l: PatchListener) { patchListeners.add(l) }
+    fun removePatchListener(l: PatchListener) { patchListeners.remove(l) }
+    fun addNoteListener(l: NoteListener) { noteListeners.add(l) }
+    fun removeNoteListener(l: NoteListener) { noteListeners.remove(l) }
+    fun addStatusListener(l: StatusListener) { statusListeners.add(l) }
+    fun removeStatusListener(l: StatusListener) { statusListeners.remove(l) }
+    fun addXyListener(l: XyAxisListener) { xyListeners.add(l) }
+    fun removeXyListener(l: XyAxisListener) { xyListeners.remove(l) }
+
+    fun fireStatus() {
+        if (Looper.myLooper() != Looper.getMainLooper()) { main.post { fireStatus() }; return }
+        for (l in statusListeners.toList()) l.onStatus()
+    }
+
+    // ---- parameters ----
+
+    /** Change a parameter, tell the UI, and send it to the Virus (unless it came from the Virus). */
+    fun setParam(key: Int, value: Int, src: Source) {
+        val d = Params.get(key) ?: return
+        val v = d.clamp(value)
+        if (patch[key] == v && src != Source.UI) return
+        patch[key] = v
+        if (src != Source.VIRUS && src != Source.LOAD) queueSend(key)
+        for (l in paramListeners.toList()) l.onParam(key, v, src)
+    }
+
+    // Coalesce rapid changes (XY pad, knob drags) so the Virus is never flooded.
+    private val pending = LinkedHashSet<Int>()
+    private val lock = Object()
+
+    private fun queueSend(key: Int) { synchronized(lock) { pending.add(key) } }
+
+    private fun startSender() {
+        Thread({
+            while (true) {
+                var keys: List<Int>
+                synchronized(lock) { keys = pending.toList(); pending.clear() }
+                for (k in keys) sendParam(k, patch[k])
+                SystemClock.sleep(4)
+            }
+        }, "virus-sender").apply { isDaemon = true; priority = Thread.MAX_PRIORITY - 1 }.start()
+    }
+
+    private fun sendParam(key: Int, value: Int) {
+        val page = key / 128
+        val idx = key % 128
+        val ch = channel
+        val msg: ByteArray = if (useControllers && page == Page.A && idx != 0 && idx != 32) {
+            byteArrayOf((0xB0 or ch).toByte(), idx.toByte(), value.toByte())
+        } else if (useControllers && page == Page.B) {
+            byteArrayOf((0xA0 or ch).toByte(), idx.toByte(), value.toByte())
+        } else {
+            val part = when (page) { Page.MULTI -> this.part; Page.GLOBAL -> 0; else -> 0x40 }
+            byteArrayOf(0xF0.toByte(), 0x00, 0x20, 0x33, 0x01, deviceId.toByte(),
+                (page and 0x7f).toByte(), part.toByte(), idx.toByte(), value.toByte(), 0xF7.toByte())
+        }
+        send(msg)
+    }
+
+    fun send(msg: ByteArray, ts: Long = 0L) {
+        midi.sendToVirus(msg, ts)
+        lastOut = SystemClock.uptimeMillis()
+    }
+
+    /** Replace the whole patch (from a file, the generator or a Virus dump). */
+    fun loadPatch(p: Patch, sendToVirus: Boolean) {
+        patch.copyFrom(p)
+        if (sendToVirus) sendPatch()
+        for (l in patchListeners.toList()) l.onPatchLoaded()
+    }
+
+    private fun lastFile() = java.io.File(app.filesDir, "last_sound.syx")
+
+    /** Keep the sound being edited across app restarts. */
+    fun saveLast() { try { lastFile().writeBytes(Patch.singleDump(patch, 0x10)) } catch (_: Exception) {} }
+
+    private fun restoreLast(): Patch? = try {
+        if (lastFile().exists()) Patch.parseSingleDump(lastFile().readBytes()) else null
+    } catch (_: Exception) { null }
+
+    fun sendPatch() { send(Patch.singleDump(patch, deviceId)) }
+
+    fun requestPatch() { send(Patch.requestSingle(deviceId)) }
+
+    // ---- notes ----
+    fun noteOn(note: Int, vel: Int, ts: Long = 0L) {
+        if (note !in 0..127) return
+        send(byteArrayOf((0x90 or channel).toByte(), note.toByte(), vel.coerceIn(1, 127).toByte()), ts)
+    }
+
+    fun noteOff(note: Int, ts: Long = 0L) {
+        if (note !in 0..127) return
+        send(byteArrayOf((0x80 or channel).toByte(), note.toByte(), 0), ts)
+    }
+
+    fun allNotesOff() {
+        send(byteArrayOf((0xB0 or channel).toByte(), 123, 0))
+        send(byteArrayOf((0xB0 or channel).toByte(), 64, 0))
+    }
+
+    fun pitchBend(v14: Int) {
+        val v = v14.coerceIn(0, 16383)
+        send(byteArrayOf((0xE0 or channel).toByte(), (v and 0x7f).toByte(), (v shr 7).toByte()))
+    }
+
+    fun modWheel(v: Int) { send(byteArrayOf((0xB0 or channel).toByte(), 1, v.coerceIn(0, 127).toByte())) }
+
+    fun programChange(prog: Int, bank: Int) {
+        send(byteArrayOf((0xB0 or channel).toByte(), 0, bank.toByte()))
+        send(byteArrayOf((0xC0 or channel).toByte(), prog.toByte()))
+        main.postDelayed({ requestPatch() }, 150)
+    }
+
+    /** UI notes (on-screen keyboard, sequencer) are shown on the keyboard too. */
+    fun fireNote(note: Int, vel: Int, on: Boolean, fromController: Boolean) {
+        if (Looper.myLooper() != Looper.getMainLooper()) { main.post { fireNote(note, vel, on, fromController) }; return }
+        for (l in noteListeners.toList()) l.onNote(note, vel, on, fromController)
+    }
+
+    // ---- XY ----
+    fun fireXy(axisX: Boolean, v: Float) {
+        if (Looper.myLooper() != Looper.getMainLooper()) { main.post { fireXy(axisX, v) }; return }
+        for (l in xyListeners.toList()) l.onXyAxis(axisX, v)
+    }
+
+    // ---- incoming MIDI (MIDI thread) ----
+    private var lastProbe = 0L
+    override fun onDevicesChanged() {
+        fireStatus()
+        // Ask for the edit buffer: the Virus answers with sysex, which identifies its port
+        // and fills the editor with the sound that is loaded.
+        main.postDelayed({
+            val now = SystemClock.uptimeMillis()
+            if (now - lastProbe > 1500) { lastProbe = now; requestPatch() }
+        }, 600)
+    }
+
+    override fun onMidi(from: Port, msg: ByteArray) {
+        val now = SystemClock.uptimeMillis()
+        if (Patch.isVirusSysex(msg) || midi.isKnownVirus(from)) {
+            lastVirusIn = now
+            fromVirus(msg)
+            return
+        }
+        if (!midi.isControllerEnabled(from)) return
+        lastIn = now
+        fromController(msg)
+    }
+
+    private fun fromVirus(m: ByteArray) {
+        val st = m[0].toInt() and 0xff
+        if (Patch.isVirusSysex(m)) {
+            val cmd = m[6].toInt() and 0xff
+            if (cmd == 0x10) {
+                val p = Patch.parseSingleDump(m) ?: return
+                val bank = m[7].toInt() and 0x7f
+                val prog = m[8].toInt() and 0x7f
+                if (bank == 0) main.post { loadPatch(p, false); PresetStore.onDumpReceived(p) }
+                else main.post { PresetStore.onBankDump(p, bank, prog); bankDumps++; fireStatus() }
+            } else if (cmd in 0x6E..0x73 && m.size >= 11) {
+                val key = cmd * 128 + (m[8].toInt() and 0x7f)
+                val v = m[9].toInt() and 0x7f
+                main.post { setParam(key, v, Source.VIRUS) }
+            }
+            return
+        }
+        val ch = st and 0x0f
+        if (ch != channel) return
+        when (st and 0xf0) {
+            0xB0 -> if (m.size >= 3) {
+                val idx = m[1].toInt(); val v = m[2].toInt()
+                if (idx != 0 && idx != 32 && Params.get(Page.A * 128 + idx) != null)
+                    main.post { setParam(Page.A * 128 + idx, v, Source.VIRUS) }
+            }
+            0xA0 -> if (m.size >= 3) {
+                val idx = m[1].toInt(); val v = m[2].toInt()
+                main.post { setParam(Page.B * 128 + idx, v, Source.VIRUS) }
+            }
+            0xC0 -> main.postDelayed({ requestPatch() }, 120)
+        }
+    }
+
+    private fun fromController(m: ByteArray) {
+        val st = m[0].toInt() and 0xff
+        if (st >= 0xF0) return // clock / sysex from controllers is not forwarded
+        val type = st and 0xf0
+        val ch = st and 0x0f
+        val out = (type or channel).toByte()
+        when (type) {
+            0x90, 0x80 -> {
+                if (m.size < 3) return
+                send(byteArrayOf(out, m[1], m[2]))
+                val on = type == 0x90 && m[2].toInt() != 0
+                fireNote(m[1].toInt(), m[2].toInt(), on, true)
+            }
+            0xB0 -> {
+                if (m.size < 3) return
+                val cc = m[1].toInt(); val v = m[2].toInt()
+                handleCc(cc, ch, v, out)
+            }
+            0xE0, 0xD0, 0xA0, 0xC0 -> {
+                val copy = m.copyOf(); copy[0] = out; send(copy)
+                if (type == 0xC0) main.postDelayed({ requestPatch() }, 150)
+            }
+        }
+    }
+
+    /** Controllers that always go straight through to the Virus. */
+    private val alwaysThru = setOf(0, 1, 2, 4, 11, 32, 64, 65, 66, 67, 120, 121, 123)
+
+    private fun handleCc(cc: Int, ch: Int, v: Int, out: Byte) {
+        if (learnMode && cc !in setOf(0, 32, 64, 120, 121, 123)) {
+            val t = armed
+            if (t != null) {
+                map.bind(cc, -1, t)
+                learnMessage = "CC $cc → ${t.label()}"
+                main.post { armed = null; fireStatus() }
+            } else {
+                lastCc = cc; lastCcChannel = ch
+                learnMessage = "Got CC $cc. Now tap a knob or XY axis."
+                fireStatus()
+            }
+        }
+        val mapping = if (cc in alwaysThru) null else map.find(cc, ch)
+        if (mapping != null) {
+            when (val t = mapping.target) {
+                is Target.Param -> {
+                    val d = Params.get(t.key) ?: return
+                    val value = d.fromNorm(v / 127f)
+                    main.post { setParam(t.key, value, Source.MIDI_CONTROLLER) }
+                }
+                Target.XyX -> fireXy(true, v / 127f)
+                Target.XyY -> fireXy(false, v / 127f)
+            }
+            return
+        }
+        if (thruUnmapped || cc in alwaysThru) {
+            send(byteArrayOf(out, cc.toByte(), v.toByte()))
+            if (cc !in alwaysThru && Params.get(Page.A * 128 + cc) != null)
+                main.post { setParam(Page.A * 128 + cc, v, Source.VIRUS) } // Virus applies it itself
+        }
+    }
+
+    /** Called when the user taps a knob/axis in learn mode. */
+    fun learnTap(t: Target) {
+        if (lastCc >= 0) {
+            map.bind(lastCc, -1, t)
+            learnMessage = "CC $lastCc → ${t.label()}"
+            lastCc = -1
+            armed = null
+        } else {
+            armed = t
+            learnMessage = "Move a knob on your controller for ${t.label()}"
+        }
+        fireStatus()
+    }
+}

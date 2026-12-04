@@ -1,0 +1,118 @@
+# 🦠 PHAGE · TI2
+
+An Android editor and performance controller for the **Access Virus TI2**.
+PHAGE does not make sound itself. It sends and receives the Virus's parameters
+over MIDI, plays the Virus, and saves and generates Virus sounds.
+
+**Install:** copy `release/PhageTI2.apk` to the phone or tablet, open it and
+allow installing from that source. Android 10 or newer. The app is made for
+landscape tablets but works on phones too.
+
+## Hooking it up
+
+* **MIDI:** connect a class-compliant USB MIDI interface (or an audio
+  interface with MIDI ports) to the Virus's 5-pin **MIDI IN and OUT**. The
+  TI2's own USB port needs Access's computer driver, so Android can't use it.
+  Plug in any USB controllers too (use a hub if you need one). Bluetooth
+  controllers connect from **SETUP → Bluetooth MIDI…**.
+* Everything connects by itself. PHAGE asks the Virus for its current sound,
+  and the port that answers becomes "the Virus". You can also pick it by hand
+  in SETUP.
+* **Audio interface:** plug the Virus outputs into the interface. In
+  **SETUP → Audio interface**, choose it as the input. The level then shows on
+  the VU meter and the scope. Turn on **Monitor** to hear it through the
+  phone, headphones or the interface's outputs.
+
+## Screens
+
+| Screen | What's there |
+| --- | --- |
+| **EDIT** | Every TI2 parameter, grouped: OSC, FILTER, ENV, LFO, MOD (the 6 mod-matrix slots), FX (chorus, phaser, distortion, EQ, character, delay/tape delay, reverb, filter bank, atomizer), ARP (with a drawable 32-step user pattern), VOICE (amp, common, input, vocoder, input follower, soft knobs) and GLOBAL. Each section shows 12 knobs at most. |
+| **PLAY** | The 5 Eye Yeti melodic layout: **XY pad · VU meter · chord column · strum pad**. A strip of knobs above it can be folded away with the **Knobs** button. |
+| **SOUNDS** | Preset library, the generator, import/export, and getting sounds from and sending them to the Virus. |
+| **SETUP** | MIDI devices, the Virus channel and device ID, controller mappings and MIDI learn, audio interface. |
+
+### Knobs
+Drag up or down to turn a knob. Double-tap a knob to reset it. Tap a list
+parameter (wave, filter mode, mod destination…) to pick its value from a list.
+
+### PLAY
+* **Chord column:** Key, Octave and Scale steppers, then one button for each
+  chord in the scale. Tap a chord to play it. Hold a chord and the strum pad
+  turns into strings that you swipe to strum. Holding the strings tab at the
+  left end of a chord button brings up the strings without playing the chord.
+  The **7th** and **Seq** switches are at the foot of the column.
+* **Strum pad:** a 3-row grid of the scale's notes (not a piano). Notes from
+  your controller and the sequencer light up on it.
+* **Step sequencer:** tap **Seq**. The chords step aside and the sequencer
+  takes their place. The **Sequences** menu opens so you can load a sequence
+  or save this one.
+  * The rows are 8 scale degrees plus **Acc** (accent) and **Slide**. Drag
+    along a row to draw several steps at once.
+  * **Steps ◀ ▶** switches between 16, 32, 48 and 64 steps. The longer lengths
+    continue on more pages, which you move through with **◀ Pg ▶**.
+  * You can also set Chord (the chord the line is built on), Rate, Octave,
+    Gate and BPM. **Clock out** sends MIDI clock to the Virus, so its
+    arpeggiator, LFOs and delays follow the sequencer.
+  * Sequences have names and are saved in your folder
+    (`Android/data/com.phage.ti2/files/Sequences`). They are not tied to any
+    sound.
+* **Phage folder:** long-press any knob (in PLAY's knob strip or in EDIT) and
+  drag it. A neon bacteriophage rises from the bottom of the screen, about a
+  sixth of its height. Drop the knob on the phage to add that parameter to the
+  **XY folder of the current sound**. Tap the small phage next to the XY
+  buttons to see what's in the folder or remove things.
+* **XY pad:**
+  * **Modes:** 2 params (X/Y), 4 quadrants, and 4 quadrants + X/Y (two more
+    parameters that run across all four quadrants).
+  * **Setup:** choose each parameter from a drop-down that lists your
+    folder. Set an **Amount** for each one (−100…+100%). In the quadrant
+    modes, **Bleed** sets how far each quadrant reaches into its neighbours.
+  * **Spring** makes the pad return to its rest point when you let go.
+  * **⛶** opens the pad full screen. MIDI keeps working there: notes from
+    your controller still play, mapped knobs still move parameters, and knobs
+    learned to **XY X / XY Y** move the pad itself.
+
+### MIDI learn and plug-and-play
+* Out of the box, controller knobs that send the common CC numbers already do
+  something useful:
+
+  | CC numbers | Control |
+  | --- | --- |
+  | 74, 71 | Cutoff, resonance |
+  | 70–79 (the rest) | Envelopes and LFOs |
+  | 91, 93, 94, 95 | Reverb, chorus, delay, phaser |
+  | 21–28 and 102–109 | Cutoff, Reso, Env Amt, Filter Attack, Filter Decay, Amp Release, LFO1 Rate, Delay Send |
+
+* Mod wheel, pitch bend, aftertouch, the sustain pedal and notes pass straight
+  through to the Virus. Other CCs also pass through, because the Virus has its
+  own CC map (you can turn this off in SETUP).
+* **To learn a knob:** press **LEARN**, tap a knob on screen, then turn the
+  knob on your controller. It also works the other way round: turn the
+  controller knob first, then tap. To learn the pad's axes, use **Setup → MIDI-learn X / Y**.
+
+### SOUNDS
+* Get the sound that's loaded on the Virus, or send this one to it. You can
+  also back up RAM bank A or B (128 sounds each) and send program changes.
+* Save, rename, overwrite and delete sounds, and sort them into folders.
+  Import `.syx` files (single sounds or whole banks). Export one sound, or a
+  whole folder as a bank.
+* **Generate** new sounds in the Bass, Lead, Pad, Pluck, Acid, Keys, FX or
+  Random styles. **Mutate** the current sound by 10, 25 or 50%. **Undo**
+  goes back, and **Init** gives you a clean starting sound.
+* Sounds are standard TI single dumps (524 bytes). They load on the Virus and
+  in other editors.
+
+## Building
+
+```
+./gradlew assembleRelease      # → app/build/outputs/apk/release/app-release.apk
+./gradlew testReleaseUnitTest  # Robolectric: sysex, generator, MIDI mapping, screens
+```
+
+The parameter table `app/src/main/assets/virus_ti2.json` is made by
+`tools/gen_params.py` from the open-source
+[gearmulator](https://github.com/dsp56300/gearmulator) project's TI
+parameter descriptions. The APK is signed with a sideload key that is checked
+in (`app/sideload.keystore`), so new builds install over old ones. It is not a
+Play Store key.

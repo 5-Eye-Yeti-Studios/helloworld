@@ -1,0 +1,239 @@
+package com.phage.ti2
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.os.ParcelUuid
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+
+/** MIDI devices, controller mappings and MIDI learn, audio interface monitoring. */
+@SuppressLint("ViewConstructor")
+class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx), Engine.StatusListener {
+    private val col = Ui.col(ctx)
+    private val devices = Ui.col(ctx)
+    private val mappings = Ui.col(ctx)
+    private val audioBox = Ui.col(ctx)
+    private val learnStatus = Ui.text(ctx, "", 13f, Ui.YELLOW, true)
+
+    init {
+        setBackgroundColor(Ui.BG)
+        val p = Ui.dpi(ctx, 14f)
+        col.setPadding(p, p, p, p)
+        addView(col)
+
+        header("MIDI DEVICES", Ui.CYAN)
+        note("Plug in a USB MIDI interface (or an audio interface with MIDI ports) cabled to the Virus TI2's MIDI IN/OUT, and any USB or Bluetooth controller. Everything connects automatically; the Virus is found when it answers. The TI2's own USB port needs Access's computer driver, so use its 5-pin MIDI ports with a class-compliant interface.")
+        col.addView(devices)
+        val r1 = Ui.row(ctx)
+        r1.addView(Ui.button(ctx, "Find Virus (request sound)", Ui.CYAN) { Engine.requestPatch() }, lp())
+        r1.addView(Ui.button(ctx, "Bluetooth MIDI…", Ui.VIOLET) { bluetooth() }, lp())
+        r1.addView(Ui.button(ctx, "All notes off", Ui.RED) { Engine.allNotesOff() }, lp())
+        col.addView(r1)
+
+        header("VIRUS", Ui.MAGENTA)
+        val r2 = Ui.row(ctx)
+        r2.addView(Ui.button(ctx, "MIDI channel ${Engine.channel + 1}", Ui.MAGENTA) { b ->
+            Ui.pick(ctx, "Virus MIDI channel", (1..16).map { "Channel $it" }) { Engine.channel = it; b.text = "MIDI channel ${it + 1}" }
+        }, lp())
+        r2.addView(Ui.button(ctx, "Device ID ${if (Engine.deviceId == 0x10) "Omni" else (Engine.deviceId + 1).toString()}", Ui.MAGENTA) { b ->
+            val opts = listOf("Omni (16)") + (1..16).map { "$it" }
+            Ui.pick(ctx, "Virus device ID (Omni works unless you have several Viruses)", opts) { i ->
+                Engine.deviceId = if (i == 0) 0x10 else i - 1
+                b.text = "Device ID ${if (i == 0) "Omni" else i.toString()}"
+            }
+        }, lp())
+        val sendMode = Ui.button(ctx, "", Ui.MAGENTA) {}
+        fun sm() { sendMode.text = if (Engine.useControllers) "Send: CC + PolyPressure" else "Send: SysEx (recommended)" }
+        sm(); sendMode.setOnClickListener { Engine.useControllers = !Engine.useControllers; sm() }
+        r2.addView(sendMode, lp())
+        r2.addView(Ui.button(ctx, "Part ${Engine.part + 1}", Ui.MAGENTA) { b ->
+            Ui.pick(ctx, "Multi part for MULTI parameters", (1..16).map { "Part $it" }) { Engine.part = it; b.text = "Part ${it + 1}" }
+        }, lp())
+        col.addView(r2)
+
+        header("CONTROLLER MAPPING & MIDI LEARN", Ui.LIME)
+        note("Plug-and-play: knobs that send the usual numbers (CC 70-79, 21-28, 102-109, 91/93/94/95) already control cutoff, resonance, envelopes, LFO rate, effects... Anything else goes straight to the Virus, which has its own CC map.\n\nMIDI learn: press LEARN (top bar), tap a knob on screen, then turn a knob on your controller — or turn the controller knob first and then tap. Learning works for the XY pad's X and Y too (Pad setup → MIDI-learn X/Y), so a controller can drive the full-screen pad.")
+        col.addView(learnStatus)
+        val thru = Ui.button(ctx, "", Ui.LIME) {}
+        fun th() { thru.text = if (Engine.thruUnmapped) "Unmapped CCs → Virus: ON" else "Unmapped CCs → Virus: OFF"; Ui.style(thru, Ui.LIME, Engine.thruUnmapped) }
+        th(); thru.setOnClickListener { Engine.thruUnmapped = !Engine.thruUnmapped; th() }
+        val r3 = Ui.row(ctx)
+        r3.addView(thru, lp())
+        r3.addView(Ui.button(ctx, "Reset to plug-and-play", Ui.YELLOW) { Ui.confirm(ctx, "Replace all mappings with the defaults?") { Engine.map.resetDefaults(); refresh() } }, lp())
+        r3.addView(Ui.button(ctx, "Clear all", Ui.RED) { Ui.confirm(ctx, "Remove every mapping?") { Engine.map.clearAll(); refresh() } }, lp())
+        col.addView(r3)
+        col.addView(mappings)
+
+        header("AUDIO INTERFACE", Ui.ORANGE)
+        note("Plug the Virus outputs into your audio interface. Pick it as the input to see levels and the scope, and turn on monitoring to hear it through the phone, headphones or the interface's outputs. (Android adds some latency, so for playing live, monitor on the interface itself if it has direct monitoring.)")
+        col.addView(audioBox)
+
+        header("ABOUT", Ui.DIM)
+        note("PHAGE is an editor/controller for the Access Virus TI2 hardware: it sends and receives the synth's parameters over MIDI. Sound is made by the Virus itself. Presets, sequences and XY setups are stored in Android/data/com.phage.ti2/files (Presets, Sequences, XY). Parameter table based on the open-source gearmulator project.")
+        refresh()
+    }
+
+    private fun lp() = Ui.lp(Ui.WRAP, Ui.dpi(context, 38f)).apply { setMargins(Ui.dpi(context, 3f), Ui.dpi(context, 4f), Ui.dpi(context, 3f), Ui.dpi(context, 4f)) }
+
+    private fun header(t: String, c: Int) {
+        col.addView(Ui.text(context, t, 15f, c, true).apply { setPadding(0, Ui.dpi(context, 18f), 0, Ui.dpi(context, 4f)) })
+        col.addView(View(context).apply { setBackgroundColor(Ui.withAlpha(c, 120)) }, Ui.lp(Ui.MATCH, Ui.dpi(context, 1.5f)))
+    }
+
+    private fun note(t: String) { col.addView(Ui.text(context, t, 12f, Ui.DIM).apply { setPadding(0, Ui.dpi(context, 6f), 0, Ui.dpi(context, 6f)) }) }
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); Engine.addStatusListener(this); refresh() }
+    override fun onDetachedFromWindow() { Engine.removeStatusListener(this); super.onDetachedFromWindow() }
+    override fun onStatus() { refresh() }
+
+    fun refresh() {
+        val ctx = context
+        // devices
+        devices.removeAllViews()
+        if (!Engine.midi.available) devices.addView(Ui.text(ctx, "This device has no MIDI support.", 13f, Ui.RED))
+        val ports = synchronized(Engine.midi.ports) { Engine.midi.ports.toList() }
+        if (ports.isEmpty()) devices.addView(Ui.text(ctx, "No MIDI devices connected yet.", 13f, Ui.TEXT))
+        val virus = Engine.midi.virusPort()
+        for (p in ports) {
+            val row = Ui.row(ctx)
+            val roles = ArrayList<String>()
+            if (p === virus) roles.add("VIRUS ⇄")
+            if (p.sentNotes) roles.add("plays notes")
+            if (p.sentVirusSysex) roles.add("answered as Virus")
+            row.addView(Ui.text(ctx, "• ${p.name}  ${roles.joinToString(" · ")}", 13f, if (p === virus) Ui.MAGENTA else Ui.TEXT), Ui.lp(0, Ui.WRAP, 1f))
+            if (p.canSend) row.addView(Ui.button(ctx, if (Engine.midi.virusName == p.name) "Virus ✓" else "Use as Virus", Ui.MAGENTA) {
+                Engine.midi.virusName = if (Engine.midi.virusName == p.name) "" else p.name
+                Engine.requestPatch(); refresh()
+            }, lp())
+            val ctl = Ui.button(ctx, "", Ui.LIME) {}
+            fun cs() { ctl.text = if (Engine.midi.isControllerEnabled(p)) "Controller ON" else "Controller OFF"; Ui.style(ctl, Ui.LIME, Engine.midi.isControllerEnabled(p)) }
+            cs(); ctl.setOnClickListener { Engine.midi.setControllerEnabled(p, !Engine.midi.isControllerEnabled(p)); cs() }
+            if (p.canReceive) row.addView(ctl, lp())
+            devices.addView(row)
+        }
+        // learn
+        learnStatus.text = if (Engine.learnMode) "LEARN ON · ${Engine.learnMessage.ifEmpty { "tap a knob, then move a controller knob" }}" else Engine.learnMessage
+        // mappings
+        mappings.removeAllViews()
+        val list = Engine.map.list.sortedWith(compareBy({ !it.learned }, { it.cc }))
+        if (list.isEmpty()) mappings.addView(Ui.text(ctx, "No mappings.", 12f, Ui.DIM))
+        for (m in list) {
+            val row = Ui.row(ctx)
+            row.addView(Ui.text(ctx, "CC ${m.cc}${if (m.channel >= 0) " ch${m.channel + 1}" else ""}", 13f, if (m.learned) Ui.LIME else Ui.DIM, true), Ui.lp(Ui.dpi(ctx, 80f), Ui.WRAP))
+            row.addView(Ui.text(ctx, "→ ${m.target.label()}${if (m.learned) "  (learned)" else ""}", 13f, Ui.TEXT), Ui.lp(0, Ui.WRAP, 1f))
+            row.addView(Ui.button(ctx, "✕", Ui.RED) { Engine.map.remove(m); refresh() }, Ui.lp(Ui.WRAP, Ui.dpi(ctx, 32f)))
+            mappings.addView(row, Ui.lp(Ui.MATCH, Ui.WRAP).apply { setMargins(0, Ui.dpi(ctx, 2f), 0, Ui.dpi(ctx, 2f)) })
+        }
+        buildAudio()
+    }
+
+    private fun buildAudio() {
+        val ctx = context
+        val a = Engine.audio
+        audioBox.removeAllViews()
+        val r = Ui.row(ctx)
+        val on = Ui.button(ctx, if (a.enabled) "Audio input ON" else "Audio input OFF", Ui.ORANGE) {
+            if (!a.hasPermission()) { host.requestAudioPermission(); return@button }
+            a.enabled = !a.enabled; buildAudio()
+        }
+        Ui.style(on, Ui.ORANGE, a.enabled)
+        r.addView(on, lp())
+        val ins = a.inputs()
+        val outs = a.outputs()
+        r.addView(Ui.button(ctx, "Input: " + (ins.firstOrNull { it.id == a.inputId }?.let { AudioMonitor.describe(it) } ?: "default"), Ui.ORANGE) {
+            Ui.pick(ctx, "Audio input", listOf("Default") + ins.map { AudioMonitor.describe(it) }) { i -> a.inputId = if (i == 0) -1 else ins[i - 1].id; buildAudio() }
+        }, lp())
+        r.addView(Ui.button(ctx, "Output: " + (outs.firstOrNull { it.id == a.outputId }?.let { AudioMonitor.describe(it) } ?: "default"), Ui.ORANGE) {
+            Ui.pick(ctx, "Audio output", listOf("Default") + outs.map { AudioMonitor.describe(it) }) { i -> a.outputId = if (i == 0) -1 else outs[i - 1].id; buildAudio() }
+        }, lp())
+        val mon = Ui.button(ctx, if (a.monitor) "Monitor ON" else "Monitor OFF", Ui.ORANGE) { a.monitor = !a.monitor; buildAudio() }
+        Ui.style(mon, Ui.ORANGE, a.monitor)
+        r.addView(mon, lp())
+        audioBox.addView(r)
+        val g = Ui.row(ctx)
+        val gl = Ui.text(ctx, "Gain ${"%.1f".format(a.gain)}×", 12f, Ui.TEXT)
+        g.addView(gl, Ui.lp(Ui.dpi(ctx, 90f), Ui.WRAP))
+        g.addView(SeekBar(ctx).apply {
+            max = 40; progress = (a.gain * 10).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) { a.gain = p / 10f; gl.text = "Gain ${"%.1f".format(a.gain)}×" }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }, Ui.lp(0, Ui.dpi(ctx, 40f), 1f))
+        audioBox.addView(g)
+        if (a.error.isNotEmpty()) audioBox.addView(Ui.text(ctx, a.error, 12f, Ui.RED))
+        audioBox.addView(ScopeView(ctx), Ui.lp(Ui.MATCH, Ui.dpi(ctx, 90f)))
+    }
+
+    // ---- Bluetooth LE MIDI ----
+    @SuppressLint("MissingPermission")
+    private fun bluetooth() {
+        val ctx = context
+        if (!host.hasBluetoothPermission()) { host.requestBluetoothPermission(); return }
+        val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val scanner = bm?.adapter?.bluetoothLeScanner
+        if (scanner == null) { Ui.toast(ctx, "Bluetooth is off or not available"); return }
+        val found = LinkedHashMap<String, android.bluetooth.BluetoothDevice>()
+        val listView = Ui.col(ctx)
+        val title = TextView(ctx).apply { text = "Scanning for Bluetooth MIDI…"; setTextColor(Ui.TEXT); setPadding(30, 20, 30, 10) }
+        listView.addView(title)
+        var dialog: android.app.AlertDialog? = null
+        val cb = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                val dev = result.device
+                if (found.containsKey(dev.address)) return
+                found[dev.address] = dev
+                val name = dev.name ?: dev.address
+                listView.addView(Ui.button(ctx, name, Ui.VIOLET) {
+                    try { scanner.stopScan(this) } catch (_: Exception) {}
+                    Engine.midi.openBluetooth(dev)
+                    Ui.toast(ctx, "Connecting $name…")
+                    dialog?.dismiss()
+                }, Ui.lp(Ui.MATCH, Ui.dpi(ctx, 40f), 0f, Ui.dpi(ctx, 4f)))
+            }
+        }
+        val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid.fromString("03B80E5A-EDE8-4B33-A751-6CE34EC4C700")).build()
+        scanner.startScan(listOf(filter), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb)
+        dialog = Ui.dialog(ctx).setView(ScrollView(ctx).apply { addView(listView) })
+            .setNegativeButton("Stop") { _, _ -> try { scanner.stopScan(cb) } catch (_: Exception) {} }
+            .setOnDismissListener { try { scanner.stopScan(cb) } catch (_: Exception) {} }
+            .show()
+    }
+}
+
+/** Oscilloscope of the audio input. */
+class ScopeView(ctx: Context) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val d = resources.displayMetrics.density
+    private val tick = object : Runnable { override fun run() { invalidate(); postDelayed(this, 33) } }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); post(tick) }
+    override fun onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow() }
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        p.color = Ui.LINE; p.strokeWidth = 1 * d
+        c.drawRoundRect(1f, 1f, w - 1, h - 1, 10 * d, 10 * d, p)
+        val s = Engine.audio.scope
+        p.color = Ui.ORANGE; p.strokeWidth = 2 * d
+        var px = 0f; var py = h / 2
+        for (i in s.indices) {
+            val x = w * i / (s.size - 1)
+            val y = h / 2 - s[i].coerceIn(-1f, 1f) * h * 0.45f
+            if (i > 0) c.drawLine(px, py, x, y, p)
+            px = x; py = y
+        }
+    }
+}
+
+@Suppress("unused")
+private fun LinearLayout.noop() {}

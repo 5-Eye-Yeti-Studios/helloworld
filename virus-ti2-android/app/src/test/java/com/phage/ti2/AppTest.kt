@@ -1,0 +1,143 @@
+package com.phage.ti2
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowLooper
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w1280dp-h800dp-land-mdpi")
+class AppTest {
+    private val outDir = File(System.getProperty("shots.dir") ?: "build/shots").apply { mkdirs() }
+
+    private fun shoot(v: View, name: String) {
+        ShadowLooper.idleMainLooper()
+        val w = v.rootView.width; val h = v.rootView.height
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        v.rootView.draw(Canvas(bmp))
+        File(outDir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun find(v: View, pred: (View) -> Boolean): View? {
+        if (pred(v)) return v
+        if (v is ViewGroup) for (i in 0 until v.childCount) find(v.getChildAt(i), pred)?.let { return it }
+        return null
+    }
+
+    private fun button(root: View, text: String) = find(root) { it is Button && it.text.toString() == text } as Button?
+
+    @Test
+    fun sysexRoundTrip() {
+        val ctl = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val p = PresetGenerator.generate("Bass", 42)
+        val dump = Patch.singleDump(p, 0x10)
+        assertEquals(524, dump.size)
+        assertEquals(0xF0, dump[0].toInt() and 0xff)
+        assertEquals(0xF7, dump.last().toInt() and 0xff)
+        // checksum 1 covers deviceId..end of first 256 data bytes
+        var cs = 0; for (i in 5 until 9 + 256) cs += dump[i].toInt() and 0xff
+        assertEquals(cs and 0x7f, dump[9 + 256].toInt())
+        val back = Patch.parseSingleDump(dump)!!
+        assertTrue(back.values.contentEquals(p.values.also { }) || back.singleData().contentEquals(p.singleData()))
+        assertEquals(p.name, back.name)
+        for (s in PresetGenerator.STYLES) repeat(20) { PresetGenerator.generate(s, it.toLong()) }
+        PresetGenerator.mutate(p, 0.5f)
+        ctl.pause().stop().destroy()
+    }
+
+    @Test
+    fun screens() {
+        val ctl = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        val a = ctl.get()
+        val root = a.window.decorView
+        ShadowLooper.idleMainLooper()
+
+        a.show(1); shoot(root, "01_play")
+
+        // drag a knob to the phage folder
+        val knob = find(root) { it is KnobView } as KnobView
+        val loc = IntArray(2); knob.getLocationOnScreen(loc)
+        DragManager.start(knob, knob.def, loc[0] + 20f, loc[1] + 20f)
+        repeat(30) { ShadowLooper.idleMainLooper(16, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        val o = DragManager.overlay!!
+        DragManager.move(o.width / 2f, o.height - o.height / 14f)
+        repeat(10) { ShadowLooper.idleMainLooper(16, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        shoot(root, "02_drag_to_phage")
+        DragManager.end(o.width / 2f, o.height - o.height / 14f)
+        assertTrue(Xy.config.folder.contains(knob.def.key))
+
+        // quad + xy mode with assignments
+        val names = listOf("Cutoff", "Filter1 Resonance", "Lfo1 Rate", "Delay Send", "Osc2 Detune", "Amp Env Release")
+        for (n in names) Xy.addToFolder(Params.byName(n)!!.key)
+        Xy.config.mode = XyMode.QUAD_XY
+        for (q in 0 until 4) { Xy.assign(Xy.config.quads[q], Params.byName(names[q])!!.key); Xy.config.quads[q].bleed = 0.4f }
+        Xy.assign(Xy.config.x, Params.byName(names[4])!!.key)
+        Xy.assign(Xy.config.y, Params.byName(names[5])!!.key)
+        Xy.move(0.2f, 0.25f)
+        assertTrue(Engine.patch[Params.byName("Cutoff")!!.key] != Engine.patch[Params.byName("Cutoff")!!.key] + 1)
+        shoot(root, "03_play_quad")
+
+        // hold a chord: strum pad turns into strings
+        val chords = find(root) { it is ChordButtons } as ChordButtons
+        val t0 = android.os.SystemClock.uptimeMillis()
+        chords.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, chords.width * 0.6f, chords.height * 0.5f, 0))
+        shoot(root, "03b_strum")
+        chords.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 50, android.view.MotionEvent.ACTION_UP, chords.width * 0.6f, chords.height * 0.5f, 0))
+
+        // sequencer on: menu pops up, chords hidden
+        button(root, "Seq")!!.performClick()
+        ShadowLooper.idleMainLooper()
+        ShadowDialog.getLatestDialog()?.let { shoot(it.window!!.decorView, "04a_seq_menu"); it.dismiss() }
+        Sequencer.seq.length = 64
+        shoot(root, "04_seq")
+        Sequencer.start(); Thread.sleep(300); Sequencer.stop()
+        SequenceStore.save(Sequencer.seq.also { it.name = "Test Seq" })
+        assertNotNull(SequenceStore.load("Test Seq"))
+
+        // pad setup dialog
+        XySetupDialog.show(a)
+        ShadowLooper.idleMainLooper()
+        ShadowDialog.getLatestDialog()?.let { shoot(it.window!!.decorView, "05_pad_setup"); it.dismiss() }
+
+        a.showFullscreenXy(true); shoot(root, "06_fullscreen_xy"); a.showFullscreenXy(false)
+
+        a.show(0); shoot(root, "07_edit")
+        val ed = find(root) { it is EditorScreen } as EditorScreen
+        for ((i, t) in Params.tabs.withIndex()) { ed.selectTab(i, 0); if (i in listOf(1, 4, 5, 6)) shoot(root, "08_edit_${t.name}") }
+        Engine.learnMode = true
+        ed.selectTab(1, 0)
+        shoot(root, "09_learn")
+        Engine.learnMode = false
+
+        a.show(2); shoot(root, "10_sounds")
+        a.show(3); shoot(root, "11_setup")
+
+        // controller CC 74 (plug-and-play) -> cutoff
+        val m = Engine::class.java.getDeclaredMethod("handleCc", Int::class.java, Int::class.java, Int::class.java, Byte::class.java)
+        m.isAccessible = true
+        m.invoke(Engine, 74, 0, 10, 0xB0.toByte())
+        ShadowLooper.idleMainLooper()
+        assertEquals(Params.byName("Cutoff")!!.fromNorm(10 / 127f), Engine.patch[Params.byName("Cutoff")!!.key])
+        // learn: tap target then move CC 50
+        Engine.learnMode = true
+        Engine.learnTap(Target.XyX)
+        m.invoke(Engine, 50, 0, 100, 0xB0.toByte())
+        ShadowLooper.idleMainLooper()
+        assertEquals(Target.XyX, Engine.map.find(50, 0)!!.target)
+        ctl.pause().stop().destroy()
+    }
+}
