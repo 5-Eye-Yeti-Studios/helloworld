@@ -93,6 +93,16 @@ class AppTest {
         Xy.move(0.2f, 0.25f)
         assertTrue(Engine.patch[Params.byName("Cutoff")!!.key] != Engine.patch[Params.byName("Cutoff")!!.key] + 1)
         shoot(root, "03_play_quad")
+        // finger held on the pad: the polygon field reacts around it
+        val padView = find(root) { it is XyPadView } as XyPadView
+        val tp = android.os.SystemClock.uptimeMillis()
+        padView.dispatchTouchEvent(android.view.MotionEvent.obtain(tp, tp, android.view.MotionEvent.ACTION_DOWN, padView.width * 0.3f, padView.height * 0.6f, 0))
+        repeat(12) { ShadowLooper.idleMainLooper(16, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        padView.dispatchTouchEvent(android.view.MotionEvent.obtain(tp, tp + 200, android.view.MotionEvent.ACTION_MOVE, padView.width * 0.62f, padView.height * 0.66f, 0))
+        repeat(12) { ShadowLooper.idleMainLooper(16, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        shoot(root, "03c_pad_touch")
+        padView.dispatchTouchEvent(android.view.MotionEvent.obtain(tp, tp + 400, android.view.MotionEvent.ACTION_UP, padView.width * 0.62f, padView.height * 0.66f, 0))
+        Xy.move(0.2f, 0.25f)
 
         // the strings tab: brings up the chord's strings WITHOUT sounding the chord
         val chords = find(root) { it is ChordButtons } as ChordButtons

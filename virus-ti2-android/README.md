@@ -94,7 +94,12 @@ parameter (wave, filter mode, mod destination…) to pick its value from a list.
     folder. Set an **Amount** for each one (−100…+100%). In the quadrant
     modes, **Bleed** sets how far each quadrant reaches into its neighbours.
   * **Spring** makes the pad return to its rest point when you let go.
-  * **The pad is alive:** a lattice bends toward your finger, hexagonal
+  * **The pad is alive:** the whole pad is covered in a field of neon
+    polygons that react to your finger (or to the cursor, when a controller
+    knob moves it). Near the finger they swell, turn to point at it, get
+    pushed aside and change from hexagons to squares to triangles, with lines
+    linking them to the finger. Behind them a lattice bends toward your
+    finger, hexagonal
     shock rings go out when you touch it and with every note played (from
     the chords, the strum pad, the sequencer or your controller), and the
     reticle spins faster the faster you move. Each quadrant holds a spinning

@@ -186,6 +186,7 @@ class XyPadView(ctx: Context) : View(ctx), Engine.ParamListener, Engine.NoteList
         }
 
         drawLattice(c, w, h, cx, cy)
+        drawField(c, w, h, cx, cy)
         drawSolids(c, w, h)
         drawRipples(c, w, h)
 
@@ -250,7 +251,7 @@ class XyPadView(ctx: Context) : View(ctx), Engine.ParamListener, Engine.NoteList
         line.strokeWidth = 1 * d; line.color = Ui.withAlpha(Ui.CYAN, 90)
         Hud.ticks(c, r.left + cut + 6 * d, r.right - 30 * d, r.top + 3 * d, 10 * d, 3 * d, line)
         txt.textSize = 8.5f * d; txt.color = Ui.withAlpha(Ui.CYAN, 170); txt.textAlign = Paint.Align.RIGHT
-        c.drawText("X %03d  Y %03d".format(Math.round(Xy.px * 127), Math.round((1 - Xy.py) * 127)), r.right - 10 * d, r.top + 18 * d, txt)
+        c.drawText("X %03d  Y %03d".format(Math.round(Xy.px * 127), Math.round((1 - Xy.py) * 127)), r.right - (if (big) 28f else 10f) * d, if (big) r.bottom - 34 * d else r.top + 18 * d, txt)
 
         if (animating) postInvalidateOnAnimation()
     }
@@ -297,17 +298,78 @@ class XyPadView(ctx: Context) : View(ctx), Engine.ParamListener, Engine.NoteList
             if (j + 1 < rows) { segs[n++] = gx[k]; segs[n++] = gy[k]; segs[n++] = gx[k + cols]; segs[n++] = gy[k + cols] }
         }
         line.strokeWidth = 1f * d
-        line.color = Ui.withAlpha(Ui.CYAN, (26 + 30 * pull + 60 * level).toInt().coerceAtMost(120))
+        line.color = Ui.withAlpha(Ui.CYAN, (14 + 22 * pull + 40 * level).toInt().coerceAtMost(90))
         c.drawLines(segs, 0, n, line)
-        // nodes near the finger light up
-        p.style = Paint.Style.FILL
-        for (k in 0 until cols * rows) {
-            val dx = gx[k] - cx; val dy = gy[k] - cy
-            val f = exp(-(dx * dx + dy * dy) / (2 * sigma * sigma * 0.5f))
-            if (f > 0.08f) {
-                p.color = Ui.withAlpha(Ui.CYAN, (f * (90 + 140 * pull)).toInt().coerceAtMost(255))
-                c.drawCircle(gx[k], gy[k], (1.2f + 1.6f * f) * d, p)
+    }
+
+    /**
+     * A field of polygons covering the whole pad. Each one feels the finger (or the cursor,
+     * when a hardware knob moves it): it swells, turns to point at it, is pushed aside,
+     * and morphs from hexagon to square to triangle as the finger gets close. Nearby cells
+     * are wired to the finger with constellation lines; shock rings light cells as they pass.
+     */
+    private fun drawField(c: Canvas, w: Float, h: Float, cx: Float, cy: Float) {
+        val spacing = (if (big) 54f else 38f) * d
+        val rowH = spacing * 0.866f
+        val sigma = minOf(w, h) * (0.16f + 0.08f * pull + 0.06f * speed.coerceAtMost(1.5f))
+        val reach = sigma * 1.6f
+        val now = SystemClock.uptimeMillis()
+        val mode = Xy.config.mode
+        val energy = 0.35f + 0.65f * pull
+        var row = 0
+        var y = rowH * 0.5f
+        line.strokeWidth = 1.2f * d
+        while (y < h + rowH) {
+            var x = if (row % 2 == 0) spacing * 0.5f else spacing
+            var col = 0
+            while (x < w + spacing) {
+                val dx = x - cx; val dy = y - cy
+                val dist = hypot(dx, dy).coerceAtLeast(1f)
+                val f = exp(-(dist * dist) / (2 * sigma * sigma))           // 1 at the finger .. 0 far away
+                // shock rings passing through this cell
+                var ring = 0f; var ringCol = 0
+                for (rp in ripples) {
+                    val age = (now - rp.t0) / 1400f
+                    val rad = age * maxOf(w, h) * 0.9f
+                    val band = (hypot(x - rp.x * w, y - rp.y * h) - rad) / (26 * d)
+                    val v = exp(-band * band) * (1 - age) * rp.strength
+                    if (v > ring) { ring = v; ringCol = rp.color }
+                }
+                // idle shimmer so the field is never dead
+                val shimmer = 0.5f + 0.5f * sin(time * 1.3f + x * 0.013f + y * 0.017f)
+                // pushed away from the finger, a little
+                val push = f * spacing * 0.45f * energy
+                val px = x + dx / dist * push
+                val py = y + dy / dist * push
+                // shape: hexagon far away, square nearer, triangle right under the finger
+                val sides = when { f > 0.62f -> 3; f > 0.3f -> 4; else -> 6 }
+                val size = spacing * (0.16f + 0.05f * shimmer + 0.32f * f * energy + 0.18f * ring + 0.05f * level)
+                // far cells spin slowly; near ones turn to face the finger
+                val face = kotlin.math.atan2(-dy, -dx)
+                val idle = time * (0.4f + 0.3f * ((row + col) % 3)) * (if ((row + col) % 2 == 0) 1f else -1f)
+                val rot = idle * (1 - f) + face * f
+                val base = when (mode) {
+                    XyMode.SIMPLE -> if ((row + col) % 3 == 0) Ui.VIOLET else Ui.CYAN
+                    else -> quadColors[(if (x < w / 2) 0 else 1) + (if (y < h / 2) 0 else 2)]
+                }
+                val color = if (ring > f && ring > 0.05f) ringCol else base
+                val alpha = (22 + 18 * shimmer + 200 * f * energy + 200 * ring + 40 * level).toInt().coerceIn(0, 255)
+                line.color = Ui.withAlpha(color, alpha)
+                c.drawPath(polygon(px, py, size, sides, rot), line)
+                // close cells: filled core + constellation line to the finger
+                if (f > 0.25f) {
+                    p.color = Ui.withAlpha(color, (f * 110 * energy).toInt())
+                    c.drawPath(polygon(px, py, size * 0.55f, sides, rot), p)
+                }
+                if (dist < reach && f > 0.12f) {
+                    line.color = Ui.withAlpha(color, (f * 120 * energy).toInt())
+                    line.strokeWidth = 0.8f * d
+                    c.drawLine(cx, cy, px, py, line)
+                    line.strokeWidth = 1.2f * d
+                }
+                x += spacing; col++
             }
+            y += rowH; row++
         }
     }
 
@@ -320,8 +382,11 @@ class XyPadView(ctx: Context) : View(ctx), Engine.ParamListener, Engine.NoteList
             val ccx = if (simple) w / 2 else if (q % 2 == 0) w * 0.25f else w * 0.75f
             val ccy = if (simple) h / 2 else if (q < 2) h * 0.25f else h * 0.75f
             val size = minOf(w, h) * (if (simple) 0.2f else 0.1f) * (0.7f + 0.6f * wt + 0.25f * level)
-            val ay = solidAngles[q] + (if (simple) Xy.px * 2f else 0f)
-            val ax = solidAngles[q] * 0.63f + (if (simple) (1 - Xy.py) * 2f else 0f)
+            // lean toward the finger
+            val lx = ((Xy.px * w - ccx) / w).coerceIn(-0.5f, 0.5f)
+            val ly = ((Xy.py * h - ccy) / h).coerceIn(-0.5f, 0.5f)
+            val ay = solidAngles[q] + (if (simple) Xy.px * 2f else 0f) + lx * 1.6f
+            val ax = solidAngles[q] * 0.63f + (if (simple) (1 - Xy.py) * 2f else 0f) - ly * 1.6f
             val color = if (simple) Ui.VIOLET else quadColors[q]
             val cyA = cos(ay); val syA = sin(ay); val cxA = cos(ax); val sxA = sin(ax)
             val px = FloatArray(verts.size); val py = FloatArray(verts.size); val pz = FloatArray(verts.size)
