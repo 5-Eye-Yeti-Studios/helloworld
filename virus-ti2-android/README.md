@@ -28,6 +28,26 @@ landscape tablets but works on phones too.
   the VU meter and the scope. Turn on **Monitor** to hear it through the
   phone, headphones or the interface's outputs.
 
+### Audio quality and latency
+**SETUP → Audio interface → Quality & latency** lets you tune the audio input
+and monitoring for your device:
+
+| Control | What it does |
+| --- | --- |
+| **Lowest latency / Balanced / Best quality** | One-tap starting points. |
+| **Rate** | Auto (the device's native rate, which is usually fastest), or 22.05 to 192 kHz. ✓ marks rates your interface says it supports. |
+| **Block** | Frames handled at a time: Auto (the device's burst size), or 32 to 2048. Each choice shows its delay in ms. |
+| **Safety buffer** | 1× to 8× the system minimum. Lower means less delay, higher means fewer dropouts. |
+| **Bit depth** | 16-bit, 24-bit or 32-bit integer (Android 12 or newer), or 32-bit float. |
+| **Mode** | Low latency (the fast audio path), Normal, or Power saving. |
+| **Auto-fix crackles** | Grows the output buffer a little each time it runs dry. |
+| **16-bit dither** | Adds TPDF dither when the output is 16-bit. |
+
+The **NOW** line shows what the device actually gave you: rate, bit depth,
+block, buffer, estimated round-trip latency, the glitch count, and whether the
+fast path is active. If the device refuses a setting, PHAGE falls back to the
+nearest one that works and tells you what it's using.
+
 ## Screens
 
 | Screen | What's there |

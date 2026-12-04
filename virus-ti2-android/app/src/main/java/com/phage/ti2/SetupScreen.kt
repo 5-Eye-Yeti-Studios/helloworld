@@ -12,6 +12,7 @@ import android.graphics.Paint
 import android.os.ParcelUuid
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
@@ -192,6 +193,75 @@ class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx
         audioBox.addView(g)
         if (a.error.isNotEmpty()) audioBox.addView(Ui.text(ctx, a.error, 12f, Ui.RED))
         audioBox.addView(ScopeView(ctx), Ui.lp(Ui.MATCH, Ui.dpi(ctx, 90f)))
+        buildQuality()
+    }
+
+    /** Sample rate, block size, buffering, bit depth and latency mode, with a live readout. */
+    private fun buildQuality() {
+        val ctx = context
+        val a = Engine.audio
+        audioBox.addView(Ui.text(ctx, "QUALITY & LATENCY", 13f, Ui.ORANGE, true).apply { setPadding(0, Ui.dpi(ctx, 12f), 0, Ui.dpi(ctx, 2f)) })
+        audioBox.addView(Ui.text(ctx, "Smaller blocks and buffers = less delay but more risk of crackles. Higher rates and bit depths = more headroom and detail but more CPU and usually more delay. Start from a preset, play for a minute and watch the glitch counter.", 11.5f, Ui.DIM))
+        val pr = Ui.row(ctx)
+        for ((name, col) in listOf("Lowest latency" to Ui.CYAN, "Balanced" to Ui.LIME, "Best quality" to Ui.MAGENTA))
+            pr.addView(Ui.button(ctx, name, col) { a.preset(name); buildAudio() }, lp())
+        audioBox.addView(pr)
+
+        fun hz(r: Int) = if (r % 1000 == 0) "${r / 1000} kHz" else "${"%.1f".format(r / 1000f)} kHz"
+        val q = Ui.row(ctx)
+        val rateLabel = if (a.sampleRate == 0) "Rate: Auto (${hz(a.nativeRate)})" else "Rate: ${hz(a.sampleRate)}"
+        q.addView(Ui.button(ctx, rateLabel, Ui.ORANGE) {
+            val dev = a.supportedRates()
+            val rates = listOf(0, 22050, 44100, 48000, 88200, 96000, 176400, 192000)
+            Ui.pick(ctx, "Sample rate" + if (dev.isNotEmpty()) " (✓ = your device lists it)" else "", rates.map {
+                if (it == 0) "Auto · device native ${hz(a.nativeRate)} (lowest latency)" else hz(it) + if (it in dev) "  ✓" else ""
+            }) { i -> a.sampleRate = rates[i]; buildAudio() }
+        }, lp())
+        val blockLabel = if (a.blockFrames == 0) "Block: Auto (${a.nativeBlock})" else "Block: ${a.blockFrames}"
+        q.addView(Ui.button(ctx, blockLabel, Ui.ORANGE) {
+            val sizes = listOf(0, 32, 64, 96, 128, 192, 256, 512, 1024, 2048)
+            val r = if (a.sampleRate == 0) a.nativeRate else a.sampleRate
+            Ui.pick(ctx, "Buffer size (frames per block)", sizes.map {
+                val f = if (it == 0) a.nativeBlock else it
+                (if (it == 0) "Auto · device burst $f" else "$it frames") + "  ≈ ${"%.1f".format(f * 1000f / r)} ms"
+            }) { i -> a.blockFrames = sizes[i]; buildAudio() }
+        }, lp())
+        q.addView(Ui.button(ctx, "Safety buffer: ${a.bufferMult}×", Ui.ORANGE) {
+            val m = listOf(1, 2, 3, 4, 6, 8)
+            Ui.pick(ctx, "Internal buffer (× system minimum)", m.map { "$it×" + when (it) { 1 -> "  tightest"; 2 -> "  default"; 8 -> "  safest"; else -> "" } }) { i -> a.bufferMult = m[i]; buildAudio() }
+        }, lp())
+        q.addView(Ui.button(ctx, "Bit depth: ${a.bitDepth.label}", Ui.ORANGE) {
+            val d = AudioMonitor.BitDepth.values().toList()
+            Ui.pick(ctx, "Bit depth", d.map { it.label + if (!it.supported) "  (needs Android 12)" else if (it == AudioMonitor.BitDepth.FLOAT) "  (no clipping inside the app)" else "" }) { i ->
+                if (d[i].supported) { a.bitDepth = d[i]; buildAudio() } else Ui.toast(ctx, "${d[i].label} needs Android 12 or newer")
+            }
+        }, lp())
+        audioBox.addView(HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; addView(q) })
+        val q2 = Ui.row(ctx)
+        q2.addView(Ui.button(ctx, "Mode: ${a.perfMode.label}", Ui.ORANGE) {
+            val m = AudioMonitor.PerfMode.values().toList()
+            Ui.pick(ctx, "Performance mode", m.map { it.label + when (it) {
+                AudioMonitor.PerfMode.LOW_LATENCY -> "  (fast path, for playing live)"
+                AudioMonitor.PerfMode.NONE -> "  (bigger buffers, steadier)"
+                AudioMonitor.PerfMode.POWER_SAVING -> "  (saves battery, high delay)"
+            } }) { i -> a.perfMode = m[i]; buildAudio() }
+        }, lp())
+        val grow = Ui.button(ctx, "Auto-fix crackles: ${if (a.autoGrow) "ON" else "OFF"}", Ui.ORANGE) { a.autoGrow = !a.autoGrow; buildAudio() }
+        Ui.style(grow, Ui.ORANGE, a.autoGrow); q2.addView(grow, lp())
+        val dith = Ui.button(ctx, "16-bit dither: ${if (a.dither) "ON" else "OFF"}", Ui.ORANGE) { a.dither = !a.dither; buildAudio() }
+        Ui.style(dith, Ui.ORANGE, a.dither); q2.addView(dith, lp())
+        audioBox.addView(HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; addView(q2) })
+        // live readout of what the device actually gave us
+        val status = Ui.text(ctx, a.statusLine(), 12f, Ui.YELLOW, true).apply { setPadding(0, Ui.dpi(ctx, 6f), 0, Ui.dpi(ctx, 6f)) }
+        audioBox.addView(status)
+        val tick = object : Runnable {
+            override fun run() {
+                if (!status.isAttachedToWindow) return
+                status.text = "NOW: " + a.statusLine()
+                status.postDelayed(this, 500)
+            }
+        }
+        status.post(tick)
     }
 
     // ---- Bluetooth LE MIDI ----

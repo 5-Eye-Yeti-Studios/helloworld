@@ -148,6 +148,19 @@ class AppTest {
 
         a.show(2); shoot(root, "10_sounds")
         a.show(3); shoot(root, "11_setup")
+        // audio quality presets and the quality controls
+        val au = Engine.audio
+        au.preset("Best quality")
+        assertEquals(96000, au.sampleRate); assertEquals(AudioMonitor.BitDepth.PCM24, au.bitDepth); assertEquals(4, au.bufferMult)
+        au.preset("Lowest latency")
+        assertEquals(0, au.sampleRate); assertEquals(0, au.blockFrames); assertEquals(1, au.bufferMult)
+        au.preset("Balanced")
+        val setup = find(root) { it is SetupScreen } as SetupScreen
+        setup.refresh(); ShadowLooper.idleMainLooper()
+        val q = find(root) { it is Button && it.text.toString().startsWith("Bit depth") }!!
+        val loc2 = IntArray(2); q.getLocationInWindow(loc2)
+        setup.scrollTo(0, (setup.scrollY + loc2[1] - 260).coerceAtLeast(0))
+        shoot(root, "11b_setup_audio")
 
         // controller CC 74 (plug-and-play) -> cutoff
         val m = Engine::class.java.getDeclaredMethod("handleCc", Int::class.java, Int::class.java, Int::class.java, Byte::class.java)
