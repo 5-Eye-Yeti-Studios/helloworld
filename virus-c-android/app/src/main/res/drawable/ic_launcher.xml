@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Neon bacteriophage launcher icon -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#07090B" android:pathData="M0,0h108v108h-108z" />
+    <!-- capsid bands -->
+    <path android:strokeColor="#D44848" android:strokeWidth="3" android:fillColor="#00000000"
+        android:pathData="M54,8 L74,19.5 L74,42.5 L54,54 L34,42.5 L34,19.5 Z" />
+    <path android:strokeColor="#E5823B" android:strokeWidth="3" android:fillColor="#00000000"
+        android:pathData="M54,13 L69.7,22 L69.7,40 L54,49 L38.3,40 L38.3,22 Z" />
+    <path android:strokeColor="#E8C26A" android:strokeWidth="3" android:fillColor="#33D94A7B"
+        android:pathData="M54,18 L65.4,24.5 L65.4,37.5 L54,44 L42.6,37.5 L42.6,24.5 Z" />
+    <path android:strokeColor="#3FD6CF" android:strokeWidth="1.2"
+        android:pathData="M54,31 L65.4,24.5 M54,31 L42.6,24.5 M54,31 L54,44" />
+    <!-- tail -->
+    <path android:strokeColor="#3FD6CF" android:strokeWidth="2.5" android:fillColor="#00000000"
+        android:pathData="M49,56 L59,56 L59,78 L49,78 Z" />
+    <path android:strokeColor="#9CCB4E" android:strokeWidth="1.6"
+        android:pathData="M48,61 L60,61 M48,66 L60,66 M48,71 L60,71" />
+    <path android:strokeColor="#D94A7B" android:strokeWidth="2.5" android:fillColor="#00000000"
+        android:pathData="M44,80 L64,80 L61,84 L47,84 Z" />
+    <!-- legs -->
+    <path android:strokeColor="#E5823B" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M47,84 L32,78 L26,100 M50,84 L37,82 L34,102" />
+    <path android:strokeColor="#9CCB4E" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M61,84 L76,78 L82,100 M58,84 L71,82 L74,102" />
+</vector>
