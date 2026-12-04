@@ -190,7 +190,7 @@ class PerformScreen(ctx: Context, private val host: MainActivity) : LinearLayout
         }
         add(bpmLabel, Ui.dpi(ctx, 38f))
         add(Ui.button(ctx, "+", Ui.ORANGE) { setBpm(Sequencer.seq.bpm + 1) })
-        step("Chord", { Key.chord(Sequencer.seq.chordDegree).roman + " " + Key.chord(Sequencer.seq.chordDegree).name }, Ui.MAGENTA) {
+        step("Chord", { Key.diatonic(Sequencer.seq.chordDegree).roman + " " + Key.diatonic(Sequencer.seq.chordDegree).name }, Ui.MAGENTA) {
             Sequencer.seq.chordDegree = Math.floorMod(Sequencer.seq.chordDegree + it, Key.scale.steps.size)
         }
         step("Rate", { Sequence.RATES[Sequencer.seq.rate] }, Ui.CYAN) { Sequencer.seq.rate = Math.floorMod(Sequencer.seq.rate + it, 3) }

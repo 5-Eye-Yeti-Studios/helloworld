@@ -83,6 +83,7 @@ class ChordColumn(ctx: Context) : LinearLayout(ctx) {
     private val foot = Ui.row(ctx)
     private val steppers: List<Stepper>
     private val sev: android.widget.Button
+    private val pal: android.widget.Button
 
     init {
         orientation = VERTICAL
@@ -98,10 +99,16 @@ class ChordColumn(ctx: Context) : LinearLayout(ctx) {
         addView(top, Ui.lp(Ui.MATCH, Ui.WRAP))
         addView(chords, Ui.lp(Ui.MATCH, 0, 1f).apply { setMargins(0, Ui.dpi(ctx, 3f), 0, Ui.dpi(ctx, 3f)) })
         sev = Ui.button(ctx, "7th", Ui.CYAN) { Key.seventh = !Key.seventh }
-        foot.addView(sev, Ui.lp(Ui.dpi(ctx, 56f), Ui.dpi(ctx, 36f)))
+        foot.addView(sev, Ui.lp(Ui.dpi(ctx, 46f), Ui.dpi(ctx, 36f)))
+        pal = Ui.button(ctx, "", Ui.YELLOW) { ChordPaletteUi.menu(context, this) }.apply { textSize = 11.5f; isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END }
+        foot.addView(pal, Ui.lp(0, Ui.dpi(ctx, 36f), 1.4f).apply { setMargins(Ui.dpi(ctx, 4f), 0, 0, 0) })
         addView(foot, Ui.lp(Ui.MATCH, Ui.WRAP))
+        chords.onEdit = { i -> ChordPaletteUi.editSlot(context, i) }
         refresh()
     }
+
+    /** Chord-edit mode: tapping a slot opens its editor instead of playing it. */
+    fun setEditing(on: Boolean) { chords.editing = on; refresh() }
 
     private val keyListener: () -> Unit = { refresh() }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); Key.listeners.add(keyListener); refresh() }
@@ -109,6 +116,8 @@ class ChordColumn(ctx: Context) : LinearLayout(ctx) {
 
     fun refresh() {
         Ui.style(sev, Ui.CYAN, Key.seventh)
+        pal.text = if (chords.editing) "✓ Done" else "♫ " + Chords.current.name
+        Ui.style(pal, Ui.YELLOW, chords.editing)
         steppers.forEach { it.invalidate() }
         chords.invalidate()
     }
@@ -123,7 +132,12 @@ class ChordButtons(ctx: Context) : View(ctx) {
     private val muted = HashSet<Int>()
     private val sounding = HashMap<Int, IntArray>()  // degree -> notes sent
     var onHeld: (() -> Unit)? = null
+    /** Edit mode: a tap opens the slot editor ([onEdit]) and plays nothing. */
+    var editing = false
+        set(v) { field = v; releaseAll(); invalidate() }
+    var onEdit: ((Int) -> Unit)? = null
     var accent = Ui.MAGENTA
+    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.mono; textAlign = Paint.Align.LEFT }
     val held: Int? get() = pressed.values.lastOrNull()
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -137,7 +151,7 @@ class ChordButtons(ctx: Context) : View(ctx) {
         glow.maskFilter = BlurMaskFilter(9 * d, BlurMaskFilter.Blur.NORMAL)
     }
 
-    private val count get() = Key.scale.steps.size
+    private val count get() = Key.SLOTS
     private val tabW get() = max(38 * d, width * 0.2f)
 
     override fun onDraw(c: Canvas) {
@@ -145,7 +159,7 @@ class ChordButtons(ctx: Context) : View(ctx) {
         val gap = 2.5f * d
         roman.textSize = 11 * d; name.textSize = 17 * d
         for (dg in 0 until count) {
-            val ch = Key.chord(dg)
+            val ch = Key.built(dg)
             val on = dg in pressed.values
             val quiet = on && dg in muted
             val t = dg * rh
@@ -166,25 +180,55 @@ class ChordButtons(ctx: Context) : View(ctx) {
                 val sx = r.left + 3 * d + (tabW - r.left - 3 * d) * (k + 1) / 4f
                 c.drawLine(sx, r.top + 8 * d, sx, r.bottom - 8 * d, p)
             }
-            roman.color = if (on && !quiet) Ui.BG else Ui.DIM
-            name.color = if (on && !quiet) Ui.BG else Ui.TEXT
+            val lit = on && !quiet
+            roman.color = if (lit) Ui.BG else if (ch.borrowed) Ui.YELLOW else Ui.DIM
+            name.color = if (lit) Ui.BG else Ui.TEXT
             c.drawText(ch.roman, tabW + 8 * d, r.centerY() + 4 * d, roman)
+            // long names shrink to fit beside the numeral
+            val room = width - 12 * d - (tabW + 8 * d + roman.measureText(ch.roman) + 6 * d)
+            name.textSize = 17 * d
+            val nw = name.measureText(ch.name)
+            if (nw > room && room > 0) name.textSize = 17 * d * maxOf(0.55f, room / nw)
             c.drawText(ch.name, width - 12 * d, r.centerY() + 6 * d, name)
+            small.textSize = 8.5f * d
+            val tag = when { ch.borrowed -> "borrowed"; ch.outside -> "colour"; else -> "" }
+            if (tag.isNotEmpty() && r.height() > 34 * d) {
+                small.color = if (lit) Ui.BG else Ui.withAlpha(if (ch.borrowed) Ui.YELLOW else Ui.CYAN, 200)
+                c.drawText(tag, tabW + 8 * d, r.centerY() + 16 * d, small)
+            }
+            if (editing) {
+                small.color = Ui.YELLOW; small.textSize = 10 * d
+                c.drawText("✎ edit", tabW + 8 * d, r.top + 13 * d, small)
+            }
         }
     }
 
     private fun chordOn(dg: Int, vel: Int) {
         sounding.remove(dg)?.forEach { Notes.off(it) }
-        val notes = Key.chord(dg).notes
+        val notes = Key.built(dg).notes
         sounding[dg] = notes
         notes.forEach { Notes.on(it, vel) }
     }
 
     private fun chordOff(dg: Int) { sounding.remove(dg)?.forEach { Notes.off(it) } }
 
+    /** Let go of everything (the view is leaving the screen, or edit mode toggled). */
+    fun releaseAll() {
+        pressed.clear(); muted.clear()
+        sounding.keys.toList().forEach { chordOff(it) }
+        onHeld?.invoke(); invalidate()
+    }
+
+    override fun onDetachedFromWindow() { releaseAll(); super.onDetachedFromWindow() }
+    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (!hasFocus && pressed.isNotEmpty()) releaseAll() }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val i = e.actionIndex
+        if (editing) {
+            if (e.actionMasked == MotionEvent.ACTION_UP) onEdit?.invoke((e.y / height * count).toInt().coerceIn(0, count - 1))
+            return true
+        }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
@@ -198,7 +242,8 @@ class ChordButtons(ctx: Context) : View(ctx) {
                 val ids = if (e.actionMasked == MotionEvent.ACTION_CANCEL) pressed.keys.toList() else listOf(e.getPointerId(i))
                 ids.forEach { id ->
                     val dg = pressed.remove(id) ?: return@forEach
-                    if (dg !in pressed.values) { if (!muted.remove(dg)) chordOff(dg) }
+                    // last finger off this slot: silence it whether it was played or only its strings tab was touched
+                    if (dg !in pressed.values) { muted.remove(dg); chordOff(dg) }
                 }
                 onHeld?.invoke(); invalidate()
             }
@@ -243,7 +288,18 @@ class StrumPad(ctx: Context, private val chords: ChordButtons) : View(ctx), Engi
 
     private val keyListener: () -> Unit = { invalidate() }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); Engine.addNoteListener(this); Key.listeners.add(keyListener) }
-    override fun onDetachedFromWindow() { Engine.removeNoteListener(this); Key.listeners.remove(keyListener); removeCallbacks(tick); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() {
+        Engine.removeNoteListener(this); Key.listeners.remove(keyListener); removeCallbacks(tick)
+        releaseTouches()
+        super.onDetachedFromWindow()
+    }
+    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (!hasFocus) releaseTouches() }
+
+    /** Fingers that never got their "up" (screen change, dialog): end their notes. */
+    private fun releaseTouches() {
+        down.values.forEach { Notes.off(it) }; down.clear(); lastX.clear()
+        releaseStrings()
+    }
     override fun onNote(note: Int, velocity: Int, on: Boolean, fromController: Boolean) {
         if (note !in 0..127) return
         lit[note] = if (on) lit[note] + 1 else max(0, lit[note] - 1)
@@ -252,7 +308,7 @@ class StrumPad(ctx: Context, private val chords: ChordButtons) : View(ctx), Engi
 
     private fun strings(): IntArray {
         val dg = strumDegree ?: return IntArray(0)
-        val ch = Key.chord(dg).notes
+        val ch = Key.built(dg).notes
         return listOf(-12, 0, 12).flatMap { o -> ch.map { it + o } }.toIntArray()
     }
 
@@ -287,7 +343,7 @@ class StrumPad(ctx: Context, private val chords: ChordButtons) : View(ctx), Engi
             Hud.cut(c, r, 12 * d, p)
             txt.color = if (on) Ui.BG else Ui.TEXT
             txt.textSize = 16 * d
-            val nm = Theory.noteName(note)
+            val nm = Chords.spell(note, Chords.prefersFlats(Key.root, Chords.parent(Key.scale)))
             val fit = tw * 0.8f / max(1f, txt.measureText(nm))
             if (fit < 1f) txt.textSize *= max(fit, 0.55f)
             c.drawText(nm, r.centerX(), r.centerY() - 1 * d, txt)
@@ -304,7 +360,7 @@ class StrumPad(ctx: Context, private val chords: ChordButtons) : View(ctx), Engi
         val now = SystemClock.uptimeMillis() / 1000f
         val sw = w / s.size
         txt.textSize = 14 * d; txt.color = Ui.TEXT
-        c.drawText("Strum ${Key.chord(strumDegree ?: 0).name}", w / 2, 20 * d, txt)
+        c.drawText("Strum ${Key.built(strumDegree ?: 0).name}", w / 2, 20 * d, txt)
         for (i in s.indices) {
             val x = sw * (i + 0.5f)
             val age = now - plucked[i]
@@ -324,7 +380,7 @@ class StrumPad(ctx: Context, private val chords: ChordButtons) : View(ctx), Engi
             }
             if (amp > 0) c.drawCircle(x, h / 2, 6 * d, glow)
             txt.textSize = 10 * d; txt.color = col
-            c.drawText(Theory.noteName(s[i]), x, h - 8 * d, txt)
+            c.drawText(Chords.spell(s[i], Chords.prefersFlats(Key.root, Chords.parent(Key.scale))), x, h - 8 * d, txt)
         }
     }
 

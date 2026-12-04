@@ -91,7 +91,15 @@ class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener {
         recreate()
     }
 
+    override fun onResume() { super.onResume(); immersive(true) }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) immersive(true)
+    }
+
     override fun onPause() {
+        Notes.allOff()
         Engine.saveLast()
         Xy.save()
         super.onPause()
@@ -177,11 +185,12 @@ class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener {
             full?.let { root.removeView(it) }
             full = null
             XyPadView.fullscreenOpen = false
-            immersive(false)
+            immersive(true)
             root.requestApplyInsets()
         }
     }
 
+    /** The whole app runs full screen: swipe from an edge to bring Android's bars back for a moment. */
     private fun immersive(on: Boolean) {
         if (Build.VERSION.SDK_INT >= 30) {
             val c = window.insetsController ?: return

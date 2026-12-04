@@ -18,6 +18,8 @@ object Theory {
         Scale("Harm. Minor", intArrayOf(0, 2, 3, 5, 7, 8, 11)),
         Scale("Pent. Major", intArrayOf(0, 2, 4, 7, 9)),
         Scale("Pent. Minor", intArrayOf(0, 3, 5, 7, 10)),
+        Scale("Melodic Minor", intArrayOf(0, 2, 3, 5, 7, 9, 11)),
+        Scale("Phrygian Dom.", intArrayOf(0, 1, 4, 5, 7, 8, 10)),
     )
 
     fun noteName(n: Int) = NOTE_NAMES[Math.floorMod(n, 12)]
@@ -74,10 +76,17 @@ object Key {
 
     val scale get() = Theory.SCALES[scaleIndex]
     val base get() = 48 + octave * 12
-    fun chord(d: Int) = Theory.chord(scale, root, base, d, seventh)
+    /** The chord in slot [d] (0..6) of the current chord palette. */
+    fun built(d: Int) = Chords.build(Chords.current.slots[d.coerceIn(0, 6)], root, base, scale, seventh)
+    fun chord(d: Int): Theory.Chord { val b = built(d); return Theory.Chord(d, b.notes, b.name, b.roman) }
+    /** The plain diatonic triad on scale degree [d] (the sequencer's chord root). */
+    fun diatonic(d: Int) = Theory.chord(Chords.parent(scale), root, base, d, false)
+    /** Chord slots on the Play screen: always 7. */
+    const val SLOTS = 7
     fun scaleNote(i: Int) = Theory.degree(scale, root, base, i)
     fun isRoot(n: Int) = Math.floorMod(n - root, 12) == 0
 
     val listeners = ArrayList<() -> Unit>()
     private fun changed() = listeners.toList().forEach { it() }
+    fun notifyChanged() = changed()
 }

@@ -153,6 +153,13 @@ object Xy : Engine.ParamListener, Engine.PatchListener, Engine.XyAxisListener {
 
     /** Value a parameter takes at pad position (x, y). */
     fun valueAt(key: Int, x: Float, y: Float): Int? {
+        val d = Params.get(key) ?: return null
+        val (base, delta) = offset(key, x, y) ?: return null
+        return d.clamp(Math.round(base + delta))
+    }
+
+    /** The rest value and the pad's offset for [key] at (x, y), or null if the pad doesn't move it. */
+    private fun offset(key: Int, x: Float, y: Float): Pair<Int, Float>? {
         val c = config
         val d = Params.get(key) ?: return null
         var delta = 0f
@@ -175,24 +182,37 @@ object Xy : Engine.ParamListener, Engine.PatchListener, Engine.XyAxisListener {
             }
         }
         if (!any) return null
-        return d.clamp(Math.round(base + delta))
+        return base to delta
     }
+
+    /** When the pad last sent each parameter (to recognise the synth echoing it back). */
+    private val lastSent = HashMap<Int, Long>()
 
     fun move(x: Float, y: Float) {
         px = x.coerceIn(0f, 1f); py = y.coerceIn(0f, 1f)
         applying = true
         for (k in config.all().map { it.key }.distinct()) {
             val v = valueAt(k, px, py) ?: continue
+            lastSent[k] = android.os.SystemClock.uptimeMillis()
             Engine.setParam(k, v, Source.XY)
         }
         applying = false
     }
 
-    // When the user edits an assigned parameter directly, that becomes its new rest value.
+    /**
+     * When the user edits an assigned parameter directly (knob, controller, the synth's own
+     * panel), the rest value moves so the pad keeps the same reach around it.
+     * The synth echoing back what the pad just sent is ignored: taking that echo as the new
+     * rest value made every pad move add its offset again, walking the parameter out of its range.
+     */
     override fun onParam(key: Int, value: Int, src: Source) {
         if (applying || src == Source.XY) return
+        if (src == Source.VIRUS && android.os.SystemClock.uptimeMillis() - (lastSent[key] ?: 0L) < 1500) return
         if (src == Source.UI || src == Source.VIRUS || src == Source.MIDI_CONTROLLER) {
-            for (a in config.quads + listOf(config.x, config.y)) if (a.key == key) a.base = value
+            val d = Params.get(key) ?: return
+            val off = offset(key, px, py)?.second ?: 0f
+            val nb = d.clamp(Math.round(value - off))
+            for (a in config.quads + listOf(config.x, config.y)) if (a.key == key) a.base = nb
         }
     }
 

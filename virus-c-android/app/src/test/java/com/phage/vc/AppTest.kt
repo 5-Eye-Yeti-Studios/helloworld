@@ -186,4 +186,112 @@ class AppTest {
         assertEquals(Target.XyX, Engine.map.find(50, 0)!!.target)
         ctl.pause().stop().destroy()
     }
+
+    @Test
+    fun chordPalettesStuckNotesAndXy() {
+        val ctl = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        val a = ctl.get()
+        val root = a.window.decorView
+        Key.root = 0; Key.octave = 0; Key.seventh = false
+        Key.scaleIndex = Theory.SCALES.indexOfFirst { it.name == "Major" }
+        Chords.use(Chords.BUILT_IN.first { it.name == "Diatonic" })
+        assertEquals(listOf("C", "Dm", "Em", "F", "G", "Am", "Bdim"), (0 until 7).map { Key.built(it).name })
+        assertEquals("vii°", Key.built(6).roman)
+
+        Chords.use(Chords.BUILT_IN.first { it.name == "Jazz" })
+        assertEquals("Cmaj9", Key.built(0).name)
+        assertEquals("Dm9", Key.built(1).name)
+        assertEquals("G13", Key.built(2).name)
+        assertEquals("Fmaj9♯11", Key.built(5).name)
+        assertEquals("D♭7", Key.built(6).name)
+        assertEquals("♭II", Key.built(6).roman)
+        assertTrue(Key.built(6).borrowed)
+
+        Chords.use(Chords.BUILT_IN.first { it.name == "Rock" })
+        assertEquals("B♭", Key.built(3).name); assertEquals("♭VII", Key.built(3).roman)
+        assertEquals("A♭", Key.built(4).name); assertEquals("♭VI", Key.built(4).roman)
+
+        Chords.use(Chords.BUILT_IN.first { it.name == "Blues" })
+        assertEquals("C7♯9", Key.built(3).name)
+        assertEquals("F♯°7", Key.built(6).name)
+
+        // every palette builds in every key and scale, with real names and notes in range
+        for (p in Chords.BUILT_IN) for (sc in Theory.SCALES.indices) for (r in 0 until 12) {
+            Chords.use(p); Key.scaleIndex = sc; Key.root = r
+            for (i in 0 until 7) {
+                val b = Key.built(i)
+                assertTrue(p.name, b.notes.isNotEmpty() && b.notes.all { it in 0..127 })
+                assertTrue(p.name + " " + b.name, b.name.isNotBlank())
+            }
+        }
+        // one of each chord type, for the names
+        Key.root = 0; Key.scaleIndex = 0
+        val names = Chords.ALL.map { t -> t.label + "=" + Chords.build(Chords.Slot(0, null, t.id), 0, 48, Theory.SCALES[0]).name }
+        println(names.joinToString("  "))
+
+        // a saved palette comes back
+        Chords.use(Chords.BUILT_IN.first { it.name == "Neo-Soul / R&B" })
+        Chords.saveAs("Test Palette")
+        assertNotNull(Chords.userPalettes().firstOrNull { it.name == "Test Palette" })
+
+        // stuck notes: hold a chord, touch its strings tab too, let go of both -> silence
+        a.show(1); ShadowLooper.idleMainLooper()
+        val chords = find(root) { it is ChordButtons } as ChordButtons
+        val held = IntArray(128)
+        val l = object : Engine.NoteListener {
+            override fun onNote(note: Int, velocity: Int, on: Boolean, fromController: Boolean) { if (!fromController) held[note] += if (on) 1 else -1 }
+        }
+        Engine.addNoteListener(l)
+        val t0 = android.os.SystemClock.uptimeMillis()
+        val y = chords.height / 14f
+        val down = android.view.MotionEvent.obtain(t0, t0, android.view.MotionEvent.ACTION_DOWN, chords.width * 0.7f, y, 0)
+        chords.dispatchTouchEvent(down); ShadowLooper.idleMainLooper()
+        assertTrue(held.sum() > 0)
+        val props = arrayOf(android.view.MotionEvent.PointerProperties().apply { id = 0 }, android.view.MotionEvent.PointerProperties().apply { id = 1 })
+        val coords = arrayOf(android.view.MotionEvent.PointerCoords().apply { x = chords.width * 0.7f; this.y = y }, android.view.MotionEvent.PointerCoords().apply { x = 6f; this.y = y })
+        fun ev(action: Int, n: Int) = android.view.MotionEvent.obtain(t0, t0 + 10, action, n, props, coords, 0, 0, 1f, 1f, 0, 0, 0, 0)
+        chords.dispatchTouchEvent(ev(android.view.MotionEvent.ACTION_POINTER_DOWN or (1 shl android.view.MotionEvent.ACTION_POINTER_INDEX_SHIFT), 2))
+        chords.dispatchTouchEvent(ev(android.view.MotionEvent.ACTION_POINTER_UP or (0 shl android.view.MotionEvent.ACTION_POINTER_INDEX_SHIFT), 2))
+        props[0] = props[1]; coords[0] = coords[1]
+        chords.dispatchTouchEvent(ev(android.view.MotionEvent.ACTION_UP, 1))
+        ShadowLooper.idleMainLooper()
+        assertEquals("notes left hanging", 0, held.sum())
+        // a held chord is released when the screen changes under the finger
+        chords.dispatchTouchEvent(android.view.MotionEvent.obtain(t0, t0 + 20, android.view.MotionEvent.ACTION_DOWN, chords.width * 0.7f, y, 0))
+        ShadowLooper.idleMainLooper()
+        a.show(0); ShadowLooper.idleMainLooper()
+        assertEquals("notes left hanging after leaving the screen", 0, held.sum())
+        Engine.removeNoteListener(l)
+
+        // XY: the synth echoing the pad's value must not move the rest point
+        val key = Params.byName("Cutoff")!!.key
+        Xy.config.mode = XyMode.SIMPLE
+        Xy.assign(Xy.config.x, key); Xy.config.x.amount = 0.5f; Xy.config.x.base = 20
+        Xy.move(1f, 1f)
+        val v1 = Engine.patch[key]
+        assertEquals(20 + 64, v1)
+        Engine.setParam(key, v1, Source.VIRUS) // the echo
+        Xy.move(0.9f, 1f); Xy.move(1f, 1f)
+        assertEquals(v1, Engine.patch[key])
+        assertEquals(20, Xy.config.x.base)
+        // a real knob turn while the pad is out moves the rest point by the knob, not by the pad offset
+        Engine.setParam(key, 100, Source.UI)
+        assertEquals(Math.round(100 - 63.5f), Xy.config.x.base)
+        Xy.move(0f, 1f)
+        assertEquals(Math.round(100 - 63.5f), Engine.patch[key])
+
+        // screenshots: the palette on the play screen, the menu and the slot editor
+        Key.root = 9; Key.scaleIndex = Theory.SCALES.indexOfFirst { it.name == "Minor" }
+        Chords.use(Chords.BUILT_IN.first { it.name == "Synthwave" })
+        a.show(1); ShadowLooper.idleMainLooper(); shoot(root, "20_palette_synthwave")
+        Chords.use(Chords.BUILT_IN.first { it.name == "Jazz" }); Key.root = 5
+        ShadowLooper.idleMainLooper(); shoot(root, "21_palette_jazz")
+        ChordPaletteUi.menu(a, find(root) { it is ChordColumn } as ChordColumn)
+        ShadowLooper.idleMainLooper()
+        ShadowDialog.getLatestDialog()?.let { shoot(it.window!!.decorView, "22_palette_menu"); it.dismiss() }
+        ChordPaletteUi.editSlot(a, 6)
+        ShadowLooper.idleMainLooper()
+        ShadowDialog.getLatestDialog()?.let { shoot(it.window!!.decorView, "23_slot_editor"); it.dismiss() }
+        ctl.pause().stop().destroy()
+    }
 }

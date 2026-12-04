@@ -33,6 +33,32 @@ Long-press any knob and drag it to the phage at the bottom of the screen to add 
 pad folder. The XY pad has 2-parameter, 4-quadrant and 4-quadrant + X/Y modes with amount and bleed settings,
 and goes full screen with **⛶** (MIDI controllers keep working there).
 
+## Chord palettes
+The 7 chord buttons are a **palette**. Tap **♫** at the foot of the chord column to load one, save the one you have or start editing.
+Palettes follow the key: change the Key or Scale and every chord moves with it.
+
+* **Genre palettes:** Diatonic, Diatonic 7ths, Pop, Rock, Metal, Punk / Grunge, Country, Blues, Jazz,
+  Bossa Nova, Neo-Soul / R&B, Gospel, Funk, Synthwave, House, Cinematic, Ambient and Flamenco. Loading
+  one also sets the scale it was written for, for example Phrygian for Metal or Dorian for Funk.
+* **Editing:** choose **✎ Edit chords**, then tap a slot. The editor is "on the rails": every choice is
+  built from the current key, and you hear it as soon as you tap it.
+  * **Root:** which scale degree the chord sits on.
+  * **From:** keep the home scale, or borrow the chord from a parallel scale on the same key (Minor, Dorian,
+    Mixolydian, Harm. Minor and so on). Borrowed chords show a yellow numeral, such as ♭VII, and the tag
+    *borrowed*.
+  * **In key:** chords built only from the scale's own notes: triad, 7, 9, 11, 13, add9, 6, 6/9, sus2,
+    sus4, 7sus4, power and quartal.
+  * **Colour:** fixed shapes on that root, such as maj9, m11, 13, 7♯9, 7♭9, 7♯11, m7♭5, °7, aug and 9sus4.
+    A ● marks a shape with notes outside the scale.
+  * **Voicing:** close, inversion 1 or 2, drop 2, or spread.
+  * **Done** keeps the change and **Cancel** puts the slot back. Tap **✓ Done** in the column to stop
+    editing.
+* **Saving:** use **💾 Save this palette as…**. Palettes are stored as JSON in `Chord Palettes` in the
+  app's folder.
+* The **7th** switch still works: it turns triads into 7ths, sus4 into 7sus4 and add9 into 9.
+
+The app runs full screen. Swipe in from the edge of the screen to bring back the Android bars for a moment.
+
 ## Audio quality and latency
 
 **SETUP → Audio output → Quality & latency**:

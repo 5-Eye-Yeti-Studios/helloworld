@@ -102,17 +102,28 @@ object NativeSynth {
     }
 
     // ---- MIDI to the synth, on time ----
-    private class Timed(val at: Long, val msg: ByteArray) : Delayed {
+    /**
+     * A message due at [at]. Messages due at the same time keep their order, except that
+     * note-offs go before note-ons (so a repeated note never swallows its own restart).
+     */
+    private class Timed(val at: Long, val msg: ByteArray, val seq: Long) : Delayed {
+        private val off = (msg[0].toInt() and 0xF0) == 0x80 || ((msg[0].toInt() and 0xF0) == 0x90 && msg.size > 2 && msg[2].toInt() == 0)
         override fun getDelay(unit: TimeUnit) = unit.convert(at - System.nanoTime(), TimeUnit.NANOSECONDS)
-        override fun compareTo(other: Delayed) = getDelay(TimeUnit.NANOSECONDS).compareTo(other.getDelay(TimeUnit.NANOSECONDS))
+        override fun compareTo(other: Delayed): Int {
+            val o = other as Timed
+            if (at != o.at) return at.compareTo(o.at)
+            if (off != o.off) return if (off) -1 else 1
+            return seq.compareTo(o.seq)
+        }
     }
+    private val counter = java.util.concurrent.atomic.AtomicLong()
     private val queue = DelayQueue<Timed>()
     private var threads = false
 
     /** Send a message now, or at [timestampNanos] (System.nanoTime) for the sequencer. */
     fun send(msg: ByteArray, timestampNanos: Long = 0L) {
         if (!ready) return
-        if (timestampNanos > System.nanoTime() + 500_000) queue.put(Timed(timestampNanos, msg)) else nMidi(msg)
+        if (timestampNanos > System.nanoTime() + 500_000) queue.put(Timed(timestampNanos, msg, counter.incrementAndGet())) else nMidi(msg)
     }
 
     private fun startThreads() {

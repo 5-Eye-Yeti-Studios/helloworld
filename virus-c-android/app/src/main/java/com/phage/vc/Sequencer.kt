@@ -97,7 +97,10 @@ object Sequencer {
         playing = false
         thread?.join(300)
         thread = null
-        synchronized(held) { held.forEach { Engine.noteOff(it.first); Engine.fireNote(it.first, 0, false, false) }; held.clear() }
+        // Note-ons can still be waiting up to the look-ahead (30 ms) in the send queue, so the
+        // note-offs are timed after them; sending them "now" left those notes hanging.
+        val after = System.nanoTime() + 45_000_000L
+        synchronized(held) { held.forEach { Engine.noteOff(it.first, after); Engine.fireNote(it.first, 0, false, false) }; held.clear() }
         if (sendClock) Engine.send(byteArrayOf(0xFC.toByte()))
         currentStep = -1
         notifyUi()
