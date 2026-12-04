@@ -37,8 +37,12 @@ object Engine : MidiHub.Listener {
     private val prefs by lazy { app.getSharedPreferences("engine", Context.MODE_PRIVATE) }
     /** MIDI channel the Virus listens on, 0..15. */
     var channel: Int
-        get() = prefs.getInt("channel", 0)
-        set(v) { prefs.edit().putInt("channel", v).apply() }
+        get() = prefs.getInt(pk("channel"), 0)
+        set(v) { prefs.edit().putInt(pk("channel"), v).apply() }
+
+    /** Settings that belong to one profile get its id appended (the Virus keeps the old names). */
+    fun pk(name: String) = if (Profiles.current.virus) name else name + "_" + Profiles.current.id
+    val isVirus get() = Profiles.current.virus
     /** Virus device id; 0x10 = omni. */
     var deviceId: Int
         get() = prefs.getInt("devid", 0x10)
@@ -77,9 +81,10 @@ object Engine : MidiHub.Listener {
         if (started) return
         started = true
         app = ctx.applicationContext
+        Profiles.load(app)
         Params.load(app)
         map = MidiMap(app)
-        patch.copyFrom(restoreLast() ?: PresetGenerator.init())
+        patch.copyFrom(restoreLast() ?: initPatch())
         midi = MidiHub(app, this)
         midi.start()
         audio = AudioMonitor(app)
@@ -133,6 +138,7 @@ object Engine : MidiHub.Listener {
     }
 
     private fun sendParam(key: Int, value: Int) {
+        if (!isVirus) { Params.get(key)?.let { d -> for (m in ccMessages(d, value)) send(m) }; return }
         val page = key / 128
         val idx = key % 128
         val ch = channel
@@ -148,6 +154,17 @@ object Engine : MidiHub.Listener {
         send(msg)
     }
 
+    /** The CC, or the NRPN (99, 98, 6), that sets [d] to [value] on a CC profile. */
+    fun ccMessages(d: ParamDef, value: Int): List<ByteArray> {
+        val st = (0xB0 or channel).toByte()
+        val v = value.coerceIn(0, 127).toByte()
+        return when {
+            d.cc >= 0 -> listOf(byteArrayOf(st, d.cc.toByte(), v))
+            d.nrLsb >= 0 -> listOf(byteArrayOf(st, 99, d.nrMsb.toByte()), byteArrayOf(st, 98, d.nrLsb.toByte()), byteArrayOf(st, 6, v))
+            else -> emptyList()
+        }
+    }
+
     fun send(msg: ByteArray, ts: Long = 0L) {
         midi.sendToVirus(msg, ts)
         lastOut = SystemClock.uptimeMillis()
@@ -160,18 +177,64 @@ object Engine : MidiHub.Listener {
         for (l in patchListeners.toList()) l.onPatchLoaded()
     }
 
-    private fun lastFile() = java.io.File(app.filesDir, "last_sound.syx")
+    private fun lastFile() = java.io.File(app.filesDir, if (isVirus) "last_sound.syx" else "last_${Profiles.current.id}.json")
 
     /** Keep the sound being edited across app restarts. */
-    fun saveLast() { try { lastFile().writeBytes(Patch.singleDump(patch, 0x10)) } catch (_: Exception) {} }
+    fun saveLast() {
+        try {
+            if (isVirus) lastFile().writeBytes(Patch.singleDump(patch, 0x10))
+            else lastFile().writeText(patch.toJson().toString())
+        } catch (_: Exception) {}
+    }
 
     private fun restoreLast(): Patch? = try {
-        if (lastFile().exists()) Patch.parseSingleDump(lastFile().readBytes()) else null
+        if (!lastFile().exists()) null
+        else if (isVirus) Patch.parseSingleDump(lastFile().readBytes())
+        else Patch.fromJson(org.json.JSONObject(lastFile().readText()))
     } catch (_: Exception) { null }
 
-    fun sendPatch() { send(Patch.singleDump(patch, deviceId)) }
+    /** A fresh sound for the current profile. */
+    fun initPatch(): Patch = if (isVirus) PresetGenerator.init() else Patch()
 
-    fun requestPatch() { send(Patch.requestSingle(deviceId)) }
+    @Volatile private var snapshotGen = 0
+
+    /** Put the whole sound into the synth: a single dump for the Virus, every parameter (paced) for CC synths. */
+    fun sendPatch() {
+        if (isVirus) { send(Patch.singleDump(patch, deviceId)); return }
+        val gen = ++snapshotGen
+        val msgs = Params.all.flatMap { ccMessages(it, patch[it.key]) }
+        Thread({
+            // about 1 ms per message: safe for 5-pin MIDI and Bluetooth, ~0.4 s for a full UltraNova sound
+            for ((i, m) in msgs.withIndex()) {
+                if (gen != snapshotGen) return@Thread
+                send(m)
+                if (i % 2 == 1) SystemClock.sleep(2)
+            }
+        }, "snapshot").apply { isDaemon = true }.start()
+    }
+
+    /** Ask the synth for its sound. Only the Virus can answer; CC synths only tell us about knobs as they move. */
+    fun requestPatch() { if (isVirus) send(Patch.requestSingle(deviceId)) }
+
+    /**
+     * Switch hardware: remember this profile's sound, then load the other profile's
+     * parameter sheet, theme, controller map, last sound and XY setup.
+     * The caller rebuilds its screens (Activity.recreate).
+     */
+    fun switchProfile(p: Profile) {
+        if (p === Profiles.current) return
+        saveLast(); Xy.save()
+        allNotesOff()
+        Profiles.select(app, p)
+        Params.load(app)
+        map = MidiMap(app)
+        patch.copyFrom(restoreLast() ?: initPatch())
+        learnMode = false
+        Xy.loadFor(patch.name)
+        for (l in patchListeners.toList()) l.onPatchLoaded()
+        midi.onProfileChanged()
+        fireStatus()
+    }
 
     // ---- notes ----
     fun noteOn(note: Int, vel: Int, ts: Long = 0L) {
@@ -195,6 +258,15 @@ object Engine : MidiHub.Listener {
     }
 
     fun modWheel(v: Int) { send(byteArrayOf((0xB0 or channel).toByte(), 1, v.coerceIn(0, 127).toByte())) }
+
+    /** Program change on a CC synth; [bank] >= 1 sends bank select (CC 0 = 0, CC 32 = bank - 1) first. */
+    fun programChangeCc(prog: Int, bank: Int) {
+        if (bank >= 1) {
+            send(byteArrayOf((0xB0 or channel).toByte(), 0, 0))
+            send(byteArrayOf((0xB0 or channel).toByte(), 32, ((bank - 1) and 0x7f).toByte()))
+        }
+        send(byteArrayOf((0xC0 or channel).toByte(), (prog and 0x7f).toByte()))
+    }
 
     fun programChange(prog: Int, bank: Int) {
         send(byteArrayOf((0xB0 or channel).toByte(), 0, bank.toByte()))
@@ -220,7 +292,7 @@ object Engine : MidiHub.Listener {
         fireStatus()
         // Ask for the edit buffer: the Virus answers with sysex, which identifies its port
         // and fills the editor with the sound that is loaded.
-        main.postDelayed({
+        if (isVirus) main.postDelayed({
             val now = SystemClock.uptimeMillis()
             if (now - lastProbe > 1500) { lastProbe = now; requestPatch() }
         }, 600)
@@ -228,9 +300,9 @@ object Engine : MidiHub.Listener {
 
     override fun onMidi(from: Port, msg: ByteArray) {
         val now = SystemClock.uptimeMillis()
-        if (Patch.isVirusSysex(msg) || midi.isKnownVirus(from)) {
+        if ((isVirus && Patch.isVirusSysex(msg)) || midi.isKnownVirus(from)) {
             lastVirusIn = now
-            fromVirus(msg)
+            if (isVirus) fromVirus(msg) else fromSynth(msg)
             return
         }
         if (!midi.isControllerEnabled(from)) return
@@ -268,6 +340,38 @@ object Engine : MidiHub.Listener {
                 main.post { setParam(Page.B * 128 + idx, v, Source.VIRUS) }
             }
             0xC0 -> main.postDelayed({ requestPatch() }, 120)
+        }
+    }
+
+    // NRPN number being received from a CC synth (MSB defaults to 0, as on the UltraNova)
+    private var nrMsb = 0
+    private var nrLsb = -1
+
+    /** Messages from a CC synth: its knobs move ours, its keys light the play surface. */
+    private fun fromSynth(m: ByteArray) {
+        val st = m[0].toInt() and 0xff
+        if (st >= 0xF0 || (st and 0x0f) != channel || m.size < 2) return
+        when (st and 0xf0) {
+            0xB0 -> if (m.size >= 3) {
+                val cc = m[1].toInt(); val v = m[2].toInt()
+                when (cc) {
+                    99 -> nrMsb = v
+                    98 -> nrLsb = v
+                    6 -> if (nrLsb >= 0) {
+                        val d = Params.all.firstOrNull { it.nrMsb == nrMsb && it.nrLsb == nrLsb }
+                        if (d != null) main.post { setParam(d.key, v, Source.VIRUS) }
+                        nrMsb = 0 // the UltraNova resets the MSB after each data entry
+                    }
+                    else -> {
+                        val d = Params.get(Page.A * 128 + cc)
+                        if (d != null && d.cc == cc) main.post { setParam(d.key, v, Source.VIRUS) }
+                    }
+                }
+            }
+            0x90, 0x80 -> if (m.size >= 3) {
+                val on = (st and 0xf0) == 0x90 && m[2].toInt() != 0
+                fireNote(m[1].toInt(), m[2].toInt(), on, true)
+            }
         }
     }
 
@@ -327,8 +431,9 @@ object Engine : MidiHub.Listener {
         }
         if (thruUnmapped || cc in alwaysThru) {
             send(byteArrayOf(out, cc.toByte(), v.toByte()))
-            if (cc !in alwaysThru && Params.get(Page.A * 128 + cc) != null)
-                main.post { setParam(Page.A * 128 + cc, v, Source.VIRUS) } // Virus applies it itself
+            val d = Params.get(Page.A * 128 + cc)
+            if (cc !in alwaysThru && d != null && (isVirus || d.cc == cc))
+                main.post { setParam(Page.A * 128 + cc, v, Source.VIRUS) } // the synth applies it itself
         }
     }
 

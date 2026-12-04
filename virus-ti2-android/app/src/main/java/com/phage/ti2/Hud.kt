@@ -25,6 +25,13 @@ object Hud {
         val c = cut.coerceAtMost(minOf(r.width(), r.height()) / 2.2f)
         val s = c * 0.35f
         out.reset()
+        if (Ui.ROUND) {
+            // organic themes: soft pebble corners, a little rounder on the cut corners
+            val big = (c * 1.6f).coerceAtMost(minOf(r.width(), r.height()) / 2f)
+            val small = c * 0.9f
+            out.addRoundRect(r, floatArrayOf(big, big, small, small, big, big, small, small), Path.Direction.CW)
+            return out
+        }
         out.moveTo(r.left + c, r.top)
         out.lineTo(r.right - s, r.top)
         out.lineTo(r.right, r.top + s)
@@ -78,6 +85,7 @@ class HudDrawable(private val color: Int, private val toggled: Boolean, private 
         stroke.strokeWidth = sw
         stroke.color = if (toggled) color else Ui.withAlpha(color, 210)
         c.drawPath(path, stroke)
+        if (Ui.ROUND) return
         // a bright "power rail" on the cut corner, and a small notch on the bottom edge
         stroke.strokeWidth = sw * 1.8f
         stroke.color = color
@@ -135,7 +143,7 @@ class HudBarDrawable(private val density: Float) : Drawable() {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     override fun draw(c: Canvas) {
         val b = bounds
-        p.shader = LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(), 0xFF0E0E1C.toInt(), 0xFF08080F.toInt(), Shader.TileMode.CLAMP)
+        p.shader = LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(), Ui.BAR_TOP, Ui.BAR_BOTTOM, Shader.TileMode.CLAMP)
         c.drawRect(b, p); p.shader = null
         val y = b.bottom - 1.5f * density
         p.shader = LinearGradient(b.left.toFloat(), 0f, b.right.toFloat(), 0f,

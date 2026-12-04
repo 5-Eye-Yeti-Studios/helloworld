@@ -28,6 +28,17 @@ class ParamDef(
 ) {
     val key: Int get() = page * 128 + index
 
+    /** CC number this parameter is sent as (CC profiles), or -1. */
+    var cc = -1
+    /** NRPN number (MSB, LSB) this parameter is sent as (CC profiles), or -1. */
+    var nrMsb = -1
+    var nrLsb = -1
+    /** Shown value = stored value - [offset] (64 puts 0 at the centre of a bipolar knob). */
+    var offset = 0
+    /** Range the preset generator draws from (CC profiles); null = leave at default. */
+    var genLo = -1
+    var genHi = -1
+
     /** Explicit values a discrete parameter can take (for sparse lists like mod destinations). */
     var values: IntArray? = null
     var labels: List<String>? = null
@@ -55,6 +66,7 @@ class ParamDef(
             return if (i >= 0) labs[i] else v.toString()
         }
         if (labs != null && v >= 0 && v < labs.size) return labs[v]
+        if (offset != 0) { val s = v - offset; return if (s > 0 && offset > 0) "+$s" else s.toString() }
         return v.toString()
     }
 
@@ -110,7 +122,7 @@ class ParamDef(
 class Section(val name: String, val params: List<ParamDef>, val labels: List<String>?)
 class Tab(val name: String, val sections: List<Section>)
 
-/** Loads the Virus TI2 parameter table from assets. */
+/** Loads the parameter sheet of the selected [Profiles.current] from assets. */
 object Params {
     lateinit var all: List<ParamDef>
     lateinit var tabs: List<Tab>
@@ -119,9 +131,16 @@ object Params {
     var loaded = false
         private set
 
+    /** Asset the loaded sheet came from. */
+    var asset = ""
+        private set
+
     fun load(ctx: Context) {
-        if (loaded) return
-        val text = ctx.assets.open("virus_ti2.json").bufferedReader().use { it.readText() }
+        val want = Profiles.current.asset
+        if (loaded && asset == want) return
+        byKey.clear(); byName.clear()
+        asset = want
+        val text = ctx.assets.open(want).bufferedReader().use { it.readText() }
         val root = JSONObject(text)
         val lists = root.getJSONObject("lists")
         val defs = ArrayList<ParamDef>()
@@ -135,6 +154,10 @@ object Params {
                 o.optString("t", ""), o.optBoolean("bip", false),
                 (0 until altsJ.length()).map { altsJ.getString(it) },
             )
+            d.cc = o.optInt("cc", -1)
+            o.optJSONArray("nr")?.let { d.nrMsb = it.getInt(0); d.nrLsb = it.getInt(1) }
+            d.offset = o.optInt("o", 0)
+            o.optJSONArray("g")?.let { d.genLo = it.getInt(0); d.genHi = it.getInt(1) }
             if (d.listName.isNotEmpty() && lists.has(d.listName)) {
                 val l = lists.get(d.listName)
                 if (l is JSONArray) {
@@ -176,7 +199,7 @@ object Params {
     fun byName(name: String): ParamDef? = byName[name]
 
     /** Parameters that make sense on an XY pad / macro knob (continuous sound parameters). */
-    fun performable(): List<ParamDef> = all.filter {
+    fun performable(): List<ParamDef> = if (!Profiles.current.virus) all.filter { (it.max - it.min) >= 16 } else all.filter {
         it.page in listOf(Page.A, Page.B, Page.D6E) && !it.name.startsWith("SingleName") &&
             !it.name.startsWith("Contr") && (it.max - it.min) >= 16
     }

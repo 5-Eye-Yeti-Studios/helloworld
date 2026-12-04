@@ -1,14 +1,82 @@
-# 🦠 PHAGE · TI2
+# 🦠 PHAGE
 
-An Android editor and performance controller for the **Access Virus TI2**.
-PHAGE does not make sound itself. It sends and receives the Virus's parameters
-over MIDI, plays the Virus, and saves and generates Virus sounds.
+An Android performance controller and editor for **hardware synths**, with a
+profile for each one. PHAGE does not make sound itself: it plays the synth and
+moves its parameters over MIDI (USB or Bluetooth), and saves and generates
+sounds for it.
 
-**Install:** copy `release/PhageTI2.apk` to the phone or tablet, open it and
+**Install:** copy `release/Phage.apk` to the phone or tablet, open it and
 allow installing from that source. Android 10 or newer. The app is made for
-landscape tablets but works on phones too.
+landscape tablets but works on phones too. It installs over the earlier
+PHAGE TI2 build and keeps its Virus sounds and settings.
 
-## Hooking it up
+## Hardware profiles
+
+Pick the synth on first launch, in **SETUP → Hardware profile**, or by tapping
+the small title at the top left. Each profile has its own parameter sheet,
+look, preset library, controller mappings, MIDI channel, synth port and XY
+pad setups. Switching saves where you were and comes back to it.
+
+| Profile | Look | Talks to the synth with |
+| --- | --- | --- |
+| **Novation UltraNova** | Deep space: UltraNova blue, clean white, touches of gold. Drifting, twinkling stars, gold satellites on orbit rings, a ringed planet and the odd shooting star. | 138 parameters over CC and NRPN, from Novation's *UltraNova MIDI parameters* chart and user guide |
+| **Arturia MicroFreak** | Black, greys, orange and warm white, rounded panels. Line drawings of ferns with fiddlehead curls, mushrooms, seed heads, hanging vines and cells. Fronds sway, spores drift up and seed heads glow. | The 21 CCs from Arturia's manual |
+| **Access Virus TI** | The original neon HUD | Sysex, single dumps, bank backup (details below) |
+| **Any synth (CC)** | Neon HUD | Every CC 0–127 on knobs, named after the General MIDI sound controllers |
+
+### UltraNova
+* Connect it by USB (it is class compliant) or through its MIDI ports. A port
+  named like the UltraNova is used automatically. Set the MIDI channel in
+  SETUP to match the UltraNova's (Global menu).
+* **EDIT** has 8 pages:
+
+  | Page | Contents |
+  | --- | --- |
+  | OSC | 3 oscillators: wave, with all 72 waves and wavetables named; PW/index, virtual sync, hardness, density, detune, semitone and cents. Also unison, drift, poly mode and glide. |
+  | MIX | Osc, ring-mod and noise levels, pan, FX dry/wet, width |
+  | FILTER | Both filters with their 14 types, 7 drive types, env-2 amount and Q normalise; routing and balance |
+  | ENV | Amp, filter and env 3 |
+  | LFO | 3 LFOs with their 37 shapes, plus vibrato |
+  | FX | Slot levels, delay, reverb, chorus, distortion, EQ |
+  | ARP | Arpeggiator |
+  | MOD | Mod-matrix slots 1–4 |
+
+* Parameters past CC are sent as NRPN, the way the UltraNova expects (CC 99,
+  then CC 98, then CC 6). Turning the UltraNova's own encoders moves the
+  knobs on screen, for both CC and NRPN parameters.
+* **Send** puts every parameter of the current sound into the UltraNova, paced
+  so 5-pin and Bluetooth MIDI keep up. It takes about half a second. The
+  UltraNova can't send its whole sound over CC, so PHAGE learns it as you
+  move knobs on either side.
+* Sounds are saved as small `.json` files, with parameter names in them, in
+  `Presets-UltraNova`. The generator styles (Bass, Lead, Pad, Pluck, Acid,
+  Keys, FX, Random) and Mutate work here too.
+
+### MicroFreak
+* Connect it by USB. Turn on **Knobs send CCs** in its Utility menu so the
+  screen follows its knobs.
+* **EDIT** covers everything the MicroFreak accepts over MIDI:
+  * the oscillator type, with all 22 types named (firmware 5), plus wave,
+    timbre and shape
+  * cutoff, resonance and filter amount
+  * the envelope and the cycling envelope
+  * LFO and arp/seq rate, both free and synced
+  * glide, spice and hold
+
+  Its matrix, filter type and paraphony aren't reachable over MIDI, so set
+  those on the synth.
+* Sounds are saved in `Presets-MicroFreak`. The XY pad starts on Cutoff and
+  Timbre.
+
+### Any synth (CC)
+* Every CC on knobs, with the General MIDI names where there is one (74
+  Cutoff, 71 Resonance, 73 Attack…). Use MIDI learn, the XY pad, the strum pad
+  and the sequencer with anything that listens to CCs. In SETUP, press **Use as
+  Any synth (CC)** on the synth's port.
+
+## Virus TI profile
+
+### Hooking it up
 
 * **MIDI:** connect a class-compliant USB MIDI interface (or an audio
   interface with MIDI ports) to the Virus's 5-pin **MIDI IN and OUT**. The
@@ -143,12 +211,17 @@ parameter (wave, filter mode, mod destination…) to pick its value from a list.
 
 ```
 ./gradlew assembleRelease      # → app/build/outputs/apk/release/app-release.apk
-./gradlew testReleaseUnitTest  # Robolectric: sysex, generator, MIDI mapping, screens
+./gradlew testReleaseUnitTest  # Robolectric: sysex, CC/NRPN, generator, MIDI mapping, every profile's screens
 ```
 
-The parameter table `app/src/main/assets/virus_ti2.json` is made by
+The UltraNova, MicroFreak and generic sheets (`ultranova.json`,
+`microfreak.json`, `generic_cc.json`) are made by `tools/gen_profiles.py` from
+the manufacturers' published MIDI charts. The Virus table `virus_ti2.json` is made by
 `tools/gen_params.py` from the open-source
 [gearmulator](https://github.com/dsp56300/gearmulator) project's TI
 parameter descriptions. The APK is signed with a sideload key that is checked
 in (`app/sideload.keystore`), so new builds install over old ones. It is not a
 Play Store key.
+
+Access, Virus, Novation, UltraNova, Arturia and MicroFreak are trademarks of
+their owners. PHAGE is an independent project and isn't affiliated with them.

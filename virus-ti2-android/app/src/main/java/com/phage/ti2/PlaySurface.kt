@@ -39,7 +39,20 @@ object Notes {
 }
 
 /** Neon notes: one soft colour per pitch class, round the circle of fifths. */
-private val NOTE_COLORS = IntArray(12) { pc -> Color.HSVToColor(floatArrayOf((pc * 7 % 12) * 30f, 0.75f, 1f)) }
+private val RAINBOW = IntArray(12) { pc -> Color.HSVToColor(floatArrayOf((pc * 7 % 12) * 30f, 0.75f, 1f)) }
+/** UltraNova: blues, starlight whites and golds, walked round the circle of fifths. */
+private val SPACE_NOTES = IntArray(12) { pc ->
+    val ring = intArrayOf(0xFF4FA8FF.toInt(), 0xFF8EC8FF.toInt(), 0xFFDDE6FA.toInt(), 0xFFFFE7B0.toInt(), 0xFFE2B861.toInt(), 0xFFF2A64A.toInt(),
+        0xFFC9A0FF.toInt(), 0xFF8A8CFF.toInt(), 0xFF6F9BFF.toInt(), 0xFFB8D8FF.toInt(), 0xFFFFD98A.toInt(), 0xFFD9B36A.toInt())
+    ring[pc * 7 % 12]
+}
+/** MicroFreak: oranges, warm whites and greys. */
+private val GARDEN_NOTES = IntArray(12) { pc ->
+    val ring = intArrayOf(0xFFFF7B1C.toInt(), 0xFFFF9A4D.toInt(), 0xFFFFC08A.toInt(), 0xFFF3F0E8.toInt(), 0xFFC9C6BD.toInt(), 0xFF9C9A93.toInt(),
+        0xFFE0532B.toInt(), 0xFFFFB066.toInt(), 0xFFE8E2D4.toInt(), 0xFFB5B2AA.toInt(), 0xFFFF8A33.toInt(), 0xFFD9D4C8.toInt())
+    ring[pc * 7 % 12]
+}
+private val NOTE_COLORS get() = when (Ui.LOOK) { Look.SPACE -> SPACE_NOTES; Look.GARDEN -> GARDEN_NOTES; else -> RAINBOW }
 private fun noteColor(n: Int) = NOTE_COLORS[Math.floorMod(n, 12)]
 
 /** A small "◀ label value ▶" stepper. */
@@ -298,7 +311,7 @@ class StrumPad(ctx: Context, private val chords: ChordButtons) : View(ctx), Engi
 
     private fun paintStrings(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        p.style = Paint.Style.FILL; p.shader = LinearGradient(0f, 0f, 0f, h, 0xFF0C0C18.toInt(), 0xFF140A1E.toInt(), Shader.TileMode.CLAMP)
+        p.style = Paint.Style.FILL; p.shader = LinearGradient(0f, 0f, 0f, h, Ui.PANEL, Ui.withAlpha(Ui.PANEL2, 230), Shader.TileMode.CLAMP)
         Hud.cut(c, 0f, 0f, w, h, 14 * d, p); p.shader = null
         val s = strings()
         val now = SystemClock.uptimeMillis() / 1000f
@@ -477,11 +490,11 @@ class SeqGrid(ctx: Context) : View(ctx) {
                 val cur = Sequencer.playing && Sequencer.currentStep == i
                 r.set(x0 + 1.5f * d, ty + 1.5f * d, x0 + cw - 1.5f * d, ty + rh - 1.5f * d)
                 val col = when {
-                    !inRange -> 0xFF09090F.toInt()
+                    !inRange -> Ui.BG
                     litCell -> if (row < 8) accent else if (row == 8) Ui.ORANGE else Ui.CYAN
                     cur -> Ui.withAlpha(Ui.YELLOW, 70)
                     k % 4 == 0 -> Ui.PANEL2
-                    else -> 0xFF13131F.toInt()
+                    else -> Ui.PANEL
                 }
                 if (litCell && inRange) { glow.color = if (cur) Ui.YELLOW else col; Hud.cut(c, r, 4 * d, glow) }
                 p.color = if (litCell && cur) Ui.YELLOW else col

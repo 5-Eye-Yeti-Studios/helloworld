@@ -40,7 +40,7 @@ class Mapping(val cc: Int, val channel: Int, val target: Target, val learned: Bo
  * numbers most controllers send out of the box; MIDI learn adds to / overrides them.
  */
 class MidiMap(ctx: Context) {
-    private val prefs = ctx.getSharedPreferences("midimap", Context.MODE_PRIVATE)
+    private val prefs = ctx.getSharedPreferences(if (Profiles.current.virus) "midimap" else "midimap_" + Profiles.current.id, Context.MODE_PRIVATE)
     val list = ArrayList<Mapping>()
 
     init { load() }
@@ -83,38 +83,24 @@ class MidiMap(ctx: Context) {
     }
 
     companion object {
-        /** The eight "macro" parameters the most common knob banks land on. */
-        val MACROS = listOf(
-            "Cutoff", "Filter1 Resonance", "Filter1 Env Amt", "Filter Env Attack",
-            "Filter Env Decay", "Amp Env Release", "Lfo1 Rate", "Delay Send",
-        )
+        /** The eight "macro" parameters the most common knob banks land on (per profile). */
+        val MACROS get() = Profiles.current.macros
 
         fun defaults(): List<Mapping> {
             val out = ArrayList<Mapping>()
             fun add(cc: Int, name: String) {
                 Params.byName(name)?.let { out.add(Mapping(cc, -1, Target.Param(it.key), false)) }
             }
+            val pr = Profiles.current
             // General MIDI "sound controller" numbers (Arturia, Roland, Korg, Nektar, M-Audio...)
-            add(70, "Osc1 Shape")
-            add(71, "Filter1 Resonance")
-            add(72, "Amp Env Release")
-            add(73, "Amp Env Attack")
-            add(74, "Cutoff")
-            add(75, "Amp Env Decay")
-            add(76, "Lfo1 Rate")
-            add(77, "Osc1 Lfo1 Amount")
-            add(78, "Lfo2 Rate")
-            add(79, "Filter1 Env Amt")
-            // GM effect depths
-            add(91, "Reverb Send")
-            add(93, "Chorus Mix")
-            add(94, "Delay Send")
-            add(95, "Phaser Mix")
-            // Knob banks that start at CC 21 (Novation, Akai, many budget boards),
-            // CC 102 (undefined range used by Behringer/others) and CC 22..29 boards.
+            for ((cc, n) in pr.gm) add(cc, n)
+            // Knob banks that start at CC 21 (Novation, Akai, many budget boards) and
+            // CC 102 (undefined range used by Behringer/others). On a CC synth a number it
+            // understands itself is left alone: it goes straight through.
+            val native = Params.all.filter { it.cc >= 0 }.map { it.cc }.toSet()
             for ((i, n) in MACROS.withIndex()) {
-                add(21 + i, n)
-                add(102 + i, n)
+                if (pr.virus || (21 + i) !in native) add(21 + i, n)
+                if (pr.virus) add(102 + i, n)
             }
             return out
         }

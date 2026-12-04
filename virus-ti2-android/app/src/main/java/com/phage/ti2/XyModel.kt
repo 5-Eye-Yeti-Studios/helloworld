@@ -74,20 +74,35 @@ object Xy : Engine.ParamListener, Engine.PatchListener, Engine.XyAxisListener {
     private var applying = false
     val listeners = ArrayList<() -> Unit>()
 
+    private var listening = false
+
     fun init() {
+        if (listening) return
+        listening = true
         Engine.addParamListener(this)
         Engine.addPatchListener(this)
         Engine.addXyListener(this)
         loadFor(Engine.patch.name)
     }
 
-    private fun dir() = File(Engine.app.getExternalFilesDir(null) ?: Engine.app.filesDir, "XY").apply { mkdirs() }
+    private fun dir() = File(Engine.app.getExternalFilesDir(null) ?: Engine.app.filesDir,
+        if (Profiles.current.virus) "XY" else "XY-" + Profiles.current.id).apply { mkdirs() }
+
+    /** A fresh pad: X/Y on the profile's two main sound knobs, its macro knobs in the phage folder. */
+    private fun defaultConfig(): XyConfig {
+        val c = XyConfig()
+        val pr = Profiles.current
+        Params.byName(pr.xyX)?.let { c.x.key = it.key }
+        Params.byName(pr.xyY)?.let { c.y.key = it.key }
+        for (n in listOf(pr.xyX, pr.xyY) + pr.macros) Params.byName(n)?.let { if (!c.folder.contains(it.key)) c.folder.add(it.key) }
+        return c
+    }
     private fun fileFor(name: String) = File(dir(), name.trim().ifEmpty { "Init" }.replace(Regex("[^A-Za-z0-9 _+#~.-]"), "_") + ".json")
 
     fun loadFor(name: String) {
         presetKey = name
         val f = fileFor(name)
-        config = try { if (f.exists()) XyConfig.from(JSONObject(f.readText())) else XyConfig() } catch (_: Exception) { XyConfig() }
+        config = try { if (f.exists()) XyConfig.from(JSONObject(f.readText())) else defaultConfig() } catch (_: Exception) { defaultConfig() }
         // bases follow the sound that was just loaded
         for (a in config.quads + listOf(config.x, config.y)) if (a.key >= 0) a.base = Engine.patch[a.key]
         resetPosition()

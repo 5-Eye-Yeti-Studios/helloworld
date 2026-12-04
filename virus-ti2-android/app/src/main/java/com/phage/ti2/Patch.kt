@@ -11,6 +11,8 @@ enum class Source { UI, MIDI_CONTROLLER, VIRUS, XY, LOAD, SEQ }
  */
 class Patch {
     val values = IntArray(6 * 128)
+    /** Name of a sound on a CC profile (the Virus keeps its name inside the patch data). */
+    private var plainName = "Init"
 
     init { reset() }
 
@@ -33,6 +35,7 @@ class Patch {
 
     var name: String
         get() {
+            if (!Profiles.current.virus) return plainName
             val sb = StringBuilder()
             for (i in 0 until 10) {
                 val c = this[Page.B * 128 + 112 + i]
@@ -41,6 +44,7 @@ class Patch {
             return sb.toString().trimEnd()
         }
         set(v) {
+            if (!Profiles.current.virus) { plainName = v.take(24); return }
             val padded = v.take(10).padEnd(10, ' ')
             for (i in 0 until 10) {
                 var c = padded[i].code
@@ -53,7 +57,14 @@ class Patch {
         get() = this[Page.B * 128 + 123]
         set(v) { this[Page.B * 128 + 123] = v }
 
-    fun copyFrom(o: Patch) { System.arraycopy(o.values, 0, values, 0, values.size) }
+    fun copyFrom(o: Patch) { System.arraycopy(o.values, 0, values, 0, values.size); plainName = o.plainName }
+
+    /** A sound on a CC profile, as JSON: {"profile", "name", "v": {"Param name": value}}. Names keep it readable and robust. */
+    fun toJson(): org.json.JSONObject {
+        val v = org.json.JSONObject()
+        for (d in Params.all) v.put(d.name, this[d.key])
+        return org.json.JSONObject().put("profile", Profiles.current.id).put("name", name).put("v", v)
+    }
 
     fun copy(): Patch = Patch().also { it.copyFrom(this) }
 
@@ -76,6 +87,15 @@ class Patch {
     }
 
     companion object {
+        /** Read a CC-profile sound written by [toJson]. Unknown names are ignored, missing ones keep their default. */
+        fun fromJson(o: org.json.JSONObject): Patch? {
+            val v = o.optJSONObject("v") ?: return null
+            val p = Patch()
+            for (d in Params.all) if (v.has(d.name)) p[d.key] = d.clamp(v.optInt(d.name, d.default))
+            p.name = o.optString("name", "Untitled")
+            return p
+        }
+
         const val EDIT_BANK = 0x00
         const val EDIT_PROGRAM = 0x40
 

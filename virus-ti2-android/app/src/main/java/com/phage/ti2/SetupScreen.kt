@@ -27,25 +27,40 @@ class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx
     private val learnStatus = Ui.text(ctx, "", 13f, Ui.YELLOW, true)
 
     init {
-        background = HudBackground(resources.displayMetrics.density)
+        background = null
         val p = Ui.dpi(ctx, 14f)
         col.setPadding(p, p, p, p)
         addView(col)
+        val pr = Profiles.current
+        val syn = pr.name
+
+        header("HARDWARE PROFILE", Ui.YELLOW)
+        note("Pick the synth PHAGE is playing. Each profile has its own knob sheet, colours, presets, controller mappings and MIDI port.")
+        val profRow = Ui.row(ctx)
+        for (q in Profiles.all) {
+            val b = Ui.button(ctx, (if (q === pr) "● " else "") + q.name, profileColor(q)) { host.switchProfile(q) }
+            Ui.style(b, profileColor(q), q === pr)
+            profRow.addView(b, lp())
+        }
+        col.addView(HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; addView(profRow) })
+        note(profileNote(pr))
 
         header("MIDI DEVICES", Ui.CYAN)
-        note("Plug in a USB MIDI interface (or an audio interface with MIDI ports) cabled to the Virus TI2's MIDI IN/OUT, and any USB or Bluetooth controller. Everything connects automatically; the Virus is found when it answers. The TI2's own USB port needs Access's computer driver, so use its 5-pin MIDI ports with a class-compliant interface.")
+        note(if (pr.virus) "Plug in a USB MIDI interface (or an audio interface with MIDI ports) cabled to the Virus TI2's MIDI IN/OUT, and any USB or Bluetooth controller. Everything connects automatically; the Virus is found when it answers. The TI2's own USB port needs Access's computer driver, so use its 5-pin MIDI ports with a class-compliant interface."
+            else "Connect the $syn by USB (it is class compliant) or through a MIDI interface, plus any USB or Bluetooth controller. A port named like the $syn is picked automatically; otherwise press \"Use as $syn\" on its row.")
         col.addView(devices)
         val r1 = Ui.row(ctx)
-        r1.addView(Ui.button(ctx, "Find Virus (request sound)", Ui.CYAN) { Engine.requestPatch() }, lp())
+        if (pr.virus) r1.addView(Ui.button(ctx, "Find Virus (request sound)", Ui.CYAN) { Engine.requestPatch() }, lp())
         r1.addView(Ui.button(ctx, "Bluetooth MIDI…", Ui.VIOLET) { scanBluetooth() }, lp())
         r1.addView(Ui.button(ctx, "All notes off", Ui.RED) { Engine.allNotesOff() }, lp())
         col.addView(r1)
 
-        header("VIRUS", Ui.MAGENTA)
+        header(syn.uppercase(), Ui.MAGENTA)
         val r2 = Ui.row(ctx)
         r2.addView(Ui.button(ctx, "MIDI channel ${Engine.channel + 1}", Ui.MAGENTA) { b ->
-            Ui.pick(ctx, "Virus MIDI channel", (1..16).map { "Channel $it" }) { Engine.channel = it; b.text = "MIDI channel ${it + 1}" }
+            Ui.pick(ctx, "$syn MIDI channel", (1..16).map { "Channel $it" }) { Engine.channel = it; b.text = "MIDI channel ${it + 1}" }
         }, lp())
+        if (pr.virus) {
         r2.addView(Ui.button(ctx, "Device ID ${if (Engine.deviceId == 0x10) "Omni" else (Engine.deviceId + 1).toString()}", Ui.MAGENTA) { b ->
             val opts = listOf("Omni (16)") + (1..16).map { "$it" }
             Ui.pick(ctx, "Virus device ID (Omni works unless you have several Viruses)", opts) { i ->
@@ -60,13 +75,15 @@ class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx
         r2.addView(Ui.button(ctx, "Part ${Engine.part + 1}", Ui.MAGENTA) { b ->
             Ui.pick(ctx, "Multi part for MULTI parameters", (1..16).map { "Part $it" }) { Engine.part = it; b.text = "Part ${it + 1}" }
         }, lp())
+        }
         col.addView(r2)
 
         header("CONTROLLER MAPPING & MIDI LEARN", Ui.LIME)
-        note("Plug-and-play: knobs that send the usual numbers (CC 70-79, 21-28, 102-109, 91/93/94/95) already control cutoff, resonance, envelopes, LFO rate, effects... Anything else goes straight to the Virus, which has its own CC map.\n\nMIDI learn: press LEARN (top bar), tap a knob on screen, then turn a knob on your controller — or turn the controller knob first and then tap. Learning works for the XY pad's X and Y too (Pad setup → MIDI-learn X/Y), so a controller can drive the full-screen pad.")
+        note((if (pr.virus) "Plug-and-play: knobs that send the usual numbers (CC 70-79, 21-28, 102-109, 91/93/94/95) already control cutoff, resonance, envelopes, LFO rate, effects... Anything else goes straight to the Virus, which has its own CC map."
+            else "Plug-and-play: a controller's CCs go straight to the $syn, which understands its own numbers; knob banks on CC 21-28 control the 8 main sound knobs where the $syn has no use for those numbers.") + "\n\nMIDI learn: press LEARN (top bar), tap a knob on screen, then turn a knob on your controller — or turn the controller knob first and then tap. Learning works for the XY pad's X and Y too (Pad setup → MIDI-learn X/Y), so a controller can drive the full-screen pad.")
         col.addView(learnStatus)
         val thru = Ui.button(ctx, "", Ui.LIME) {}
-        fun th() { thru.text = if (Engine.thruUnmapped) "Unmapped CCs → Virus: ON" else "Unmapped CCs → Virus: OFF"; Ui.style(thru, Ui.LIME, Engine.thruUnmapped) }
+        fun th() { thru.text = if (Engine.thruUnmapped) "Unmapped CCs → $syn: ON" else "Unmapped CCs → $syn: OFF"; Ui.style(thru, Ui.LIME, Engine.thruUnmapped) }
         th(); thru.setOnClickListener { Engine.thruUnmapped = !Engine.thruUnmapped; th() }
         val r3 = Ui.row(ctx)
         r3.addView(thru, lp())
@@ -76,12 +93,26 @@ class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx
         col.addView(mappings)
 
         header("AUDIO INTERFACE", Ui.ORANGE)
-        note("Plug the Virus outputs into your audio interface. Pick it as the input to see levels and the scope, and turn on monitoring to hear it through the phone, headphones or the interface's outputs. (Android adds some latency, so for playing live, monitor on the interface itself if it has direct monitoring.)")
+        note("Plug the $syn's outputs into your audio interface. Pick it as the input to see levels and the scope, and turn on monitoring to hear it through the phone, headphones or the interface's outputs. (Android adds some latency, so for playing live, monitor on the interface itself if it has direct monitoring.)")
         col.addView(audioBox)
 
         header("ABOUT", Ui.DIM)
-        note("PHAGE is an editor/controller for the Access Virus TI2 hardware: it sends and receives the synth's parameters over MIDI. Sound is made by the Virus itself. Presets, sequences and XY setups are stored in Android/data/com.phage.ti2/files (Presets, Sequences, XY). Parameter table based on the open-source gearmulator project.")
+        note("PHAGE is a performance controller and editor for hardware synths: it sends and receives the synth's parameters over MIDI, and the sound is made by the synth itself. Presets, sequences and XY setups are stored in Android/data/com.phage.ti2/files. The Virus TI parameter table is based on the open-source gearmulator project; the UltraNova and MicroFreak sheets follow Novation's and Arturia's published MIDI charts. Access, Virus, Novation, UltraNova, Arturia and MicroFreak are trademarks of their owners; PHAGE is not affiliated with them.")
         refresh()
+    }
+
+    private fun profileColor(q: Profile) = when (q) {
+        Profiles.ULTRANOVA -> 0xFF4FA8FF.toInt()
+        Profiles.MICROFREAK -> 0xFFFF7B1C.toInt()
+        Profiles.VIRUS -> 0xFFFF2E4D.toInt()
+        else -> Ui.DIM
+    }
+
+    private fun profileNote(q: Profile) = when (q) {
+        Profiles.ULTRANOVA -> "Novation UltraNova: 138 parameters (oscillators, mixer, both filters, envelopes, LFOs, effects, arp, mod matrix) over CC and NRPN. Turn the UltraNova's own knobs and the screen follows. Set its MIDI channel to match (Global menu)."
+        Profiles.MICROFREAK -> "Arturia MicroFreak: every parameter it accepts over MIDI (oscillator type, wave, timbre, shape, filter, both envelopes, LFO and arp rates, glide, spice, hold). Its matrix, filter type and paraphony can only be set on the synth. Turn on \"Knobs send CCs\" in its Utility menu so the screen follows its knobs."
+        Profiles.VIRUS -> "Access Virus TI / TI2 / Snow: the full parameter set over sysex, sound dumps and bank backup."
+        else -> "Any synth: every MIDI CC on knobs, named after the General MIDI sound controllers. Use MIDI learn and the XY pad with anything that listens to CCs."
     }
 
     private fun lp() = Ui.lp(Ui.WRAP, Ui.dpi(context, 38f)).apply { setMargins(Ui.dpi(context, 3f), Ui.dpi(context, 4f), Ui.dpi(context, 3f), Ui.dpi(context, 4f)) }
@@ -108,12 +139,12 @@ class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx
         for (p in ports) {
             val row = Ui.row(ctx)
             val roles = ArrayList<String>()
-            if (p === virus) roles.add("VIRUS ⇄")
+            if (p === virus) roles.add(Profiles.current.name.uppercase() + " ⇄")
             if (p.sentNotes) roles.add("plays notes")
             if (p.sentVirusSysex) roles.add("answered as Virus")
             if (p.isBluetooth) roles.add(0, "ᛒ Bluetooth")
             row.addView(Ui.text(ctx, "• ${p.name}  ${roles.joinToString(" · ")}", 13f, if (p === virus) Ui.MAGENTA else Ui.TEXT), Ui.lp(0, Ui.WRAP, 1f))
-            if (p.canSend) row.addView(Ui.button(ctx, if (Engine.midi.virusName == p.name) "Virus ✓" else "Use as Virus", Ui.MAGENTA) {
+            if (p.canSend) row.addView(Ui.button(ctx, if (Engine.midi.virusName == p.name) "${Profiles.current.name} ✓" else "Use as ${Profiles.current.name}", Ui.MAGENTA) {
                 Engine.midi.virusName = if (Engine.midi.virusName == p.name) "" else p.name
                 Engine.requestPatch(); refresh()
             }, lp())

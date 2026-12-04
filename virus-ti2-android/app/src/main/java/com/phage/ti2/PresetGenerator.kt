@@ -18,6 +18,7 @@ object PresetGenerator {
     }
 
     fun init(): Patch {
+        if (!Profiles.current.virus) return Patch()
         val p = Patch()
         p.reset()
         val b = B(p, Random(0))
@@ -41,7 +42,44 @@ object PresetGenerator {
         return p
     }
 
-    fun generate(style: String, seed: Long = System.nanoTime()): Patch {
+    fun generate(style: String, seed: Long = System.nanoTime()): Patch =
+        if (Profiles.current.virus) generateVirus(style, seed) else generateCc(style, seed)
+
+    /**
+     * A sound for a CC synth: every parameter with a generator range gets a random value,
+     * then the style shapes envelopes and filter (matched by name, so it works for any sheet).
+     */
+    private fun generateCc(style: String, seed: Long): Patch {
+        val r = Random(seed)
+        val p = Patch()
+        for (d in Params.all) if (d.genHi >= d.genLo && d.genLo >= 0) {
+            p[d.key] = d.clamp(r.nextInt(d.genLo, d.genHi + 1))
+        }
+        fun all(match: (String) -> Boolean, lo: Int, hi: Int) {
+            for (d in Params.all) if (match(d.name.lowercase())) p[d.key] = d.clamp(if (hi <= lo) lo else r.nextInt(lo, hi + 1))
+        }
+        val amp = { n: String -> !n.contains("filt") && !n.contains("env3") && !n.contains("cyc") }
+        val att = { n: String -> amp(n) && n.endsWith("attack") }
+        val dec = { n: String -> amp(n) && (n.endsWith("decay") || n.startsWith("decay")) }
+        val sus = { n: String -> amp(n) && n.endsWith("sustain") }
+        val rel = { n: String -> amp(n) && n.endsWith("release") }
+        val cut = { n: String -> n == "cutoff" || n.endsWith("1 frequency") || n.contains("cutoff") && !n.startsWith("cc 7") }
+        val res = { n: String -> n == "resonance" || n.endsWith("1 resonance") }
+        val envAmt = { n: String -> n == "filter amount" || n.endsWith("1 env2 amount") }
+        when (style) {
+            "Bass" -> { all(att, 0, 4); all(dec, 30, 80); all(sus, 60, 127); all(rel, 5, 30); all(cut, 25, 70); all(res, 0, 50); all(envAmt, 70, 105) }
+            "Lead" -> { all(att, 0, 12); all(sus, 90, 127); all(rel, 15, 50); all(cut, 50, 100); all(res, 15, 70) }
+            "Pad" -> { all(att, 50, 100); all(dec, 70, 110); all(sus, 90, 127); all(rel, 70, 110); all(cut, 45, 95); all(res, 0, 40) }
+            "Pluck" -> { all(att, 0, 3); all(dec, 30, 65); all(sus, 0, 20); all(rel, 20, 55); all(cut, 30, 80); all(envAmt, 85, 120) }
+            "Acid" -> { all(att, 0, 3); all(dec, 25, 60); all(sus, 0, 40); all(rel, 5, 30); all(cut, 15, 55); all(res, 85, 118); all(envAmt, 95, 125) }
+            "Keys" -> { all(att, 0, 6); all(dec, 50, 90); all(sus, 40, 90); all(rel, 25, 60); all(cut, 55, 105); all(res, 0, 35) }
+            "FX" -> { all(att, 0, 90); all(rel, 40, 120); all(res, 40, 115) }
+        }
+        p.name = makeName(style, r)
+        return p
+    }
+
+    private fun generateVirus(style: String, seed: Long): Patch {
         val r = Random(seed)
         val p = init()
         val b = B(p, r)
@@ -158,6 +196,8 @@ object PresetGenerator {
             "Osc3 Semitone", "Bender Range Up", "Bender Range Down", "Clock Tempo", "Version", "Osc Mainvolume")
         for (d in Params.performable()) {
             if (d.name in skip || d.isDiscrete) continue
+            if (!Profiles.current.virus && (d.name.contains("Semitone") || d.name.contains("Level") && d.name.startsWith("FX") ||
+                    d.name.startsWith("CC 7 ") || d.name.contains("Volume") || d.name.contains("Destination"))) continue
             if (r.nextFloat() > 0.45f) continue
             val span = (d.max - d.min) * amount
             val nv = p[d.key] + ((r.nextFloat() * 2 - 1) * span).toInt()

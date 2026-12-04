@@ -31,7 +31,7 @@ class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener {
     private var presets: PresetsScreen? = null
     private var setup: SetupScreen? = null
     private var full: XyFullscreen? = null
-    private val navColors = intArrayOf(Ui.CYAN, Ui.MAGENTA, Ui.LIME, Ui.ORANGE)
+    private val navColors get() = intArrayOf(Ui.CYAN, Ui.MAGENTA, Ui.LIME, Ui.ORANGE)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,7 +42,8 @@ class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener {
         window.navigationBarColor = Ui.BG
 
         root = FrameLayout(this)
-        root.background = HudBackground(resources.displayMetrics.density)
+        root.setBackgroundColor(Ui.BG)
+        root.addView(Profiles.background(this), FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         val main = Ui.col(this)
         main.addView(topBar(), Ui.lp(Ui.MATCH, Ui.dpi(this, 52f)))
         learnBar = Ui.text(this, "", 12f, Ui.BG, true).apply {
@@ -70,6 +71,24 @@ class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener {
         Engine.addStatusListener(this)
         Engine.addPatchListener(this)
         if (Engine.audio.enabled && Engine.audio.hasPermission()) Engine.audio.start()
+        if (!Profiles.chosen(this)) root.post { pickProfile(first = true) }
+    }
+
+    /** Ask which synth is connected (first run, or tapping the title). */
+    fun pickProfile(first: Boolean = false) {
+        val items = Profiles.all.map { (if (it === Profiles.current && !first) "● " else "") + it.name + if (it.maker.isNotEmpty()) "  ·  ${it.maker}" else "" }
+        Ui.pick(this, if (first) "Which synth are you playing?" else "Hardware profile", items) { i ->
+            val p = Profiles.all[i]
+            if (first) Profiles.select(this, Profiles.current) // remember the choice even if it is the current one
+            switchProfile(p)
+        }
+    }
+
+    /** Change hardware: the engine swaps its sheet, then every screen is rebuilt in the new colours. */
+    fun switchProfile(p: Profile) {
+        if (p === Profiles.current) { if (!Profiles.chosen(this)) Profiles.select(this, p); return }
+        Engine.switchProfile(p)
+        recreate()
     }
 
     override fun onPause() {
@@ -93,7 +112,9 @@ class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener {
         val logo = PhageIcon(this)
         bar.addView(logo, Ui.lp(Ui.dpi(this, 40f), Ui.dpi(this, 46f)))
         val titleCol = Ui.col(this)
-        titleCol.addView(Ui.text(this, "PHAGE · TI2", 10f, Ui.MAGENTA, true))
+        titleCol.addView(Ui.text(this, Profiles.current.title, 10f, Ui.MAGENTA, true).apply {
+            setOnClickListener { pickProfile() }
+        })
         patchName = Ui.text(this, "", 16f, Ui.TEXT, true).apply {
             setOnClickListener {
                 Ui.askText(context, "Sound name (10 characters)", Engine.patch.name, 10) { n ->
@@ -112,8 +133,8 @@ class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener {
         }
         learnBtn = Ui.button(this, "LEARN", Ui.YELLOW) { Engine.learnMode = !Engine.learnMode; Engine.learnMessage = "" }
         nav.addView(learnBtn, Ui.lp(Ui.WRAP, Ui.dpi(this, 36f)).apply { setMargins(m * 2, 0, m / 2, 0) })
-        nav.addView(Ui.button(this, "⇩ Get", Ui.CYAN) { Engine.requestPatch() }, Ui.lp(Ui.WRAP, Ui.dpi(this, 36f)).apply { setMargins(m / 2, 0, m / 2, 0) })
-        nav.addView(Ui.button(this, "⇧ Send", Ui.CYAN) { Engine.sendPatch(); Ui.toast(this, "Sound sent to the Virus") }, Ui.lp(Ui.WRAP, Ui.dpi(this, 36f)).apply { setMargins(m / 2, 0, m / 2, 0) })
+        if (Profiles.current.virus) nav.addView(Ui.button(this, "⇩ Get", Ui.CYAN) { Engine.requestPatch() }, Ui.lp(Ui.WRAP, Ui.dpi(this, 36f)).apply { setMargins(m / 2, 0, m / 2, 0) })
+        nav.addView(Ui.button(this, "⇧ Send", Ui.CYAN) { Engine.sendPatch(); Ui.toast(this, "Sound sent to the ${Profiles.current.name}") }, Ui.lp(Ui.WRAP, Ui.dpi(this, 36f)).apply { setMargins(m / 2, 0, m / 2, 0) })
         nav.addView(StatusLights(this), Ui.lp(Ui.WRAP, Ui.dpi(this, 40f)).apply { setMargins(m, 0, 0, 0) })
         bar.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(nav) }, Ui.lp(0, Ui.WRAP, 1f))
         return bar

@@ -40,9 +40,16 @@ class AppTest {
 
     private fun button(root: View, text: String) = find(root) { it is Button && it.text.toString() == text } as Button?
 
+    /** Start the app on [p] (statics survive between tests, prefs do not). */
+    private fun launch(p: Profile): org.robolectric.android.controller.ActivityController<MainActivity> {
+        if (Params.loaded) Engine.switchProfile(p) else Profiles.select(org.robolectric.RuntimeEnvironment.getApplication(), p)
+        Profiles.select(org.robolectric.RuntimeEnvironment.getApplication(), p)
+        return Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+    }
+
     @Test
     fun sysexRoundTrip() {
-        val ctl = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val ctl = launch(Profiles.VIRUS)
         val p = PresetGenerator.generate("Bass", 42)
         val dump = Patch.singleDump(p, 0x10)
         assertEquals(524, dump.size)
@@ -61,7 +68,7 @@ class AppTest {
 
     @Test
     fun screens() {
-        val ctl = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        val ctl = launch(Profiles.VIRUS)
         val a = ctl.get()
         val root = a.window.decorView
         ShadowLooper.idleMainLooper()
@@ -185,5 +192,72 @@ class AppTest {
         ShadowLooper.idleMainLooper()
         assertEquals(Target.XyX, Engine.map.find(50, 0)!!.target)
         ctl.pause().stop().destroy()
+    }
+
+    @Test
+    fun hardwareProfiles() {
+        for (pr in listOf(Profiles.ULTRANOVA, Profiles.MICROFREAK, Profiles.GENERIC)) {
+            val ctl = launch(pr)
+            val a = ctl.get()
+            val root = a.window.decorView
+            assertEquals(pr, Profiles.current)
+            assertEquals(pr.asset, Params.asset)
+            // every parameter is sent as a CC or an NRPN, and their numbers are unique
+            for (d in Params.all) assertTrue(d.name, d.cc >= 0 || d.nrLsb >= 0)
+            assertEquals(Params.all.size, Params.all.map { if (it.cc >= 0) it.cc else 1000 + it.nrMsb * 128 + it.nrLsb }.toSet().size)
+            for (n in pr.macros + listOf(pr.xyX, pr.xyY)) assertNotNull(n, Params.byName(n))
+            // generated sounds stay in range and survive the JSON preset format
+            for (s in PresetGenerator.STYLES) {
+                val p = PresetGenerator.generate(s, 7)
+                for (d in Params.all) assertTrue(d.name, p[d.key] in d.min..d.max || d.values?.contains(p[d.key]) == true)
+                val back = Patch.fromJson(org.json.JSONObject(p.toJson().toString()))!!
+                assertEquals(p.name, back.name)
+                for (d in Params.all) assertEquals(d.name, p[d.key], back[d.key])
+            }
+            PresetStore.save(PresetGenerator.generate("Pad", 3), "My Sounds", "Space Pad")
+            assertEquals(1, PresetStore.list("My Sounds").count { it.name == "Space Pad" })
+            assertNotNull(PresetStore.load(PresetStore.list("My Sounds").first { it.name == "Space Pad" }))
+
+            // the synth turning its own knob moves ours (CC, and NRPN for the UltraNova)
+            val fromSynth = Engine::class.java.getDeclaredMethod("fromSynth", ByteArray::class.java).apply { isAccessible = true }
+            val cutoff = Params.byName(pr.xyX)!!
+            fromSynth.invoke(Engine, byteArrayOf(0xB0.toByte(), cutoff.cc.toByte(), 33))
+            ShadowLooper.idleMainLooper()
+            assertEquals(33, Engine.patch[cutoff.key])
+
+            val shortId = pr.id
+            a.show(1); shoot(root, "p_${shortId}_1_play")
+            a.show(0); shoot(root, "p_${shortId}_2_edit")
+            val ed = find(root) { it is EditorScreen } as EditorScreen
+            if (Params.tabs.size > 2) { ed.selectTab(2, 0); shoot(root, "p_${shortId}_3_edit_${Params.tabs[2].name}") }
+            a.show(2); shoot(root, "p_${shortId}_4_sounds")
+            a.show(3); shoot(root, "p_${shortId}_5_setup")
+            a.showFullscreenXy(true); shoot(root, "p_${shortId}_6_xy"); a.showFullscreenXy(false)
+            ctl.pause().stop().destroy()
+        }
+        // UltraNova details from Novation's chart
+        launch(Profiles.ULTRANOVA).also { ctl ->
+            val f1 = Params.byName("Filter1 Frequency")!!
+            val m = Engine.ccMessages(f1, 90)
+            assertEquals(1, m.size); assertEquals(74, m[0][1].toInt()); assertEquals(90, m[0][2].toInt())
+            val fa = Engine.ccMessages(Params.byName("Filt Env Attack")!!, 12)
+            assertEquals(listOf(99, 0, 98, 1, 6, 12), fa.flatMap { listOf(it[1].toInt(), it[2].toInt()) })
+            val fromSynth = Engine::class.java.getDeclaredMethod("fromSynth", ByteArray::class.java).apply { isAccessible = true }
+            for (msg in listOf(byteArrayOf(0xB0.toByte(), 99, 1), byteArrayOf(0xB0.toByte(), 98, 6), byteArrayOf(0xB0.toByte(), 6, 77)))
+                fromSynth.invoke(Engine, msg)
+            ShadowLooper.idleMainLooper()
+            assertEquals(77, Engine.patch[Params.byName("Delay1 Time")!!.key])
+            assertEquals("LP24", Params.byName("Filter1 Type")!!.format(3))
+            assertEquals("+12", Params.byName("Osc1 Semitone")!!.format(76))
+            ctl.pause().stop().destroy()
+        }
+        // MicroFreak oscillator types sit inside the ranges Arturia lists for CC 9
+        launch(Profiles.MICROFREAK).also { ctl ->
+            val t = Params.byName("Osc Type")!!
+            assertEquals("Karplus Str", t.format(t.fromNorm(4 / 21f)))
+            assertTrue(t.values!!.contains(30))
+            ctl.pause().stop().destroy()
+        }
+        launch(Profiles.VIRUS).pause().stop().destroy()
     }
 }

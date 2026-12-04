@@ -66,7 +66,7 @@ class XyPadView(ctx: Context) : View(ctx), Engine.ParamListener, Engine.NoteList
     private val trail = ArrayDeque<Pair<Float, Float>>()
     private var touching = false
     private var spring: ValueAnimator? = null
-    private val quadColors = intArrayOf(Ui.CYAN, Ui.MAGENTA, Ui.LIME, Ui.ORANGE)
+    private val quadColors get() = intArrayOf(Ui.CYAN, Ui.MAGENTA, Ui.LIME, Ui.ORANGE)
     private val redraw: () -> Unit = { invalidate() }
     var big = false
 
@@ -161,7 +161,7 @@ class XyPadView(ctx: Context) : View(ctx), Engine.ParamListener, Engine.NoteList
         c.save()
         c.clipPath(Hud.chamfer(r, cut, path))
         p.style = Paint.Style.FILL
-        p.shader = LinearGradient(0f, 0f, w, h, 0xFF070714.toInt(), 0xFF12081C.toInt(), Shader.TileMode.CLAMP)
+        p.shader = LinearGradient(0f, 0f, w, h, Ui.withAlpha(Ui.BG, 215), Ui.withAlpha(Ui.PANEL2, 200), Shader.TileMode.CLAMP)
         c.drawRect(r, p)
         p.shader = null
 

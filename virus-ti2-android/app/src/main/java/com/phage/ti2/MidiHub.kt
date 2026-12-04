@@ -24,7 +24,9 @@ class Port(val info: MidiDeviceInfo, val device: MidiDevice) {
     var sentVirusSysex = false                  // it answered with Virus sysex -> the Virus
     val canSend get() = inputs.isNotEmpty()
     val canReceive get() = outputs.isNotEmpty()
-    val looksLikeVirus get() = sentVirusSysex || name.contains("virus", true) || name.contains("access", true)
+    /** Named like the synth of the selected profile (or, for the Virus, it answered with Virus sysex). */
+    val looksLikeVirus get() = (Profiles.current.virus && sentVirusSysex) ||
+        Profiles.current.portHints.any { name.contains(it, true) }
 }
 
 /**
@@ -49,8 +51,13 @@ class MidiHub(private val ctx: Context, private val listener: Listener) {
 
     /** Name of the device chosen by the user as the Virus ("" = automatic). */
     var virusName: String
-        get() = prefs.getString("virus", "") ?: ""
-        set(v) { prefs.edit().putString("virus", v).apply(); listener.onDevicesChanged() }
+        get() = prefs.getString(synthKey(), "") ?: ""
+        set(v) { prefs.edit().putString(synthKey(), v).apply(); listener.onDevicesChanged() }
+
+    /** Each profile remembers its own synth port. */
+    private fun synthKey() = if (Profiles.current.virus) "virus" else "synth_" + Profiles.current.id
+
+    fun onProfileChanged() { listener.onDevicesChanged() }
 
     /** Devices the user turned off as controllers. */
     fun isControllerEnabled(p: Port) = prefs.getBoolean("ctl_" + p.name, true)

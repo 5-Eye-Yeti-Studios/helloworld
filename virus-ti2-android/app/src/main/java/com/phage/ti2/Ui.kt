@@ -18,24 +18,35 @@ import android.widget.Toast
 
 /** Colours and small builders shared by every screen. */
 object Ui {
-    const val BG = 0xFF06060B.toInt()
-    const val PANEL = 0xFF10101A.toInt()
-    const val PANEL2 = 0xFF171726.toInt()
-    const val LINE = 0xFF2A2A40.toInt()
-    const val TEXT = 0xFFE8E8F4.toInt()
-    const val DIM = 0xFF8A8AA6.toInt()
-    const val CYAN = 0xFF00F0FF.toInt()
-    const val MAGENTA = 0xFFFF2BD6.toInt()
-    const val LIME = 0xFFA6FF00.toInt()
-    const val ORANGE = 0xFFFF7A00.toInt()
-    const val YELLOW = 0xFFFFE14D.toInt()
-    const val RED = 0xFFFF2E4D.toInt()
-    const val VIOLET = 0xFF9B5CFF.toInt()
+    // Colours of the selected profile's theme (see [applyTheme]); start as the Virus scheme.
+    @JvmField var BG = 0xFF06060B.toInt()
+    @JvmField var PANEL = 0xFF10101A.toInt()
+    @JvmField var PANEL2 = 0xFF171726.toInt()
+    @JvmField var LINE = 0xFF2A2A40.toInt()
+    @JvmField var TEXT = 0xFFE8E8F4.toInt()
+    @JvmField var DIM = 0xFF8A8AA6.toInt()
+    @JvmField var CYAN = 0xFF00F0FF.toInt()
+    @JvmField var MAGENTA = 0xFFFF2BD6.toInt()
+    @JvmField var LIME = 0xFFA6FF00.toInt()
+    @JvmField var ORANGE = 0xFFFF7A00.toInt()
+    @JvmField var YELLOW = 0xFFFFE14D.toInt()
+    @JvmField var RED = 0xFFFF2E4D.toInt()
+    @JvmField var VIOLET = 0xFF9B5CFF.toInt()
+    @JvmField var BAR_TOP = 0xFF0E0E1C.toInt()
+    @JvmField var BAR_BOTTOM = 0xFF08080F.toInt()
+    @JvmField var ROUND = false
+    @JvmField var LOOK = Look.HUD
+
+    fun applyTheme(t: Theme) {
+        BG = t.bg; PANEL = t.panel; PANEL2 = t.panel2; LINE = t.line; TEXT = t.text; DIM = t.dim
+        CYAN = t.cyan; MAGENTA = t.magenta; LIME = t.lime; ORANGE = t.orange; YELLOW = t.yellow; RED = t.red
+        VIOLET = t.violet; BAR_TOP = t.barTop; BAR_BOTTOM = t.barBottom; ROUND = t.round; LOOK = t.look
+    }
 
     /** The striped "neon band" colours used by the phage logo. */
-    val BANDS = intArrayOf(RED, ORANGE, YELLOW, LIME, CYAN)
+    val BANDS get() = intArrayOf(RED, ORANGE, YELLOW, LIME, CYAN)
 
-    val TAB_COLORS = intArrayOf(CYAN, MAGENTA, LIME, ORANGE, VIOLET, YELLOW, RED, CYAN, DIM)
+    val TAB_COLORS get() = intArrayOf(CYAN, MAGENTA, LIME, ORANGE, VIOLET, YELLOW, RED, CYAN, DIM)
 
     val mono: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
 

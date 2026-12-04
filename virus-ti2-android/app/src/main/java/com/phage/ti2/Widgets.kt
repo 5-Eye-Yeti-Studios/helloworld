@@ -159,7 +159,7 @@ class StatusLights(ctx: Context) : View(ctx) {
         }
         light(8 * d, Engine.lastIn, Ui.LIME, "CTL")
         light(28 * d, Engine.lastOut, Ui.CYAN, "OUT")
-        light(48 * d, Engine.lastVirusIn, Ui.MAGENTA, "VIR")
+        light(48 * d, Engine.lastVirusIn, Ui.MAGENTA, if (Profiles.current.virus) "VIR" else "SYN")
         // audio meter
         val a = Engine.audio
         val mh = h * 0.7f

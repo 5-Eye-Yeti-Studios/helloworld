@@ -14,7 +14,25 @@ object PresetStore {
         val folder: String get() = file.parentFile?.name ?: ""
     }
 
-    fun root(): File = File(Engine.app.getExternalFilesDir(null) ?: Engine.app.filesDir, "Presets").apply { mkdirs() }
+    /** The Virus keeps the original Presets folder; every other profile has its own. */
+    fun root(): File = File(Engine.app.getExternalFilesDir(null) ?: Engine.app.filesDir,
+        if (Profiles.current.virus) "Presets" else "Presets-" + Profiles.current.name.replace(Regex("[^A-Za-z0-9]"), "")).apply { mkdirs() }
+
+    /** .syx single dumps for the Virus, .json sounds for CC synths. */
+    private val ext get() = if (Profiles.current.virus) ".syx" else ".json"
+
+    private fun bytes(p: Patch): ByteArray =
+        if (Profiles.current.virus) Patch.singleDump(p, 0x10) else p.toJson().toString(1).toByteArray()
+
+    /** Every sound in a file: Virus single dumps, or one / an array of JSON sounds. */
+    private fun parse(b: ByteArray): List<Patch> {
+        if (Profiles.current.virus) return Patch.splitSysex(b).mapNotNull { Patch.parseSingleDump(it) }
+        return try {
+            val t = String(b).trim()
+            if (t.startsWith("[")) { val a = org.json.JSONArray(t); (0 until a.length()).mapNotNull { Patch.fromJson(a.getJSONObject(it)) } }
+            else listOfNotNull(Patch.fromJson(org.json.JSONObject(t)))
+        } catch (_: Exception) { emptyList() }
+    }
 
     fun folders(): List<String> {
         val r = root()
@@ -24,7 +42,7 @@ object PresetStore {
 
     fun list(folder: String): List<Entry> {
         val dir = File(root(), folder)
-        return dir.listFiles()?.filter { it.isFile && it.name.endsWith(".syx", true) }
+        return dir.listFiles()?.filter { it.isFile && it.name.endsWith(ext, true) }
             ?.sortedBy { it.name.lowercase() }?.map { Entry(it) } ?: emptyList()
     }
 
@@ -32,25 +50,22 @@ object PresetStore {
 
     fun save(p: Patch, folder: String = "My Sounds", fileName: String = p.name): File {
         val dir = File(root(), safe(folder)).apply { mkdirs() }
-        var f = File(dir, safe(fileName) + ".syx")
+        var f = File(dir, safe(fileName) + ext)
         var n = 2
-        while (f.exists()) { f = File(dir, safe(fileName) + " ($n).syx"); n++ }
-        f.writeBytes(Patch.singleDump(p, 0x10))
+        while (f.exists()) { f = File(dir, safe(fileName) + " ($n)$ext"); n++ }
+        f.writeBytes(bytes(p))
         return f
     }
 
     /** Save over an existing file. */
-    fun overwrite(e: Entry, p: Patch) { e.file.writeBytes(Patch.singleDump(p, 0x10)) }
+    fun overwrite(e: Entry, p: Patch) { e.file.writeBytes(bytes(p)) }
 
-    fun load(e: Entry): Patch? {
-        val msgs = Patch.splitSysex(e.file.readBytes())
-        return msgs.firstNotNullOfOrNull { Patch.parseSingleDump(it) }
-    }
+    fun load(e: Entry): Patch? = try { parse(e.file.readBytes()).firstOrNull() } catch (_: Exception) { null }
 
     fun delete(e: Entry) { e.file.delete() }
 
     fun rename(e: Entry, newName: String): Entry {
-        val nf = File(e.file.parentFile, safe(newName) + ".syx")
+        val nf = File(e.file.parentFile, safe(newName) + ext)
         if (!nf.exists()) e.file.renameTo(nf)
         return Entry(nf)
     }
@@ -59,19 +74,22 @@ object PresetStore {
     fun import(ctx: Context, uri: Uri, folder: String): Int {
         val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return 0
         var count = 0
-        for (m in Patch.splitSysex(bytes)) {
-            val p = Patch.parseSingleDump(m) ?: continue
-            save(p, folder); count++
-        }
+        for (p in parse(bytes)) { save(p, folder); count++ }
         return count
     }
 
     fun export(ctx: Context, uri: Uri, p: Patch) {
-        ctx.contentResolver.openOutputStream(uri)?.use { it.write(Patch.singleDump(p, 0x10)) }
+        ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes(p)) }
     }
 
     /** Export a whole folder as one bank file. */
     fun exportFolder(ctx: Context, uri: Uri, folder: String) {
+        if (!Profiles.current.virus) {
+            val a = org.json.JSONArray()
+            for (e in list(folder)) load(e)?.let { a.put(it.toJson()) }
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(a.toString(1).toByteArray()) }
+            return
+        }
         ctx.contentResolver.openOutputStream(uri)?.use { out ->
             for ((i, e) in list(folder).withIndex()) {
                 val p = load(e) ?: continue

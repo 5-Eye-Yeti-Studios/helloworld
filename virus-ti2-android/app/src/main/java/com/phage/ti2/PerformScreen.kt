@@ -54,7 +54,7 @@ class PerformScreen(ctx: Context, private val host: MainActivity) : LinearLayout
 
     init {
         orientation = VERTICAL
-        background = HudBackground(resources.displayMetrics.density)
+        background = null
         val m = Ui.dpi(ctx, 4f)
         setPadding(m, 0, m, m)
 
@@ -102,7 +102,7 @@ class PerformScreen(ctx: Context, private val host: MainActivity) : LinearLayout
         stage.addView(row, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         knobs.background = HudDrawable(Ui.VIOLET, false, resources.displayMetrics.density, 14f)
         knobs.elevation = Ui.dp(ctx, 8f)
-        knobDrawer.setBackgroundColor(0xF0050509.toInt())
+        knobDrawer.setBackgroundColor(Ui.withAlpha(Ui.BG, 240))
         knobDrawer.addView(knobs, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         stage.addView(knobDrawer, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
         addView(stage, Ui.lp(Ui.MATCH, 0, 1f).apply { setMargins(0, m, 0, 0) })
@@ -313,7 +313,8 @@ class XyFullscreen(ctx: Context, host: MainActivity) : FrameLayout(ctx), Engine.
     private val modeBtn: Button
 
     init {
-        background = HudBackground(resources.displayMetrics.density)
+        setBackgroundColor(Ui.BG)
+        addView(Profiles.background(ctx), LayoutParams(Ui.MATCH, Ui.MATCH))
         val m = Ui.dpi(ctx, 8f)
         addView(pad, LayoutParams(Ui.MATCH, Ui.MATCH).apply { setMargins(m, m, m, m) })
         val bar = Ui.row(ctx)

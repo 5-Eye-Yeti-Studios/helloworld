@@ -25,33 +25,40 @@ class PresetsScreen(ctx: Context, private val host: MainActivity) : LinearLayout
 
     init {
         orientation = VERTICAL
-        background = HudBackground(resources.displayMetrics.density)
+        background = null
+        val pr = Profiles.current
+        val syn = pr.name
+        val ext = if (pr.virus) ".syx" else ".json"
         val m = Ui.dpi(ctx, 4f)
         val h = Ui.dpi(ctx, 36f)
         fun bar(): LinearLayout { val r = Ui.row(ctx); addView(HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; addView(r) }, Ui.lp(Ui.MATCH, Ui.WRAP).apply { setMargins(m, m, m, 0) }); return r }
         fun LinearLayout.btn(label: String, color: Int, f: () -> Unit) = addView(Ui.button(ctx, label, color) { f() }, Ui.lp(Ui.WRAP, h).apply { setMargins(m, 0, m, 0) })
 
         val transfer = bar()
-        transfer.addView(Ui.text(ctx, "VIRUS", 11f, Ui.DIM, true), Ui.lp(Ui.WRAP, Ui.WRAP).apply { setMargins(m, 0, m, 0) })
-        transfer.btn("⇩ Get sound from Virus", Ui.CYAN) { Engine.requestPatch(); Ui.toast(ctx, "Asked the Virus for its current sound") }
-        transfer.btn("⇧ Send sound to Virus", Ui.CYAN) { Engine.sendPatch(); Ui.toast(ctx, "Sent \"${Engine.patch.name}\" to the Virus edit buffer") }
-        transfer.btn("Back up RAM A", Ui.VIOLET) { backup(1) }
-        transfer.btn("Back up RAM B", Ui.VIOLET) { backup(2) }
+        transfer.addView(Ui.text(ctx, syn.uppercase(), 11f, Ui.DIM, true), Ui.lp(Ui.WRAP, Ui.WRAP).apply { setMargins(m, 0, m, 0) })
+        if (pr.virus) {
+            transfer.btn("⇩ Get sound from Virus", Ui.CYAN) { Engine.requestPatch(); Ui.toast(ctx, "Asked the Virus for its current sound") }
+            transfer.btn("⇧ Send sound to Virus", Ui.CYAN) { Engine.sendPatch(); Ui.toast(ctx, "Sent \"${Engine.patch.name}\" to the Virus edit buffer") }
+            transfer.btn("Back up RAM A", Ui.VIOLET) { backup(1) }
+            transfer.btn("Back up RAM B", Ui.VIOLET) { backup(2) }
+        } else {
+            transfer.btn("⇧ Send all knobs to $syn", Ui.CYAN) { Engine.sendPatch(); Ui.toast(ctx, "Sending every parameter of \"${Engine.patch.name}\" to the $syn") }
+        }
         transfer.btn("Program change…", Ui.VIOLET) { programChange() }
 
         val lib = bar()
         lib.addView(Ui.text(ctx, "LIBRARY", 11f, Ui.DIM, true), Ui.lp(Ui.WRAP, Ui.WRAP).apply { setMargins(m, 0, m, 0) })
         lib.btn("💾 Save current", Ui.LIME) { saveCurrent() }
         lib.btn("✎ Rename current", Ui.LIME) { renameCurrent() }
-        lib.btn("Import .syx", Ui.YELLOW) {
+        lib.btn("Import $ext", Ui.YELLOW) {
             host.openDocument { uri ->
                 val n = PresetStore.import(ctx, uri, folder)
-                Ui.toast(ctx, if (n > 0) "Imported $n sound(s) into $folder" else "No Virus singles found in that file")
+                Ui.toast(ctx, if (n > 0) "Imported $n sound(s) into $folder" else "No $syn sounds found in that file")
                 refresh()
             }
         }
-        lib.btn("Export current", Ui.YELLOW) { host.createDocument(Engine.patch.name.ifBlank { "virus" } + ".syx") { PresetStore.export(ctx, it, Engine.patch); Ui.toast(ctx, "Exported") } }
-        lib.btn("Export folder as bank", Ui.YELLOW) { host.createDocument("$folder.syx") { PresetStore.exportFolder(ctx, it, folder); Ui.toast(ctx, "Exported $folder") } }
+        lib.btn("Export current", Ui.YELLOW) { host.createDocument(Engine.patch.name.ifBlank { pr.id } + ext) { PresetStore.export(ctx, it, Engine.patch); Ui.toast(ctx, "Exported") } }
+        lib.btn("Export folder as bank", Ui.YELLOW) { host.createDocument("$folder$ext") { PresetStore.exportFolder(ctx, it, folder); Ui.toast(ctx, "Exported $folder") } }
         lib.btn("New folder", Ui.ORANGE) { Ui.askText(ctx, "Folder name", "") { n -> if (n.isNotBlank()) { File(PresetStore.root(), n.trim()).mkdirs(); folder = n.trim(); refresh() } } }
 
         val gen = bar()
@@ -85,7 +92,7 @@ class PresetsScreen(ctx: Context, private val host: MainActivity) : LinearLayout
 
     private fun updateStatus() {
         val virus = Engine.midi.virusPort()?.name ?: "not connected"
-        status.text = "Current: \"${Engine.patch.name}\"   ·   Virus: $virus   ·   ${PresetStore.root().absolutePath}" +
+        status.text = "Current: \"${Engine.patch.name}\"   ·   ${Profiles.current.name}: $virus   ·   ${PresetStore.root().absolutePath}" +
             if (Engine.bankDumps > 0) "   ·   received ${Engine.bankDumps} bank sounds" else ""
     }
 
@@ -115,13 +122,13 @@ class PresetsScreen(ctx: Context, private val host: MainActivity) : LinearLayout
         push()
         Engine.loadPatch(p, true)
         updateStatus()
-        Ui.toast(context, "Loaded \"${p.name}\" and sent it to the Virus")
+        Ui.toast(context, "Loaded \"${p.name}\" and sent it to the ${Profiles.current.name}")
     }
 
     private fun menu(e: PresetStore.Entry) {
         if (entries.isEmpty()) return
         val ctx = context
-        Ui.pick(ctx, e.name, listOf("Load + send to Virus", "Overwrite with current sound", "Rename…", "Export…", "Delete")) { i ->
+        Ui.pick(ctx, e.name, listOf("Load + send to ${Profiles.current.name}", "Overwrite with current sound", "Rename…", "Export…", "Delete")) { i ->
             when (i) {
                 0 -> load(e)
                 1 -> Ui.confirm(ctx, "Replace \"${e.name}\" with the current sound?") { PresetStore.overwrite(e, Engine.patch); refresh() }
@@ -133,7 +140,7 @@ class PresetsScreen(ctx: Context, private val host: MainActivity) : LinearLayout
     }
 
     private fun saveCurrent() {
-        Ui.askText(context, "Save sound as (10 characters on the Virus)", Engine.patch.name, 10) { n ->
+        Ui.askText(context, if (Profiles.current.virus) "Save sound as (10 characters on the Virus)" else "Save sound as", Engine.patch.name, nameLen) { n ->
             if (n.isBlank()) return@askText
             if (n != Engine.patch.name) { Engine.patch.name = n; Xy.rename(n) }
             PresetStore.save(Engine.patch, folder)
@@ -144,7 +151,7 @@ class PresetsScreen(ctx: Context, private val host: MainActivity) : LinearLayout
     }
 
     private fun renameCurrent() {
-        Ui.askText(context, "Sound name (10 characters)", Engine.patch.name, 10) { n ->
+        Ui.askText(context, "Sound name", Engine.patch.name, nameLen) { n ->
             if (n.isBlank()) return@askText
             Engine.patch.name = n
             Xy.rename(n)
@@ -181,7 +188,17 @@ class PresetsScreen(ctx: Context, private val host: MainActivity) : LinearLayout
         }
     }
 
+    private val nameLen get() = if (Profiles.current.virus) 10 else 24
+
     private fun programChange() {
+        if (!Profiles.current.virus) {
+            Ui.askText(context, "Program number 1-128 (add a bank like 2:15 to send bank select first)", "1", 7) { t ->
+                val parts = t.split(':', '/', ' ').mapNotNull { it.trim().toIntOrNull() }
+                val (bank, prog) = if (parts.size >= 2) parts[0] to parts[1] else -1 to (parts.firstOrNull() ?: 1)
+                Engine.programChangeCc(prog.coerceIn(1, 128) - 1, bank)
+            }
+            return
+        }
         val banks = listOf("RAM A", "RAM B", "ROM A", "ROM B", "ROM C", "ROM D")
         Ui.pick(context, "Bank", banks) { b ->
             Ui.askText(context, "Program number 1-128", "1", 3) { t ->
