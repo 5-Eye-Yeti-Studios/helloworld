@@ -40,7 +40,7 @@ struct StudioView: View {
                     rail
                     page(block)
                 }
-                ClipBar().padding(4).background(Tv.cloth)
+                ClipBar { launcher = true }.padding(4).background(Tv.cloth)
             }
             .padding(8)
             if tuner { TunerPanel { tuner = false }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 56) }
@@ -267,9 +267,10 @@ enum SkyScene {
         let w = size.width, h = size.height, g: CGFloat = 2
         let bands: [UInt32] = [0x8FD9D1, 0x9FDED7, 0xB2E5DD, 0xC6EBE2, 0xDAF0E4, 0xF7EFDC]
         for (i, c) in bands.enumerated() { ctx.fill(Path(CGRect(x: 0, y: h * CGFloat(i) / 6, width: w, height: h / 6 + 1)), with: .color(Pal.rgb(c))) }
+        let t = t.truncatingRemainder(dividingBy: 3600)
         let speed = 0.02 + Double(y) * 0.05
         for k in 0..<3 {
-            let cx = CGFloat((Double(k) * 0.37 + t * speed * (0.6 + Double(k) * 0.2)).truncatingRemainder(dividingBy: 1.5) - 0.3) * w
+            let cx = CGFloat((Double(k) * 0.45 + t * speed * (0.6 + Double(k) * 0.2)).truncatingRemainder(dividingBy: 1.5) - 0.3) * w
             let cy = h * (0.12 + CGFloat(k) * 0.12)
             cloud(ctx, cx, cy, s: min(w, h) * 0.05)
         }

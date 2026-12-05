@@ -116,7 +116,7 @@ struct DrumGrid: View {
                         let sel = r == selected
                         ctx.fill(Path(CGRect(x: 2, y: y + 2, width: label - 4, height: rh - 4)), with: .color(sel ? (hollows ? HollowsLook.yel : MindsLook.orange) : rowColor(r).opacity(0.85)))
                         if sel { ctx.stroke(Path(CGRect(x: 2, y: y + 2, width: label - 4, height: rh - 4)), with: .color(hollows ? .white : MindsLook.cream), lineWidth: 2) }
-                        ctx.draw(Text(st.rowName(id: block, r: Int32(r))).font(Look.body(12)).foregroundColor(hollows ? .black : (sel ? MindsLook.cream : MindsLook.brownD)), at: CGPoint(x: label / 2, y: y + rh / 2))
+                        ctx.draw(Text(st.rowName(id: block, r: Int32(r))).font(Look.body(st.rowName(id: block, r: Int32(r)).count > 10 ? 10 : 12)).foregroundColor(hollows ? .black : (sel ? MindsLook.cream : MindsLook.brownD)), at: CGPoint(x: label / 2, y: y + rh / 2))
                         for col in 0..<16 {
                             let s = f0 + col
                             let x = label + CGFloat(col) * cw

@@ -7,6 +7,8 @@ import Shared
 /// Under the studio: Jam or Clips, the loop length, ● to record the block in front, and its clips
 /// (tap to play or stop; hold for more).
 struct ClipBar: View {
+    /** ➜ Launcher: opens the Clip Launcher. */
+    var launcher: () -> Void = {}
     @ObservedObject var m = StudioModel.shared
     private var s: Session { m.s }
     @State private var renaming: String?
@@ -16,15 +18,17 @@ struct ClipBar: View {
         let _ = m.tick
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
-                Key(title: s.modeIsJam ? "JAM" : "CLIPS", color: Look.purple, on: s.modeIsJam, minWidth: 64) { s.setJam(on: !s.modeIsJam) }
-                Stepper5(label: "Bars", value: "\(s.barsFor(id: block))") { d in s.setBarsFor(id: block, bars: s.barsFor(id: block) + Int32(d)) }.frame(width: 96)
-                Key(title: s.recording ? (s.recArmed ? "● COUNT" : "● REC") : "●", color: Look.red, on: s.recording, minWidth: 56) { s.recordMidi() }
+                Key(title: s.modeIsJam ? "Jam" : "Clips", color: Pal.aqua, on: s.modeIsJam, minWidth: 64) { s.setJam(on: !s.modeIsJam) }
+                Stepper5(label: "Clip length", value: "\(s.barsFor(id: block)) bar" + (s.barsFor(id: block) > 1 ? "s" : "")) { d in s.setBarsFor(id: block, bars: s.barsFor(id: block) + Int32(d)) }.frame(width: 110)
+                Key(title: s.recording ? (s.recArmed ? "● Count-in…" : "■ Stop") : "● Record clip", color: Look.red, on: s.recording, minWidth: 56) { s.recordMidi() }
                 if s.modeIsJam {
                     ForEach(s.jamLoopIds(), id: \.self) { id in item(id) }
                     if !s.jamLoopIds().isEmpty { Key(title: "CLEAR JAM", color: Look.red) { s.clearJam() } }
                 } else {
                     ForEach(s.clipIdsFor(id: block), id: \.self) { id in item(id) }
+                    if s.clipIdsFor(id: block).isEmpty { Text("No clips yet: ● Record clip").font(Look.body(14)).foregroundColor(Pal.brownD).padding(.horizontal, 10).frame(minHeight: 38).pixelBox(Pal.paper) }
                 }
+                Key(title: "➜ Launcher", color: Look.yellow) { launcher() }
             }
         }
         .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
@@ -36,9 +40,9 @@ struct ClipBar: View {
     private func item(_ id: String) -> some View {
         let playing = s.isPlaying(id: id)
         let title = s.nameOf(id: id) + (s.inLauncher(id: id) ? " ➜" : "")
-        return Text(title).font(Look.body(13)).foregroundColor(playing ? .white : Look.ink).lineLimit(1)
+        return Text(title).font(Look.body(13)).foregroundColor(playing ? Pal.cream : Pal.brownD).lineLimit(1)
             .padding(.horizontal, 10).frame(minHeight: 38)
-            .plate(playing ? Look.green : (s.isSelected(id: id) ? Look.hi : Look.face))
+            .pixelBox(playing ? Pal.accent(block) : (s.isSelected(id: id) ? Pal.paper : Pal.cream))
             .onTapGesture { s.toggleClip(id: id); s.selectClipId(id: id) }
             .contextMenu {
                 if s.isJam(id: id) { Button("Keep it (into the Clip Launcher)") { s.keepLoop(id: id) } }

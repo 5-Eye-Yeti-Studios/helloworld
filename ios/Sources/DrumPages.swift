@@ -59,7 +59,7 @@ struct PagingBar: View {
     let len: () -> Int
     let play: () -> Int
     let setLen: (Int) -> Void
-    var face: Color = Look.face
+    var face: Color = Pal.cream
     @State private var choosing = false
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { _ in
