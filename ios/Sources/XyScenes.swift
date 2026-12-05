@@ -1,4 +1,5 @@
 import SwiftUI
+import Shared
 
 /// The XY pad pictures for Reflections (a pond), Leaves (a branching tree), Bumble (a bee over the meadow)
 /// and Pickup (a truck's dashboard at dusk), drawn as on Android. Each keeps a little state (ripples,
