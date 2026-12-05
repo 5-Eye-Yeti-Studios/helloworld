@@ -96,11 +96,18 @@ class Btn(c: Context, var text: String, var accent: Int = Pal.ORANGE, private va
     /** The label, always whole: one line (down to 11sp), else its symbol, else two lines, else smaller still. */
     private fun drawLabel(c: Canvas, room: Float) {
         val cx = width / 2f; val cy = height / 2f
+        // a symbol label (♫, ●, ■, ✕, ≡…) scales with the button, like an icon
+        if (text.isNotEmpty() && text.length <= 3 && text.none { it.isLetterOrDigit() }) {
+            textP.textSize = minOf(height * 0.55f, room * 0.9f).coerceAtLeast(Px.dp(10f))
+            while (textP.measureText(text) > room && textP.textSize > Px.dp(8f)) textP.textSize -= Px.dp(0.5f)
+            c.textCentered(text, cx, cy, textP); return
+        }
         fun fits(s: String, sp: Float): Boolean { textP.textSize = Px.dp(sp); return textP.measureText(s) <= room }
         var sp = 14f
         while (sp > 11f && !fits(text, sp)) sp -= 0.5f
         if (fits(text, sp)) { c.textCentered(text, cx, cy, textP); return }
-        shortForm()?.let { s -> if (fits(s, 14f) || fits(s, 11f)) { c.textCentered(s, cx, cy, textP); return } }
+        shortForm()?.let { s -> textP.textSize = minOf(height * 0.55f, room * 0.9f).coerceAtLeast(Px.dp(10f)); if (textP.measureText(s) <= room) { c.textCentered(s, cx, cy, textP); return } }
+        if (Abbrev.isMusic(text)) { textP.textSize = Px.dp(14f); c.textFit(text, cx, cy, room, textP); return }
         // an abbreviation or symbol on one line reads better than two cramped lines
         fits(text, 12f)
         Abbrev.shorten(text) { textP.measureText(it) <= room }?.let { s -> c.textCentered(s, cx, cy, textP); return }

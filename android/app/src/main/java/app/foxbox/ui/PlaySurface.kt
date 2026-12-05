@@ -89,7 +89,7 @@ class ChordButtons(c: Context) : PixelView(c) {
             // long palette chords (Dm7(♭5,♭9,add11)…) shrink to fit beside the numeral, never over it
             val room = width - Px.dp(12f) - (tabW + Px.dp(8f) + roman.measureText(ch.roman) + Px.dp(8f))
             name.textSize = Px.dp(18f)
-            while (name.measureText(ch.name) > room && name.textSize > Px.dp(8f)) name.textSize -= Px.dp(0.5f)
+            while (name.measureText(ch.name) > room && name.textSize > Px.dp(5.5f)) name.textSize -= Px.dp(0.25f)
             c.drawText(ch.name, width - Px.dp(12f), t + rh / 2 + name.textSize / 3f, name)
             name.textSize = Px.dp(18f)
         }

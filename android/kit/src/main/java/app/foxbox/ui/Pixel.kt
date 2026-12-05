@@ -194,6 +194,12 @@ fun fitText(s: String, maxW: Float, p: Paint, minSp: Float = 8.5f): String {
     val soft = maxOf(min, p.textSize * 0.8f)
     while (p.measureText(s) > maxW && p.textSize > soft) p.textSize = maxOf(soft, p.textSize - Px.dp(0.5f))
     if (p.measureText(s) <= maxW) return s
+    // music (chord names, notes, numerals) is never shortened: it only shrinks, further if it must
+    if (Abbrev.isMusic(s)) {
+        val floor = Px.dp(5.5f)
+        while (p.measureText(s) > maxW && p.textSize > floor) p.textSize = maxOf(floor, p.textSize - Px.dp(0.25f))
+        return s
+    }
     Abbrev.shorten(s) { p.measureText(it) <= maxW }?.let { return it }
     while (p.measureText(s) > maxW && p.textSize > min) p.textSize = maxOf(min, p.textSize - Px.dp(0.5f))
     if (p.measureText(s) <= maxW) return s
@@ -236,8 +242,13 @@ object Abbrev {
     )
     private val SMALL = setOf("the", "a", "an", "of", "it", "to", "and", "into", "on", "in", "for", "with")
 
-    /** The longest short form of `s` that fits, or null if none does. */
+    private val MUSIC = Regex("^(?:[A-G][♭♯#b]?(?:maj|min|m(?![a-z])|dim|aug|sus|add|°|ø|\\+|\\d|\\(|/|$)|[♭♯]?(?:i{1,3}|iv|vi{0,2}|vii|I{1,3}|IV|VI{0,2}|VII)(?:°|ø|\\+|\\d|$))")
+    /** A chord name, note or Roman numeral: these keep every character (they only shrink). */
+    fun isMusic(s: String) = MUSIC.containsMatchIn(s.trim())
+
+    /** The longest short form of `s` that fits, or null if none does (never for music). */
     fun shorten(s: String, fits: (String) -> Boolean): String? {
+        if (isMusic(s)) return null
         PHRASES[s.trim()]?.let { if (fits(it)) return it }
         val words = s.split(' ').toMutableList()
         fun join() = words.filter { it.isNotEmpty() }.joinToString(" ")
@@ -250,7 +261,7 @@ object Abbrev {
         }
         for (i in words.indices) if (key(words[i]) in SMALL) { words[i] = ""; val t = join(); if (t.isNotEmpty() && fits(t)) return t }
         // last resort before "…": vowels out of long words (Brightness → Brghtnss)
-        for (i in words.indices) if (words[i].length > 4) {
+        for (i in words.indices) if (words[i].length > 4 && words[i].all { it.isLetter() }) {
             words[i] = words[i].first() + words[i].drop(1).filter { it.lowercaseChar() !in "aeiou" }
             val t = join(); if (fits(t)) return t
         }
