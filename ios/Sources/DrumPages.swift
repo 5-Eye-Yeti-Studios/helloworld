@@ -198,7 +198,7 @@ struct HollowsPage: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 4) {
                     Text("INSTRUMENT").font(Look.head(9)).foregroundColor(HollowsLook.yel).frame(maxWidth: .infinity, alignment: .leading)
-                    key("▶ " + name, on: true) { hitDrum("hollows", selected) }
+                    key("▶\u{FE0E} " + name, on: true) { hitDrum("hollows", selected) }
                     key("Sound design…") { design = true }
                     Menu {
                         ForEach(0..<8, id: \.self) { i in
@@ -388,7 +388,7 @@ struct MindsPage: View {
                 Key(title: "Latch", color: Look.yellow, on: st.latch(id: "minds"), minWidth: 70) { st.setLatch(id: "minds", on: !st.latch(id: "minds")); m.s.save(); tick += 1 }
             }
             HStack(spacing: 4) {
-                if let g = knobs.first { ParamKnob(block: "minds", pid: g, color: Look.red, tick: tick) }
+                if let g = knobs.first { ParamKnob(block: "minds", pid: g, color: Look.red, tick: tick, dark: true) }
                 VStack(spacing: 4) {
                     Key(title: "New layer", color: Look.green, wide: true) { st.mindsNewLayer(); m.s.save(); tick += 1 }
                     HStack(spacing: 4) {
@@ -397,10 +397,10 @@ struct MindsPage: View {
                     }
                 }
             }
-            HStack(spacing: 4) { ForEach(Array(knobs.dropFirst().enumerated()), id: \.offset) { k, pid in ParamKnob(block: "minds", pid: pid, color: k == 0 ? Look.red : Look.green, tick: tick) } }
+            HStack(spacing: 4) { ForEach(Array(knobs.dropFirst().enumerated()), id: \.offset) { k, pid in ParamKnob(block: "minds", pid: pid, color: k == 0 ? Look.red : Look.green, tick: tick, dark: true) } }
             VStack(spacing: 6) {
                 Text("DRUM").font(Look.head(9)).foregroundColor(Look.red).frame(maxWidth: .infinity, alignment: .leading)
-                Key(title: "▶ " + st.rowName(id: "minds", r: Int32(selected)), color: Look.red, on: true, wide: true) { hitDrum("minds", selected) }
+                Key(title: "▶\u{FE0E} " + st.rowName(id: "minds", r: Int32(selected)), color: Look.red, on: true, wide: true) { hitDrum("minds", selected) }
                 Key(title: "Sound design…", color: Look.purple, wide: true) { design = true }
                 Spacer(minLength: 0)
             }
