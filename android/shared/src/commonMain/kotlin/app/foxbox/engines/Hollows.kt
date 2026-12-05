@@ -529,7 +529,7 @@ class Hollows : Engine("hollows", "Hollows") {
         for (b in bodies) if (b.active) { b.render(bufL, bufR, sendL, sendR, m, drive, kitPrev, kitPrevN); act++ }
         activeVoices = act
         // the room: early reflections from what each instrument sends
-        val size = 0.5f + roomSize.value * 1.6f; val rl = roomLevel.value * 0.55f
+        val size = 0.5f + v(roomSize) * 1.6f; val rl = v(roomLevel) * 0.55f
         for (k in 0 until m) {
             roomL[roomW] = sendL[k]; roomR[roomW] = sendR[k]
             var el = 0f; var er = 0f
@@ -638,9 +638,9 @@ class Hollows : Engine("hollows", "Hollows") {
             if (altK == 2) pos = 0.05f        // the bell
             if (altK == 3) pos = 0.95f        // the edge
             val bright = sl.bright.value
-            val ring = sl.decay.value * kitDamp.value
+            val ring = sl.decay.value * v(kitDamp)
             val muffle = sl.muffle.value
-            f0 = mtof((note ?: sl.note.value) + kitTune.value)
+            f0 = mtof((note ?: sl.note.value) + v(kitTune))
             level = sl.level.value; mic = sl.mic.value; sympathy = sl.sympathy.value
             bodyLvl = sl.bodyLvl.value; into = sl.into.value; grit = sl.grit.value; crush = sl.crush.value
             crushQ = if (crush > 0.01f) 2f.pow(14f - crush * 11f) else 0f

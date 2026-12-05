@@ -516,10 +516,12 @@ class XyPad(c: Context, private val themeId: String, private val pickAxis: (XySt
             }
         }
         override fun marker(c: Canvas, x: Float, y: Float, t: Float) {
-            // a firefly: a yellow glow that pulses
-            val g = Px.u; val k = 0.6f + 0.4f * sin(t * 6)
-            c.fill(x - g * 2, y - g * 2, x + g * 2, y + g * 2, Pal.alpha(YEL, 0.25f * k))
-            c.fill(x - g, y - g, x + g, y + g, YEL)
+            // the little ghost (Hollows' own icon), bobbing gently over the water with a faint yellow glow
+            val g = Px.u; val k = 0.6f + 0.4f * sin(t * 3)
+            val bob = sin(t * 2.2f) * g * 1.5f
+            val sc = maxOf(1f, kotlin.math.floor(Px.dp(22f) / Iso.iconGhost.h))
+            c.fill(x - g * 6, y - g * 6 + bob, x + g * 6, y + g * 6 + bob, Pal.alpha(YEL, 0.12f * k))
+            c.spriteCentered(Iso.iconGhost, x, y + bob, sc, flip = sin(t * 0.7f) < 0f, alpha = 235)
         }
     }
 

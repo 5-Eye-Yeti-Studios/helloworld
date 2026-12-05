@@ -158,7 +158,7 @@ object Audio {
             val bl = laneL[idx]; val br = laneR[idx]
             bl.fill(0f, 0, n); br.fill(0f, 0, n)
             e.render(bl, br, n)
-            val v = e.volume.value; val key = keyBuf[idx]
+            val v = e.v(e.volume); val key = keyBuf[idx]
             for (i in 0 until n) key[i] = (bl[i] + br[i]) * 0.5f * v
             keyLive[idx] = true
         }
@@ -197,7 +197,7 @@ object Audio {
             val eL = laneL[idx]; val eR = laneR[idx]
             val fx = laneFx[idx]
             if (fx.active) fx.process(eL, eR, n, keyFor(fx.compKey), keyFor(fx.bandKey), bpm, tk, mask) else fx.wraith.idle()
-            val v = e.volume.value; val s = e.reverb.value * v
+            val v = e.v(e.volume); val s = e.v(e.reverb) * v
             // Blocks tied to a daisy chain go through that chain's flower.
             val c = routes[e.id] ?: -1
             val dl = if (c >= 0 && chains[c] != null) chL[c] else mixL
