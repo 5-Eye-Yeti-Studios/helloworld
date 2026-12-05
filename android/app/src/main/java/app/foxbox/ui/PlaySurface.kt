@@ -132,7 +132,8 @@ class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
     // strum mode
     private val lastX = HashMap<Int, Float>()
     private val ringing = HashSet<Int>()
-    private val plucked = FloatArray(16)
+    // one per string: a chord's notes in three octaves (palette chords can have up to 8 notes, so 24 strings or more)
+    private val plucked = FloatArray(64)
     private var strumDegree: Int? = null
 
     init {
@@ -193,7 +194,7 @@ class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
         c.textCentered("Strum ${ch.name}", w / 2, Px.dp(16f), tileText)
         for (i in s.indices) {
             val x = sw * (i + 0.5f)
-            val age = now - plucked[i]
+            val age = now - plucked.getOrElse(i) { 0f }
             val amp = if (age < 0.6f) (1 - age / 0.6f) * Px.dp(6f) else 0f
             val root = Studio.isRoot(s[i])
             val col = noteColor(s[i])
@@ -227,7 +228,7 @@ class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
         val key = 0x11000000 + i
         if (i in ringing) Studio.noteOff(e, key)
         Studio.noteOn(e, key, note, vel); ringing += i
-        plucked[i] = System.nanoTime() / 1e9f
+        if (i in plucked.indices) plucked[i] = System.nanoTime() / 1e9f
     }
 
     @SuppressLint("ClickableViewAccessibility")
