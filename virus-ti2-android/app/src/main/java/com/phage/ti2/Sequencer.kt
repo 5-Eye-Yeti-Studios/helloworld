@@ -1,6 +1,5 @@
 package com.phage.ti2
 
-import android.os.Process
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -73,92 +72,83 @@ object SequenceStore {
 }
 
 /**
- * Plays the current sequence to the Virus. Notes are timestamped a little ahead so
- * Android's MIDI scheduler delivers them on time even if this thread wakes late.
+ * Plays the current sequence to the instrument in front, in time with the [Transport]
+ * (which owns tempo, MIDI clock and play/stop). Notes are timestamped ahead so Android's
+ * MIDI scheduler delivers them on time even if the transport thread wakes late.
  */
 object Sequencer {
     val seq = Sequence.demo()
+    /** Running: steps play whenever the transport does. */
     @Volatile var playing = false
         private set
     @Volatile var currentStep = -1
-    var sendClock = true
     val listeners = ArrayList<() -> Unit>()
-    private var thread: Thread? = null
     private val held = ArrayList<Pair<Int, Long>>() // note, off time
+    @Volatile private var startTick = 0L
 
     fun start() {
         if (playing) return
+        startTick = if (Transport.playing) Transport.nextBar(Transport.tick + 1) else 0L
         playing = true
-        thread = Thread({ run() }, "sequencer").apply { start() }
+        if (!Transport.playing) Transport.start()
         notifyUi()
     }
 
     fun stop() {
+        if (!playing) return
         playing = false
-        thread?.join(300)
-        thread = null
-        // Note-ons can still be waiting up to the look-ahead (30 ms) in the send queue, so the
+        // Note-ons can still be waiting up to the look-ahead in the send queue, so the
         // note-offs are timed after them; sending them "now" left those notes hanging.
-        val after = System.nanoTime() + 45_000_000L
-        synchronized(held) { held.forEach { Engine.noteOff(it.first, after); Engine.fireNote(it.first, 0, false, false) }; held.clear() }
-        if (sendClock) Engine.send(byteArrayOf(0xFC.toByte()))
+        releaseAll(System.nanoTime() + 45_000_000L)
         currentStep = -1
+        // nothing else running: stop the clock too
+        if (Transport.playing && !Clips.anyPlaying() && !DrumSeq.enabled && !Recorder.busy) Transport.stop()
         notifyUi()
     }
 
     fun toggle() { if (playing) stop() else start() }
 
+    fun onTransportStop(after: Long) {
+        releaseAll(after)
+        if (playing) { playing = false; currentStep = -1; notifyUi() }
+    }
+
+    private fun releaseAll(after: Long) {
+        synchronized(held) { held.forEach { Engine.noteOff(it.first, after); Engine.fireNote(it.first, 0, false, false) }; held.clear() }
+    }
+
     private fun notifyUi() { Engine.main.post { listeners.toList().forEach { it() } } }
 
     private fun ms(at: Long) = ((at - System.nanoTime()) / 1_000_000).coerceAtLeast(0)
 
-    private fun run() {
-        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-        val lookahead = 30_000_000L
-        var t = System.nanoTime() + lookahead
-        var step = 0
-        if (sendClock) Engine.send(byteArrayOf(0xFA.toByte()), t)
-        var nextClock = t
-        while (playing) {
-            val s = seq
-            val sixteenth = (60_000_000_000.0 / s.bpm / 4).toLong()
-            val stepNs = sixteenth shl s.rate
-            val len = s.length
-            val i = step % len
-            val at = t
-            while (playing && System.nanoTime() < at - lookahead) {
-                val now = System.nanoTime()
-                while (sendClock && nextClock <= now + lookahead) {
-                    Engine.send(byteArrayOf(0xF8.toByte()), nextClock)
-                    nextClock += sixteenth / 6
-                }
-                flushOffs(now + lookahead)
-                Thread.sleep(1)
+    /** Transport thread, every tick. */
+    fun onTick(t: Long, at: Long) {
+        if (!playing || t < startTick) return
+        val s = seq
+        val stepTicks = 24L shl s.rate
+        if ((t - startTick) % stepTicks != 0L) return
+        val i = (((t - startTick) / stepTicks) % s.length).toInt()
+        val stepNs = Transport.stepNs shl s.rate
+        val st = s.steps[i]
+        if (st.on) {
+            val n = s.noteFor(st.degree).coerceIn(0, 127)
+            val vel = if (st.accent) 127 else 92
+            // a slide starts the next note before this one ends (legato)
+            val gate = if (st.slide) 1.05f else s.gate
+            val offAt = at + (stepNs * gate).toLong()
+            synchronized(held) {
+                // retriggering the same pitch: end the old note first
+                val it = held.iterator()
+                while (it.hasNext()) { val (hn, _) = it.next(); if (hn == n) { Engine.noteOff(hn, at - 1); Engine.main.post { Engine.fireNote(hn, 0, false, false) }; it.remove() } }
+                held.add(n to offAt)
             }
-            if (!playing) break
-            val st = s.steps[i]
-            if (st.on) {
-                val n = s.noteFor(st.degree).coerceIn(0, 127)
-                val vel = if (st.accent) 127 else 92
-                // a slide starts the next note before this one ends (legato on the Virus)
-                val gate = if (st.slide) 1.05f else s.gate
-                val offAt = at + (stepNs * gate).toLong()
-                synchronized(held) {
-                    // retriggering the same pitch: end the old note first
-                    val it = held.iterator()
-                    while (it.hasNext()) { val (hn, _) = it.next(); if (hn == n) { Engine.noteOff(hn, at - 1); Engine.main.post { Engine.fireNote(hn, 0, false, false) }; it.remove() } }
-                    held.add(n to offAt)
-                }
-                Engine.noteOn(n, vel, at)
-                Engine.main.postDelayed({ Engine.fireNote(n, vel, true, false) }, ms(at))
-            }
-            Engine.main.postDelayed({ if (playing) { currentStep = i; listeners.toList().forEach { it() } } }, ms(at))
-            t += stepNs
-            step++
+            Engine.noteOn(n, vel, at)
+            Engine.main.postDelayed({ Engine.fireNote(n, vel, true, false) }, ms(at))
         }
+        Engine.main.postDelayed({ if (playing) { currentStep = i; listeners.toList().forEach { it() } } }, ms(at))
     }
 
-    private fun flushOffs(until: Long) {
+    fun flushOffs(until: Long) {
         synchronized(held) {
             val it = held.iterator()
             while (it.hasNext()) {

@@ -104,6 +104,14 @@ object Xy : Engine.ParamListener, Engine.PatchListener, Engine.XyAxisListener {
         if (config.mode == XyMode.SIMPLE) { px = 0f; py = 1f } else { px = 0.5f; py = 0.5f }
     }
 
+    /** Put a whole setup on the pad (an XY preset); parameters already in the folder stay there. */
+    fun applyPreset(c: XyConfig) {
+        for (k in config.folder) if (!c.folder.contains(k)) c.folder.add(k)
+        config = c
+        resetPosition()
+        changed()
+    }
+
     fun addToFolder(key: Int): Boolean {
         if (config.folder.contains(key)) return false
         config.folder.add(key)

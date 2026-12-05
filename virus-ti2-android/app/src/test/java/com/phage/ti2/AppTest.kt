@@ -180,15 +180,15 @@ class AppTest {
         shoot(root, "11b_setup_audio")
 
         // controller CC 74 (plug-and-play) -> cutoff
-        val m = Engine::class.java.getDeclaredMethod("handleCc", Int::class.java, Int::class.java, Int::class.java, Byte::class.java)
+        val m = Engine::class.java.getDeclaredMethod("handleCc", Int::class.java, Int::class.java, Int::class.java, Byte::class.java, Int::class.java)
         m.isAccessible = true
-        m.invoke(Engine, 74, 0, 10, 0xB0.toByte())
+        m.invoke(Engine, 74, 0, 10, 0xB0.toByte(), 0)
         ShadowLooper.idleMainLooper()
         assertEquals(Params.byName("Cutoff")!!.fromNorm(10 / 127f), Engine.patch[Params.byName("Cutoff")!!.key])
         // learn: tap target then move CC 50
         Engine.learnMode = true
         Engine.learnTap(Target.XyX)
-        m.invoke(Engine, 50, 0, 100, 0xB0.toByte())
+        m.invoke(Engine, 50, 0, 100, 0xB0.toByte(), 0)
         ShadowLooper.idleMainLooper()
         assertEquals(Target.XyX, Engine.map.find(50, 0)!!.target)
         ctl.pause().stop().destroy()
@@ -196,7 +196,7 @@ class AppTest {
 
     @Test
     fun hardwareProfiles() {
-        for (pr in listOf(Profiles.ULTRANOVA, Profiles.MICROFREAK, Profiles.GENERIC)) {
+        for (pr in listOf(Profiles.ULTRANOVA, Profiles.MICROFREAK, Profiles.VOLCA_KEYS, Profiles.AIRA_S1, Profiles.VOLCA_DRUM, Profiles.GENERIC)) {
             val ctl = launch(pr)
             val a = ctl.get()
             val root = a.window.decorView
@@ -204,7 +204,9 @@ class AppTest {
             assertEquals(pr.asset, Params.asset)
             // every parameter is sent as a CC or an NRPN, and their numbers are unique
             for (d in Params.all) assertTrue(d.name, d.cc >= 0 || d.nrLsb >= 0)
-            assertEquals(Params.all.size, Params.all.map { if (it.cc >= 0) it.cc else 1000 + it.nrMsb * 128 + it.nrLsb }.toSet().size)
+            assertEquals(Params.all.size, Params.all.map { it.chOffset * 100000 + if (it.cc >= 0) it.cc else 1000 + it.nrMsb * 128 + it.nrLsb }.toSet().size)
+            // every factory XY preset names real parameters of this instrument
+            for (x in XyPresets.factory(pr)) for (n in x.params()) assertNotNull("${pr.id} ${x.name}: $n", Params.byName(n))
             for (n in pr.macros + listOf(pr.xyX, pr.xyY)) assertNotNull(n, Params.byName(n))
             // generated sounds stay in range and survive the JSON preset format
             for (s in PresetGenerator.STYLES) {
@@ -221,7 +223,7 @@ class AppTest {
             // the synth turning its own knob moves ours (CC, and NRPN for the UltraNova)
             val fromSynth = Engine::class.java.getDeclaredMethod("fromSynth", ByteArray::class.java).apply { isAccessible = true }
             val cutoff = Params.byName(pr.xyX)!!
-            fromSynth.invoke(Engine, byteArrayOf(0xB0.toByte(), cutoff.cc.toByte(), 33))
+            fromSynth.invoke(Engine, byteArrayOf((0xB0 or Engine.channel).toByte(), cutoff.cc.toByte(), 33))
             ShadowLooper.idleMainLooper()
             assertEquals(33, Engine.patch[cutoff.key])
 
@@ -235,6 +237,7 @@ class AppTest {
             a.showFullscreenXy(true); shoot(root, "p_${shortId}_6_xy"); a.showFullscreenXy(false)
             ctl.pause().stop().destroy()
         }
+        for (pr in Profiles.all) assertTrue(pr.id, XyPresets.factory(pr).size >= 3)
         // UltraNova details from Novation's chart
         launch(Profiles.ULTRANOVA).also { ctl ->
             val f1 = Params.byName("Filter1 Frequency")!!
@@ -257,6 +260,145 @@ class AppTest {
             assertEquals("Karplus Str", t.format(t.fromNorm(4 / 21f)))
             assertTrue(t.values!!.contains(30))
             ctl.pause().stop().destroy()
+        }
+        launch(Profiles.VIRUS).pause().stop().destroy()
+    }
+
+    private fun waitFor(ms: Long, cond: () -> Boolean) {
+        val end = System.currentTimeMillis() + ms
+        while (!cond()) { assertTrue("timed out", System.currentTimeMillis() < end); Thread.sleep(5) }
+    }
+
+    /** Messages that went out, by instrument (MidiHub has no ports under Robolectric). */
+    private fun captureOut(): ArrayList<Pair<String, ByteArray>> {
+        val out = ArrayList<Pair<String, ByteArray>>()
+        Rack.tap = { p, m -> synchronized(out) { out.add(p.id to m) } }
+        return out
+    }
+
+    @Test
+    fun rackTransportRecorderClipsDrums() {
+        val ctl = launch(Profiles.ULTRANOVA)
+        val a = ctl.get()
+        val root = a.window.decorView
+        // the rail: add instruments, each with its own channel
+        Rack.add(Profiles.VOLCA_DRUM); Rack.add(Profiles.AIRA_S1); Rack.add(Profiles.VOLCA_KEYS)
+        assertEquals(listOf("ultranova", "volcadrum", "s1", "volcakeys"), Rack.profiles().map { it.id }.filter { it in setOf("ultranova", "volcadrum", "s1", "volcakeys") })
+        assertEquals(2, Rack.channel(Profiles.AIRA_S1))
+        Rack.setChannel(Profiles.VOLCA_KEYS, 5)
+        Rack.setClockOut(Profiles.AIRA_S1, true)
+        ShadowLooper.idleMainLooper()
+        shoot(root, "r_1_rail")
+        val out = captureOut()
+        // channel messages are moved to the instrument's channel
+        Rack.sendTo(Profiles.VOLCA_KEYS, byteArrayOf(0x90.toByte(), 60, 100))
+        Rack.sendTo(Profiles.VOLCA_DRUM, byteArrayOf(0x90.toByte(), 60, 100), chRel = 3)
+        assertEquals(0x95, out[0].second[0].toInt() and 0xff)
+        assertEquals(0x93, out[1].second[0].toInt() and 0xff)
+        out.clear()
+
+        // transport: 4 beats of clock, start, and the metronome
+        Transport.bpm = 240f
+        val clicks = Metronome.scheduled
+        Transport.start()
+        Thread.sleep(600)
+        assertTrue(Transport.tick > Transport.PPQN)
+        assertTrue(Metronome.scheduled > clicks)
+        val clock = synchronized(out) { out.filter { it.first == "s1" && (it.second[0].toInt() and 0xff) == 0xF8 }.size }
+        assertTrue("clock $clock", clock >= 24)
+        assertTrue(synchronized(out) { out.any { it.first == "s1" && (it.second[0].toInt() and 0xff) == 0xFA } })
+        assertTrue(synchronized(out) { out.none { it.first == "volcakeys" && (it.second[0].toInt() and 0xff) == 0xF8 } })
+        Transport.stop()
+        assertTrue(synchronized(out) { out.any { it.first == "s1" && (it.second[0].toInt() and 0xff) == 0xFC } })
+
+        // record one bar on the UltraNova: notes and a knob move end up in a clip
+        Recorder.bars = 1
+        Recorder.arm()
+        assertTrue(Transport.playing && Transport.tick < 0) // count-in
+        waitFor(4000) { Recorder.recording }
+        Thread.sleep(60) // recording starts with the look-ahead; play on the beat
+        Engine.noteOn(64, 100); Thread.sleep(80); Engine.noteOff(64)
+        Engine.noteOn(67, 90) // still held at the end: the recorder ends it
+        Engine.setParam(Params.byName("Filter1 Frequency")!!.key, 40, Source.XY)
+        Thread.sleep(50)
+        val before = Clips.clips.size
+        waitFor(4000) { !Recorder.busy }
+        ShadowLooper.idleMainLooper()
+        assertEquals(before + 1, Clips.clips.size)
+        val clip = Recorder.lastClip!!
+        assertEquals("ultranova", clip.profileId)
+        assertEquals(1, clip.bars)
+        assertEquals(2, clip.noteCount)
+        assertTrue(clip.events.any { (it.data[0].toInt() and 0xF0) == 0xB0 && it.data[1].toInt() == 74 })
+        assertEquals(2, clip.events.count { (it.data[0].toInt() and 0xF0) == 0x80 })
+        // it plays straight away, looping
+        Thread.sleep(150)
+        assertTrue(Clips.isPlaying(clip))
+        out.clear()
+        Thread.sleep(1100)
+        assertTrue(synchronized(out) { out.any { it.first == "ultranova" && (it.second[0].toInt() and 0xF0) == 0x90 } })
+        a.show(4); ShadowLooper.idleMainLooper(); shoot(root, "r_2_clips")
+        Transport.stop()
+        assertTrue(!Clips.anyPlaying() || Clips.playingFor(Profiles.ULTRANOVA) != null)
+        Clips.stopAll(); ShadowLooper.idleMainLooper()
+        assertTrue(!Clips.anyPlaying())
+        // clips survive a restart
+        val n = Clips.clips.size
+        Clips.clips.clear()
+        val f = Clips::class.java.getDeclaredField("loaded").apply { isAccessible = true }; f.set(Clips, false)
+        Clips.load()
+        assertEquals(n, Clips.clips.size)
+        assertEquals(clip.events.size, Clips.clips.first { it.id == clip.id }.events.size)
+        ctl.pause().stop().destroy()
+
+        // the volca drum page: grid, pads, melodic parts
+        val ctl2 = launch(Profiles.VOLCA_DRUM)
+        val a2 = ctl2.get(); val root2 = a2.window.decorView
+        a2.show(1); ShadowLooper.idleMainLooper()
+        assertNotNull(find(root2) { it is DrumScreen })
+        shoot(root2, "d_1_grid")
+        DrumSeq.pattern.length = 128
+        assertEquals(128, DrumSeq.pattern.toJson().getJSONArray("vel").getJSONArray(0).length())
+        DrumSeq.pattern.length = 16
+        out.clear()
+        DrumSeq.trigger(4, 100)
+        assertEquals(0x94, out.last().second[0].toInt() and 0xff)
+        DrumSeq.setMelodic(2, true); DrumSeq.keysPart = 2
+        out.clear()
+        DrumSeq.fromKeys(72, 100)
+        val cc = out.first { (it.second[0].toInt() and 0xF0) == 0xB0 }.second
+        assertEquals(0xB2, cc[0].toInt() and 0xff); assertEquals(28, cc[1].toInt()); assertEquals(DrumSeq.pitchFor(72), cc[2].toInt())
+        assertTrue(out.any { (it.second[0].toInt() and 0xff) == 0x92 })
+        // sequencer: 16 steps at 240 BPM = 1 s; the demo pattern hits on step 0
+        out.clear()
+        val t0 = DrumSeq.triggers
+        DrumSeq.start()
+        Thread.sleep(700)
+        assertTrue(DrumSeq.triggers > t0)
+        DrumSeq.stop(); ShadowLooper.idleMainLooper()
+        assertTrue(!Transport.playing)
+        (find(root2) { it is Button && it.text.toString() == "GRID" } as Button).performClick()
+        ShadowLooper.idleMainLooper(); shoot(root2, "d_2_pads")
+        // every drum part's knobs are a tab of their own, on its own channel
+        val p6 = Params.byName("P6 Pitch")!!
+        assertEquals(5, p6.chOffset)
+        assertEquals(0xB5, Engine.ccMessages(p6, 10)[0][0].toInt() and 0xff)
+        DrumSeq.setMelodic(2, false)
+        a2.show(3); ShadowLooper.idleMainLooper(); shoot(root2, "d_3_setup")
+        // XY presets
+        XyPresets.apply(XyPresets.factory().first { it.name == "Waveguide Space" })
+        assertEquals(Params.byName("WG Decay")!!.key, Xy.config.x.key)
+        XyPresets.saveUser("Test XY")
+        assertTrue(XyPresets.userNames().contains("Test XY"))
+        Xy.config.x.key = -1
+        XyPresets.applyUser("Test XY")
+        assertEquals(Params.byName("WG Decay")!!.key, Xy.config.x.key)
+        Rack.tap = null
+        ctl2.pause().stop().destroy()
+
+        // S-1 and volca keys pages
+        for (pr in listOf(Profiles.AIRA_S1, Profiles.VOLCA_KEYS)) {
+            val c = launch(pr); c.get().show(1); ShadowLooper.idleMainLooper(); shoot(c.get().window.decorView, "k_${pr.id}_play"); c.pause().stop().destroy()
         }
         launch(Profiles.VIRUS).pause().stop().destroy()
     }

@@ -33,6 +33,8 @@ class ParamDef(
     /** NRPN number (MSB, LSB) this parameter is sent as (CC profiles), or -1. */
     var nrMsb = -1
     var nrLsb = -1
+    /** Sent this many channels above the synth's channel (the volca drum's parts: 0..5). */
+    var chOffset = 0
     /** Shown value = stored value - [offset] (64 puts 0 at the centre of a bipolar knob). */
     var offset = 0
     /** Range the preset generator draws from (CC profiles); null = leave at default. */
@@ -157,6 +159,7 @@ object Params {
             d.cc = o.optInt("cc", -1)
             o.optJSONArray("nr")?.let { d.nrMsb = it.getInt(0); d.nrLsb = it.getInt(1) }
             d.offset = o.optInt("o", 0)
+            d.chOffset = o.optInt("ch", 0)
             o.optJSONArray("g")?.let { d.genLo = it.getInt(0); d.genHi = it.getInt(1) }
             if (d.listName.isNotEmpty() && lists.has(d.listName)) {
                 val l = lists.get(d.listName)

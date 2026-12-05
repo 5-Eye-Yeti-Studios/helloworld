@@ -18,7 +18,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 
-class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener {
+class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener, RailView.Host {
     private lateinit var root: FrameLayout
     private lateinit var content: FrameLayout
     private lateinit var patchName: TextView
@@ -30,6 +30,9 @@ class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener {
     private var perform: PerformScreen? = null
     private var presets: PresetsScreen? = null
     private var setup: SetupScreen? = null
+    private var drum: DrumScreen? = null
+    private var clipsScreen: ClipScreen? = null
+    private lateinit var rail: RailView
     private var full: XyFullscreen? = null
     private val navColors get() = intArrayOf(Ui.CYAN, Ui.MAGENTA, Ui.LIME, Ui.ORANGE)
 
@@ -44,7 +47,11 @@ class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener {
         root = FrameLayout(this)
         root.setBackgroundColor(Ui.BG)
         root.addView(Profiles.background(this), FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        val outer = Ui.row(this, Gravity.TOP)
+        rail = RailView(this, this)
+        outer.addView(rail, Ui.lp(Ui.dpi(this, 66f), Ui.MATCH))
         val main = Ui.col(this)
+        outer.addView(main, Ui.lp(0, Ui.MATCH, 1f))
         main.addView(topBar(), Ui.lp(Ui.MATCH, Ui.dpi(this, 52f)))
         learnBar = Ui.text(this, "", 12f, Ui.BG, true).apply {
             gravity = Gravity.CENTER; setBackgroundColor(Ui.YELLOW); visibility = View.GONE
@@ -53,7 +60,7 @@ class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener {
         main.addView(learnBar, Ui.lp(Ui.MATCH, Ui.WRAP))
         content = FrameLayout(this)
         main.addView(content, Ui.lp(Ui.MATCH, 0, 1f))
-        root.addView(main, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        root.addView(outer, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
 
         val overlay = DragOverlay(this)
         root.addView(overlay, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
@@ -86,10 +93,36 @@ class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener {
 
     /** Change hardware: the engine swaps its sheet, then every screen is rebuilt in the new colours. */
     fun switchProfile(p: Profile) {
+        Rack.add(p)
         if (p === Profiles.current) { if (!Profiles.chosen(this)) Profiles.select(this, p); return }
+        if (screen == 4) getPreferences(MODE_PRIVATE).edit().putInt("screen", 1).apply()
         Engine.switchProfile(p)
         recreate()
     }
+
+    // ---- the instrument rail ----
+    override fun onPickInstrument(p: Profile) {
+        if (p === Profiles.current) { if (screen == 4 || screen == 3) show(1); return }
+        switchProfile(p)
+    }
+
+    override fun onAddInstrument() {
+        val list = Rack.addable()
+        if (list.isEmpty()) return
+        Ui.pick(this, "Add an instrument", list.map { it.name + if (it.maker.isNotEmpty()) "  ·  ${it.maker}" else "" }) { i -> switchProfile(list[i]) }
+    }
+
+    override fun onRemoveInstrument(p: Profile) {
+        if (Rack.profiles().size <= 1) { Ui.toast(this, "Keep at least one instrument"); return }
+        Ui.confirm(this, "Take ${p.name} off the rail? Its clips and sounds are kept for when you add it again.") {
+            val front = p === Profiles.current
+            Rack.remove(p)
+            if (front) switchProfile(Rack.profiles().first())
+        }
+    }
+
+    override fun onClips() = show(4)
+    override fun clipsShown() = screen == 4
 
     override fun onResume() { super.onResume(); immersive(true) }
 
@@ -134,6 +167,7 @@ class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener {
         bar.addView(titleCol, Ui.lp(Ui.dpi(this, 120f), Ui.WRAP).apply { setMargins(m, 0, m, 0) })
 
         val nav = Ui.row(this)
+        nav.addView(TransportBar(this), Ui.lp(Ui.WRAP, Ui.dpi(this, 40f)).apply { setMargins(0, 0, m * 2, 0) })
         for ((i, n) in listOf("EDIT", "PLAY", "SOUNDS", "SETUP").withIndex()) {
             val b = Ui.button(this, n, navColors[i]) { show(i) }
             navButtons.add(b)
@@ -154,12 +188,15 @@ class MainActivity : Activity(), Engine.StatusListener, Engine.PatchListener {
         for ((k, b) in navButtons.withIndex()) Ui.style(b, navColors[k], k == i)
         val v: View = when (i) {
             0 -> editor ?: EditorScreen(this).also { editor = it }
-            1 -> perform ?: PerformScreen(this, this).also { perform = it }
+            1 -> if (Profiles.current.isDrum) drum ?: DrumScreen(this, this).also { drum = it }
+                 else perform ?: PerformScreen(this, this).also { perform = it }
             2 -> presets ?: PresetsScreen(this, this).also { presets = it }
+            4 -> clipsScreen ?: ClipScreen(this).also { clipsScreen = it }
             else -> setup ?: SetupScreen(this, this).also { setup = it }
         }
         content.removeAllViews()
         content.addView(v, FrameLayout.LayoutParams(Ui.MATCH, Ui.MATCH))
+        if (::rail.isInitialized) rail.invalidate()
         onStatus()
     }
 

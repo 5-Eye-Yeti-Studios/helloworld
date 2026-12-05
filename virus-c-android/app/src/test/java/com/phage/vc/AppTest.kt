@@ -192,6 +192,25 @@ class AppTest {
     }
 
     @Test
+    fun xyPresets() {
+        val ctl = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        assertTrue(XyPresets.factory().size >= 5)
+        for (x in XyPresets.factory()) for (n in x.params()) assertTrue("${x.name}: $n", Params.byName(n) != null)
+        val s = XyPresets.factory().first { it.name == "Saturated Sweep" }
+        XyPresets.apply(s)
+        val cutoff = Params.byName("Cutoff")!!
+        assertEquals(cutoff.key, Xy.config.x.key)
+        assertEquals(cutoff.clamp(cutoff.min + Math.round(0.2f * (cutoff.max - cutoff.min))), Engine.patch[cutoff.key])
+        XyPresets.saveUser("Mine")
+        Xy.config.x.key = -1
+        XyPresets.applyUser("Mine")
+        assertEquals(cutoff.key, Xy.config.x.key)
+        XyPresets.deleteUser("Mine")
+        assertTrue("Mine" !in XyPresets.userNames())
+        ctl.pause().stop().destroy()
+    }
+
+    @Test
     fun chordPalettesStuckNotesAndXy() {
         val ctl = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
         val a = ctl.get()

@@ -70,6 +70,7 @@ class PerformScreen(ctx: Context, private val host: MainActivity) : LinearLayout
         knobsBtn = Ui.button(ctx, "Knobs", Ui.VIOLET) { showKnobs(knobDrawer.visibility != View.VISIBLE) }.apply { textSize = 11.5f }
         xyBar.addView(modeBtn, Ui.lp(Ui.WRAP, bh).apply { setMargins(0, 0, m / 2, 0) })
         xyBar.addView(Ui.button(ctx, "Setup", Ui.CYAN) { XySetupDialog.show(ctx) }.apply { textSize = 11.5f }, Ui.lp(Ui.WRAP, bh).apply { setMargins(m / 2, 0, m / 2, 0) })
+        xyBar.addView(Ui.button(ctx, "Presets", Ui.YELLOW) { XyPresetsDialog.show(ctx) }.apply { textSize = 11.5f }, Ui.lp(Ui.WRAP, bh).apply { setMargins(m / 2, 0, m / 2, 0) })
         xyBar.addView(springBtn, Ui.lp(Ui.WRAP, bh).apply { setMargins(m / 2, 0, m / 2, 0) })
         xyBar.addView(Ui.button(ctx, "⛶", Ui.MAGENTA) { host.showFullscreenXy(true) }, Ui.lp(Ui.WRAP, bh).apply { setMargins(m / 2, 0, m / 2, 0) })
         xyBar.addView(knobsBtn, Ui.lp(Ui.WRAP, bh).apply { setMargins(m / 2, 0, m / 2, 0) })
@@ -325,6 +326,7 @@ class XyFullscreen(ctx: Context, host: MainActivity) : FrameLayout(ctx), Engine.
         }
         bar.addView(modeBtn, Ui.lp(Ui.WRAP, Ui.dpi(ctx, 34f)).apply { setMargins(m / 2, 0, m / 2, 0) })
         bar.addView(Ui.button(ctx, "Setup", Ui.CYAN) { XySetupDialog.show(ctx) }, Ui.lp(Ui.WRAP, Ui.dpi(ctx, 34f)).apply { setMargins(m / 2, 0, m / 2, 0) })
+        bar.addView(Ui.button(ctx, "Presets", Ui.YELLOW) { XyPresetsDialog.show(ctx) }, Ui.lp(Ui.WRAP, Ui.dpi(ctx, 34f)).apply { setMargins(m / 2, 0, m / 2, 0) })
         bar.addView(Ui.button(ctx, "Spring", Ui.LIME) { b -> Xy.config.spring = !Xy.config.spring; Xy.changed(); Ui.style(b, Ui.LIME, Xy.config.spring) }
             .also { Ui.style(it, Ui.LIME, Xy.config.spring) }, Ui.lp(Ui.WRAP, Ui.dpi(ctx, 34f)).apply { setMargins(m / 2, 0, m / 2, 0) })
         bar.addView(StatusLights(ctx), Ui.lp(Ui.WRAP, Ui.dpi(ctx, 34f)).apply { setMargins(m, 0, m, 0) })

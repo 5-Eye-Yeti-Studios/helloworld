@@ -70,6 +70,7 @@ class PerformScreen(ctx: Context, private val host: MainActivity) : LinearLayout
         knobsBtn = Ui.button(ctx, "Knobs", Ui.VIOLET) { showKnobs(knobDrawer.visibility != View.VISIBLE) }.apply { textSize = 11.5f }
         xyBar.addView(modeBtn, Ui.lp(Ui.WRAP, bh).apply { setMargins(0, 0, m / 2, 0) })
         xyBar.addView(Ui.button(ctx, "Setup", Ui.CYAN) { XySetupDialog.show(ctx) }.apply { textSize = 11.5f }, Ui.lp(Ui.WRAP, bh).apply { setMargins(m / 2, 0, m / 2, 0) })
+        xyBar.addView(Ui.button(ctx, "Presets", Ui.YELLOW) { XyPresetsDialog.show(ctx) }.apply { textSize = 11.5f }, Ui.lp(Ui.WRAP, bh).apply { setMargins(m / 2, 0, m / 2, 0) })
         xyBar.addView(springBtn, Ui.lp(Ui.WRAP, bh).apply { setMargins(m / 2, 0, m / 2, 0) })
         xyBar.addView(Ui.button(ctx, "⛶", Ui.MAGENTA) { host.showFullscreenXy(true) }, Ui.lp(Ui.WRAP, bh).apply { setMargins(m / 2, 0, m / 2, 0) })
         xyBar.addView(knobsBtn, Ui.lp(Ui.WRAP, bh).apply { setMargins(m / 2, 0, m / 2, 0) })
@@ -116,12 +117,12 @@ class PerformScreen(ctx: Context, private val host: MainActivity) : LinearLayout
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        Sequencer.listeners.add(seqListener); Xy.listeners.add(xyListener)
+        Sequencer.listeners.add(seqListener); Xy.listeners.add(xyListener); Transport.listeners.add(seqListener)
         updateXyBar(); updateSeqBar()
     }
 
     override fun onDetachedFromWindow() {
-        Sequencer.listeners.remove(seqListener); Xy.listeners.remove(xyListener)
+        Sequencer.listeners.remove(seqListener); Xy.listeners.remove(xyListener); Transport.listeners.remove(seqListener)
         super.onDetachedFromWindow()
     }
 
@@ -183,13 +184,13 @@ class PerformScreen(ctx: Context, private val host: MainActivity) : LinearLayout
         add(lenLabel, Ui.dpi(ctx, 30f))
         add(Ui.button(ctx, "▶", Ui.MAGENTA) { setLength(Sequencer.seq.length + 16) })
         add(Ui.text(ctx, "BPM", 11f, Ui.DIM).apply { gravity = Gravity.CENTER_VERTICAL })
-        add(Ui.button(ctx, "−", Ui.ORANGE) { setBpm(Sequencer.seq.bpm - 1) })
+        add(Ui.button(ctx, "−", Ui.ORANGE) { setBpm(Transport.bpm - 1) })
         bpmLabel = Ui.text(ctx, "", 14f, Ui.ORANGE, true).apply {
             gravity = Gravity.CENTER
-            setOnClickListener { Ui.askText(ctx, "Tempo (BPM)", Sequencer.seq.bpm.toInt().toString(), 3) { t -> t.toFloatOrNull()?.let { setBpm(it) } } }
+            setOnClickListener { Ui.askText(ctx, "Tempo (BPM)", Transport.bpm.toInt().toString(), 3) { t -> t.toFloatOrNull()?.let { setBpm(it) } } }
         }
         add(bpmLabel, Ui.dpi(ctx, 38f))
-        add(Ui.button(ctx, "+", Ui.ORANGE) { setBpm(Sequencer.seq.bpm + 1) })
+        add(Ui.button(ctx, "+", Ui.ORANGE) { setBpm(Transport.bpm + 1) })
         step("Chord", { Key.diatonic(Sequencer.seq.chordDegree).roman + " " + Key.diatonic(Sequencer.seq.chordDegree).name }, Ui.MAGENTA) {
             Sequencer.seq.chordDegree = Math.floorMod(Sequencer.seq.chordDegree + it, Key.scale.steps.size)
         }
@@ -197,7 +198,6 @@ class PerformScreen(ctx: Context, private val host: MainActivity) : LinearLayout
         step("Octave", { Sequencer.seq.octave.toString() }, Ui.CYAN) { Sequencer.seq.octave = (Sequencer.seq.octave + it).coerceIn(-2, 2) }
         step("Gate", { "${Math.round(Sequencer.seq.gate * 100)}%" }, Ui.CYAN) { Sequencer.seq.gate = (Sequencer.seq.gate + it * 0.05f).coerceIn(0.1f, 1f) }
         add(Ui.button(ctx, "Clear", Ui.RED) { Ui.confirm(ctx, "Clear all steps?") { Sequencer.seq.clear(); seqGrid.invalidate() } })
-        add(Ui.button(ctx, "Clock out", Ui.CYAN) { b -> Sequencer.sendClock = !Sequencer.sendClock; Ui.style(b, Ui.CYAN, Sequencer.sendClock) }.also { Ui.style(it, Ui.CYAN, Sequencer.sendClock) })
     }
 
     private fun gotoPage(p: Int) {
@@ -214,7 +214,7 @@ class PerformScreen(ctx: Context, private val host: MainActivity) : LinearLayout
         updateSeqBar(); seqGrid.invalidate()
     }
 
-    private fun setBpm(b: Float) { Sequencer.seq.bpm = b.coerceIn(30f, 300f); updateSeqBar() }
+    private fun setBpm(b: Float) { Sequencer.seq.bpm = b.coerceIn(30f, 300f); Transport.bpm = Sequencer.seq.bpm; updateSeqBar() }
 
     private fun followPlayhead() {
         val cs = Sequencer.currentStep
@@ -230,7 +230,7 @@ class PerformScreen(ctx: Context, private val host: MainActivity) : LinearLayout
         Ui.style(seqFootBtn, Ui.LIME, seqOn)
         pageLabel.text = "Pg ${page + 1}/${s.length / 16}"
         lenLabel.text = s.length.toString()
-        bpmLabel.text = s.bpm.toInt().toString()
+        bpmLabel.text = Transport.bpm.toInt().toString()
         seqNameBtn.text = (if (currentSeqName.isEmpty()) "Unsaved" else currentSeqName) + " ▾"
         steppers.forEach { it.invalidate() }
     }
@@ -325,6 +325,7 @@ class XyFullscreen(ctx: Context, host: MainActivity) : FrameLayout(ctx), Engine.
         }
         bar.addView(modeBtn, Ui.lp(Ui.WRAP, Ui.dpi(ctx, 34f)).apply { setMargins(m / 2, 0, m / 2, 0) })
         bar.addView(Ui.button(ctx, "Setup", Ui.CYAN) { XySetupDialog.show(ctx) }, Ui.lp(Ui.WRAP, Ui.dpi(ctx, 34f)).apply { setMargins(m / 2, 0, m / 2, 0) })
+        bar.addView(Ui.button(ctx, "Presets", Ui.YELLOW) { XyPresetsDialog.show(ctx) }, Ui.lp(Ui.WRAP, Ui.dpi(ctx, 34f)).apply { setMargins(m / 2, 0, m / 2, 0) })
         bar.addView(Ui.button(ctx, "Spring", Ui.LIME) { b -> Xy.config.spring = !Xy.config.spring; Xy.changed(); Ui.style(b, Ui.LIME, Xy.config.spring) }
             .also { Ui.style(it, Ui.LIME, Xy.config.spring) }, Ui.lp(Ui.WRAP, Ui.dpi(ctx, 34f)).apply { setMargins(m / 2, 0, m / 2, 0) })
         bar.addView(StatusLights(ctx), Ui.lp(Ui.WRAP, Ui.dpi(ctx, 34f)).apply { setMargins(m, 0, m, 0) })

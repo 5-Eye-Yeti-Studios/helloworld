@@ -7,10 +7,10 @@ enum class Source { UI, MIDI_CONTROLLER, VIRUS, XY, LOAD, SEQ }
 
 /**
  * The current single patch (edit buffer) plus global/multi values.
- * Values for all six sysex pages are kept: 110..115.
+ * Values for pages 110..127 are kept: the Virus's six sysex pages, and the drum parts' pages.
  */
 class Patch {
-    val values = IntArray(6 * 128)
+    val values = IntArray(18 * 128) // pages 110..127 (the volca drum uses 120..126)
     /** Name of a sound on a CC profile (the Virus keeps its name inside the patch data). */
     private var plainName = "Init"
 

@@ -33,6 +33,19 @@ Long-press any knob and drag it to the phage at the bottom of the screen to add 
 pad folder. The XY pad has 2-parameter, 4-quadrant and 4-quadrant + X/Y modes with amount and bleed settings,
 and goes full screen with **⛶** (MIDI controllers keep working there).
 
+## XY presets
+**Presets** under the XY pad lists six setups made for the Virus C:
+
+* **Saturated Sweep**
+* **Hoover Lungs** (spring)
+* **Ring & Noise Garden**
+* **FM Mutation**
+* **Phaser Drift**
+* **Delay Throw** (spring)
+
+**＋ Save the pad as a preset** keeps your own in `XY Presets`. Hold one of
+your own to rename, overwrite or delete it.
+
 ## Chord palettes
 The 7 chord buttons are a **palette**. Tap **♫** at the foot of the chord column to load one, save the one you have or start editing.
 Palettes follow the key: change the Key or Scale and every chord moves with it.
@@ -70,16 +83,21 @@ The app runs full screen and stays in landscape. Swipe in from the edge of the s
 
 | Control | |
 | --- | --- |
-| Presets | Lowest latency / Balanced / Best quality |
+| Presets | Lowest latency / Balanced (default) / Best quality / Safest. All run at the device's native rate and burst, in 32-bit float, so Android never resamples or re-blocks the audio. |
 | Rate | Auto (device native: lowest latency) or 44.1 – 192 kHz. The Virus runs at its own internal rate and is resampled. |
 | Block | Frames per audio callback: Auto (the device burst) or 64 – 1024 |
 | Buffer | Output buffer in bursts, 1 (tightest) – 8 (safest) |
 | Bit depth | 32-bit float (recommended), 16-bit (with optional TPDF dither), 24/32-bit (Android 12+) |
 | Mode / Exclusive | AAudio low-latency fast path, exclusive access to the output |
 | Auto-fix crackles | Adds a burst of buffer each time the output runs dry |
+| Headroom | 0 – 8 blocks the emulated DSP runs ahead of the audio callback (shown in ms). More headroom absorbs CPU spikes: it is the main fix for crackling. |
+| Resampler | Standard, HQ (Best quality) or Lo-fi, from the Virus's internal rate to the device rate |
+| Fast cores | Pins the DSP and audio threads to the phone's fastest CPU cores, raises their priority and asks Android for CPU boost (performance hints) |
 | DSP speed | 50 – 200 % of the real DSP clock: lower saves CPU (fewer voices), higher allows more voices |
 
-The **NOW** line shows the real rate, format, buffer, output latency, DSP load and glitch count.
+The **NOW** line shows the real rate, format, buffer, headroom, total latency, how busy the DSP thread is,
+whether fast cores and CPU boost took effect, and the glitch count. If the DSP is over 90 % busy it warns
+you: raise Headroom, pick Safest, or lower DSP speed.
 
 ## Look
 

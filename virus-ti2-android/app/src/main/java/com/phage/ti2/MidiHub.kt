@@ -25,8 +25,8 @@ class Port(val info: MidiDeviceInfo, val device: MidiDevice) {
     val canSend get() = inputs.isNotEmpty()
     val canReceive get() = outputs.isNotEmpty()
     /** Named like the synth of the selected profile (or, for the Virus, it answered with Virus sysex). */
-    val looksLikeVirus get() = (Profiles.current.virus && sentVirusSysex) ||
-        Profiles.current.portHints.any { name.contains(it, true) }
+    val looksLikeVirus get() = looksLike(Profiles.current)
+    fun looksLike(p: Profile) = (p.virus && sentVirusSysex) || p.portHints.any { name.contains(it, true) }
 }
 
 /**
@@ -51,11 +51,13 @@ class MidiHub(private val ctx: Context, private val listener: Listener) {
 
     /** Name of the device chosen by the user as the Virus ("" = automatic). */
     var virusName: String
-        get() = prefs.getString(synthKey(), "") ?: ""
-        set(v) { prefs.edit().putString(synthKey(), v).apply(); listener.onDevicesChanged() }
+        get() = portName(Profiles.current)
+        set(v) = setPortName(Profiles.current, v)
 
     /** Each profile remembers its own synth port. */
-    private fun synthKey() = if (Profiles.current.virus) "virus" else "synth_" + Profiles.current.id
+    private fun synthKey(p: Profile = Profiles.current) = if (p.virus) "virus" else "synth_" + p.id
+    fun portName(p: Profile): String = prefs.getString(synthKey(p), "") ?: ""
+    fun setPortName(p: Profile, v: String) { prefs.edit().putString(synthKey(p), v).apply(); listener.onDevicesChanged() }
 
     fun onProfileChanged() { listener.onDevicesChanged() }
 
@@ -203,20 +205,27 @@ class MidiHub(private val ctx: Context, private val listener: Listener) {
     }
 
     /** The port messages for the Virus go to. */
-    fun virusPort(): Port? = synchronized(ports) {
-        val chosen = virusName
+    fun virusPort(): Port? = portFor(Profiles.current)
+
+    /** The port instrument [p] is played on: the one picked for it, one named like it, or the first that isn't a controller. */
+    fun portFor(p: Profile): Port? = synchronized(ports) {
+        val chosen = portName(p)
         if (chosen.isNotEmpty()) ports.firstOrNull { it.name == chosen && it.canSend }?.let { return it }
-        ports.firstOrNull { it.looksLikeVirus && it.canSend }
+        ports.firstOrNull { it.looksLike(p) && it.canSend }
             ?: ports.firstOrNull { it.canSend && !it.sentNotes }
             ?: ports.firstOrNull { it.canSend }
     }
+
+    fun sendTo(p: Profile, msg: ByteArray, timestampNanos: Long = 0L) = sendPort(portFor(p), msg, timestampNanos)
 
     /** True when we know [p] is the Virus: it sent Virus sysex, is named like one, or the user picked it. */
     fun isKnownVirus(p: Port): Boolean =
         p.looksLikeVirus || (virusName.isNotEmpty() && p.name == virusName)
 
-    fun sendToVirus(msg: ByteArray, timestampNanos: Long = 0L) {
-        val p = virusPort() ?: return
+    fun sendToVirus(msg: ByteArray, timestampNanos: Long = 0L) = sendPort(virusPort(), msg, timestampNanos)
+
+    fun sendPort(p: Port?, msg: ByteArray, timestampNanos: Long = 0L) {
+        if (p == null) return
         val port = p.inputs.firstOrNull() ?: return
         try {
             synchronized(port) {

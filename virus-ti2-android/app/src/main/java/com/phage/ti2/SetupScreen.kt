@@ -24,6 +24,7 @@ class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx
     private val devices = Ui.col(ctx)
     private val mappings = Ui.col(ctx)
     private val audioBox = Ui.col(ctx)
+    private val rackBox = Ui.col(ctx)
     private val learnStatus = Ui.text(ctx, "", 13f, Ui.YELLOW, true)
 
     init {
@@ -55,10 +56,14 @@ class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx
         r1.addView(Ui.button(ctx, "All notes off", Ui.RED) { Engine.allNotesOff() }, lp())
         col.addView(r1)
 
+        header("INSTRUMENTS, CHANNELS & CLOCK", Ui.ORANGE)
+        note("Every instrument on the rail has its own MIDI port and channel, so clips, the drum sequencer and the instrument in front all play at once. Turn on Clock for the ones that should follow PHAGE's tempo and play/stop (MIDI clock, start, stop). Tempo, click and record are on the top bar.")
+        col.addView(rackBox)
+
         header(syn.uppercase(), Ui.MAGENTA)
         val r2 = Ui.row(ctx)
-        r2.addView(Ui.button(ctx, "MIDI channel ${Engine.channel + 1}", Ui.MAGENTA) { b ->
-            Ui.pick(ctx, "$syn MIDI channel", (1..16).map { "Channel $it" }) { Engine.channel = it; b.text = "MIDI channel ${it + 1}" }
+        r2.addView(Ui.button(ctx, (if (pr.isDrum) "Part 1 channel " else "MIDI channel ") + "${Engine.channel + 1}", Ui.MAGENTA) { b ->
+            Ui.pick(ctx, "$syn MIDI channel", (1..16).map { "Channel $it" }) { Engine.channel = it; b.text = (if (pr.isDrum) "Part 1 channel " else "MIDI channel ") + "${it + 1}"; buildRack() }
         }, lp())
         if (pr.virus) {
         r2.addView(Ui.button(ctx, "Device ID ${if (Engine.deviceId == 0x10) "Omni" else (Engine.deviceId + 1).toString()}", Ui.MAGENTA) { b ->
@@ -97,7 +102,7 @@ class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx
         col.addView(audioBox)
 
         header("ABOUT", Ui.DIM)
-        note("PHAGE is a performance controller and editor for hardware synths: it sends and receives the synth's parameters over MIDI, and the sound is made by the synth itself. Presets, sequences and XY setups are stored in Android/data/com.phage.ti2/files. The Virus TI parameter table is based on the open-source gearmulator project; the UltraNova and MicroFreak sheets follow Novation's and Arturia's published MIDI charts. Access, Virus, Novation, UltraNova, Arturia and MicroFreak are trademarks of their owners; PHAGE is not affiliated with them.")
+        note("PHAGE is a performance controller and editor for hardware synths: it sends and receives the synth's parameters over MIDI, and the sound is made by the synth itself. Presets, sequences and XY setups are stored in Android/data/com.phage.ti2/files. The Virus TI parameter table is based on the open-source gearmulator project; the UltraNova, MicroFreak, volca keys, volca drum and S-1 sheets follow Novation's, Arturia's, KORG's and Roland's published MIDI charts. Access, Virus, Novation, UltraNova, Arturia, MicroFreak, KORG, volca, Roland, AIRA and S-1 are trademarks of their owners; PHAGE is not affiliated with them.")
         refresh()
     }
 
@@ -105,6 +110,8 @@ class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx
         Profiles.ULTRANOVA -> 0xFF4FA8FF.toInt()
         Profiles.MICROFREAK -> 0xFFFF7B1C.toInt()
         Profiles.VIRUS -> 0xFFFF2E4D.toInt()
+        Profiles.VOLCA_KEYS, Profiles.VOLCA_DRUM -> 0xFFD9B45B.toInt()
+        Profiles.AIRA_S1 -> 0xFF33F07A.toInt()
         else -> Ui.DIM
     }
 
@@ -112,6 +119,9 @@ class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx
         Profiles.ULTRANOVA -> "Novation UltraNova: 138 parameters (oscillators, mixer, both filters, envelopes, LFOs, effects, arp, mod matrix) over CC and NRPN. Turn the UltraNova's own knobs and the screen follows. Set its MIDI channel to match (Global menu)."
         Profiles.MICROFREAK -> "Arturia MicroFreak: every parameter it accepts over MIDI (oscillator type, wave, timbre, shape, filter, both envelopes, LFO and arp rates, glide, spice, hold). Its matrix, filter type and paraphony can only be set on the synth. Turn on \"Knobs send CCs\" in its Utility menu so the screen follows its knobs."
         Profiles.VIRUS -> "Access Virus TI / TI2 / Snow: the full parameter set over sysex, sound dumps and bank backup."
+        Profiles.VOLCA_KEYS -> "KORG volca keys: every parameter it takes over MIDI (voicing, octave, detune, VCO EG, cutoff, VCF EG, LFO, envelope, delay, portamento, expression) on its 5-pin MIDI IN. It does not send its knobs out, so the screen shows what PHAGE last sent. Its channel is set while powering on (see KORG's manual); PHAGE starts on channel 1."
+        Profiles.AIRA_S1 -> "Roland AIRA Compact S-1: oscillator, DRAW and CHOP, filter, envelope, LFO, chord and voice settings, portamento and effects over CC. It is class compliant over USB-C and listens on channel 3 out of the box, which is PHAGE's default for it. Its knobs send CCs, so the screen follows them."
+        Profiles.VOLCA_DRUM -> "KORG volca drum: all six parts (both layers, pitch, envelopes, modulation, bit reduction, fold, drive, pan, send) and the waveguide. Put the volca drum in its split-channel MIDI mode so parts 1–6 listen on six channels in a row (1–6 with PHAGE's channel at 1): any note then hits its part, which is how the step sequencer and pads play it. A part switched to ♪ follows the keys: a note sets its pitch before hitting it."
         else -> "Any synth: every MIDI CC on knobs, named after the General MIDI sound controllers. Use MIDI learn and the XY pad with anything that listens to CCs."
     }
 
@@ -128,8 +138,31 @@ class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx
     override fun onDetachedFromWindow() { Engine.removeStatusListener(this); super.onDetachedFromWindow() }
     override fun onStatus() { refresh() }
 
+    /** One row per instrument on the rail: its port, channel and clock out. */
+    private fun buildRack() {
+        val ctx = context
+        rackBox.removeAllViews()
+        val ports = synchronized(Engine.midi.ports) { Engine.midi.ports.filter { it.canSend } }
+        for (q in Rack.profiles()) {
+            val row = Ui.row(ctx)
+            row.addView(Ui.text(ctx, (if (q === Profiles.current) "▸ " else "  ") + q.name, 13f, profileColor(q), true), Ui.lp(Ui.dpi(ctx, 150f), Ui.WRAP))
+            val chosen = Engine.midi.portName(q)
+            val port = Engine.midi.portFor(q)
+            row.addView(Ui.button(ctx, "Port: " + (if (chosen.isEmpty()) "auto (${port?.name ?: "none"})" else chosen), Ui.CYAN) {
+                val names = listOf("Automatic") + ports.map { it.name }
+                Ui.pick(ctx, "${q.name} plays on", names) { i -> Engine.midi.setPortName(q, if (i == 0) "" else names[i]); buildRack() }
+            }, lp())
+            row.addView(Ui.button(ctx, (if (q.isDrum) "Ch ${Rack.channel(q) + 1}–${(Rack.channel(q) + 5) % 16 + 1}" else "Ch ${Rack.channel(q) + 1}"), Ui.MAGENTA) {
+                Ui.pick(ctx, "${q.name} MIDI channel", (1..16).map { "Channel $it" }) { Rack.setChannel(q, it); buildRack() }
+            }, lp())
+            row.addView(Ui.button(ctx, "Clock", Ui.LIME) { b -> Rack.setClockOut(q, !Rack.clockOut(q)); Ui.style(b, Ui.LIME, Rack.clockOut(q)) }.also { Ui.style(it, Ui.LIME, Rack.clockOut(q)) }, lp())
+            rackBox.addView(HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; addView(row) })
+        }
+    }
+
     fun refresh() {
         val ctx = context
+        buildRack()
         // devices
         devices.removeAllViews()
         if (!Engine.midi.available) devices.addView(Ui.text(ctx, "This device has no MIDI support.", 13f, Ui.RED))

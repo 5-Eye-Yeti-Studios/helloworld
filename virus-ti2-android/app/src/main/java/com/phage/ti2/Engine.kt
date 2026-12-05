@@ -37,7 +37,7 @@ object Engine : MidiHub.Listener {
     private val prefs by lazy { app.getSharedPreferences("engine", Context.MODE_PRIVATE) }
     /** MIDI channel the Virus listens on, 0..15. */
     var channel: Int
-        get() = prefs.getInt(pk("channel"), 0)
+        get() = prefs.getInt(pk("channel"), Profiles.current.defaultChannel)
         set(v) { prefs.edit().putInt(pk("channel"), v).apply() }
 
     /** Settings that belong to one profile get its id appended (the Virus keeps the old names). */
@@ -89,6 +89,9 @@ object Engine : MidiHub.Listener {
         midi.start()
         audio = AudioMonitor(app)
         startSender()
+        Transport.init()
+        Clips.load()
+        DrumSeq.restore()
     }
 
     // ---- listeners ----
@@ -156,7 +159,7 @@ object Engine : MidiHub.Listener {
 
     /** The CC, or the NRPN (99, 98, 6), that sets [d] to [value] on a CC profile. */
     fun ccMessages(d: ParamDef, value: Int): List<ByteArray> {
-        val st = (0xB0 or channel).toByte()
+        val st = (0xB0 or ((channel + d.chOffset) and 15)).toByte()
         val v = value.coerceIn(0, 127).toByte()
         return when {
             d.cc >= 0 -> listOf(byteArrayOf(st, d.cc.toByte(), v))
@@ -165,7 +168,9 @@ object Engine : MidiHub.Listener {
         }
     }
 
+    /** Everything for the instrument in front goes through here (and so into the loop recorder). */
     fun send(msg: ByteArray, ts: Long = 0L) {
+        Recorder.capture(msg, ts)
         midi.sendToVirus(msg, ts)
         lastOut = SystemClock.uptimeMillis()
     }
@@ -181,6 +186,7 @@ object Engine : MidiHub.Listener {
 
     /** Keep the sound being edited across app restarts. */
     fun saveLast() {
+        DrumSeq.saveCurrent()
         try {
             if (isVirus) lastFile().writeBytes(Patch.singleDump(patch, 0x10))
             else lastFile().writeText(patch.toJson().toString())
@@ -350,7 +356,10 @@ object Engine : MidiHub.Listener {
     /** Messages from a CC synth: its knobs move ours, its keys light the play surface. */
     private fun fromSynth(m: ByteArray) {
         val st = m[0].toInt() and 0xff
-        if (st >= 0xF0 || (st and 0x0f) != channel || m.size < 2) return
+        if (st >= 0xF0 || m.size < 2) return
+        val rel = ((st and 0x0f) - channel + 16) % 16
+        if (rel > 0 && !Profiles.current.isDrum) return
+        if (rel > 5) return
         when (st and 0xf0) {
             0xB0 -> if (m.size >= 3) {
                 val cc = m[1].toInt(); val v = m[2].toInt()
@@ -363,8 +372,8 @@ object Engine : MidiHub.Listener {
                         nrMsb = 0 // the UltraNova resets the MSB after each data entry
                     }
                     else -> {
-                        val d = Params.get(Page.A * 128 + cc)
-                        if (d != null && d.cc == cc) main.post { setParam(d.key, v, Source.VIRUS) }
+                        val d = ccParam(cc, rel)
+                        if (d != null) main.post { setParam(d.key, v, Source.VIRUS) }
                     }
                 }
             }
@@ -375,15 +384,23 @@ object Engine : MidiHub.Listener {
         }
     }
 
+    /** The parameter a CC sets on a CC synth ([rel]: channels above the synth's, for drum parts). */
+    fun ccParam(cc: Int, rel: Int = 0): ParamDef? =
+        Params.get(Page.A * 128 + cc)?.takeIf { it.cc == cc && it.chOffset == rel }
+            ?: Params.all.firstOrNull { it.cc == cc && it.chOffset == rel }
+
     private fun fromController(m: ByteArray) {
         val st = m[0].toInt() and 0xff
         if (st >= 0xF0) return // clock / sysex from controllers is not forwarded
         val type = st and 0xf0
         val ch = st and 0x0f
-        val out = (type or channel).toByte()
+        // volca drum: CCs, bends and pressure follow the part the keys play (when one is melodic)
+        val rel = if (Profiles.current.isDrum) DrumSeq.keysPart.coerceAtLeast(0) else 0
+        val out = (type or ((channel + rel) and 15)).toByte()
         when (type) {
             0x90, 0x80 -> {
                 if (m.size < 3) return
+                if (Profiles.current.isDrum) { DrumSeq.fromKeys(m[1].toInt(), if (type == 0x90) m[2].toInt() else 0); fireNote(m[1].toInt(), m[2].toInt(), type == 0x90 && m[2].toInt() != 0, true); return }
                 send(byteArrayOf(out, m[1], m[2]))
                 val on = type == 0x90 && m[2].toInt() != 0
                 fireNote(m[1].toInt(), m[2].toInt(), on, true)
@@ -391,7 +408,7 @@ object Engine : MidiHub.Listener {
             0xB0 -> {
                 if (m.size < 3) return
                 val cc = m[1].toInt(); val v = m[2].toInt()
-                handleCc(cc, ch, v, out)
+                handleCc(cc, ch, v, out, rel)
             }
             0xE0, 0xD0, 0xA0, 0xC0 -> {
                 val copy = m.copyOf(); copy[0] = out; send(copy)
@@ -403,7 +420,7 @@ object Engine : MidiHub.Listener {
     /** Controllers that always go straight through to the Virus. */
     private val alwaysThru = setOf(0, 1, 2, 4, 11, 32, 64, 65, 66, 67, 120, 121, 123)
 
-    private fun handleCc(cc: Int, ch: Int, v: Int, out: Byte) {
+    private fun handleCc(cc: Int, ch: Int, v: Int, out: Byte, rel: Int = 0) {
         if (learnMode && cc !in setOf(0, 32, 64, 120, 121, 123)) {
             val t = armed
             if (t != null) {
@@ -431,9 +448,9 @@ object Engine : MidiHub.Listener {
         }
         if (thruUnmapped || cc in alwaysThru) {
             send(byteArrayOf(out, cc.toByte(), v.toByte()))
-            val d = Params.get(Page.A * 128 + cc)
-            if (cc !in alwaysThru && d != null && (isVirus || d.cc == cc))
-                main.post { setParam(Page.A * 128 + cc, v, Source.VIRUS) } // the synth applies it itself
+            val d = if (isVirus) Params.get(Page.A * 128 + cc) else ccParam(cc, rel)
+            if (cc !in alwaysThru && d != null)
+                main.post { setParam(d.key, v, Source.VIRUS) } // the synth applies it itself
         }
     }
 
