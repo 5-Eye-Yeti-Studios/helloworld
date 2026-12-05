@@ -32,14 +32,15 @@ struct StudioView: View {
         let _ = m.tick
         let block = s.page
         ZStack(alignment: .bottom) {
-            Look.night.ignoresSafeArea()
+            // the studio is an old wood-grain projection TV console, as on Android
+            Tv.wood.ignoresSafeArea()
             VStack(spacing: 6) {
                 topBar
                 HStack(spacing: 6) {
                     rail
                     page(block)
                 }
-                ClipBar()
+                ClipBar().padding(4).background(Tv.cloth)
             }
             .padding(8)
             if tuner { TunerPanel { tuner = false }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 56) }
@@ -67,52 +68,67 @@ struct StudioView: View {
         .sheet(item: Binding(get: { m.songFile.map { SongFile(url: $0) } }, set: { if $0 == nil { m.songFile = nil } })) { f in ShareSheet(items: [f.url]) }
     }
 
+    /// Along the top, as on Android: back, play, stop, where the song is, the tempo, Sound, ☰ (the Clip
+    /// Launcher, Flowers, the mixer, arranging, the tuner, jamming, undo and redo), Noodle, the radio and the notebook.
     private var topBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 5) {
-                Key(title: "◀\u{FE0E}", color: Look.purple) { s.stop(); IosSession.shared.saveProject(); close() }
-                Key(title: "▶\u{FE0E}", color: Look.green, on: s.playing) { s.play() }
-                Key(title: "■\u{FE0E}", color: Look.red) { s.stop() }
+                Key(title: "◀\u{FE0E}", color: Pal.brown, minWidth: 40) { s.stop(); IosSession.shared.saveProject(); close() }
+                Key(title: "▶\u{FE0E}", color: Pal.aqua, on: s.playing, minWidth: 40) { s.play() }
+                Key(title: "■\u{FE0E}", color: Pal.brownL, minWidth: 40) { s.stop() }
                 TimelineView(.periodic(from: .now, by: 0.1)) { _ in
-                    Text(s.position()).font(Look.body(14)).foregroundColor(Look.ink).frame(width: 64, height: 38).plate(Look.faceD)
+                    Text(s.position()).font(Look.body(15)).foregroundColor(Pal.cream).frame(width: 78, height: 38).background(Color.black.opacity(0.85)).overlay(Rectangle().stroke(Pal.brownD, lineWidth: 2))
                 }
                 Stepper5(label: "BPM", value: "\(Int(s.bpm))") { d in s.setBpm(v: s.bpm + Float(d)) }.frame(width: 100)
-                Key(title: "SOUND", color: Look.purple) { drawer = true }
-                Key(title: "LAUNCHER", color: Look.green) { launcher = true }
-                Key(title: "FLOWERS", color: Look.accent(2)) { flowers = true }
-                Key(title: "MIXER", color: Look.accent(1)) { mixer = true }
-                Key(title: "ARRANGE", color: Look.accent(4)) { s.stop(); arranger = true }
-                Key(title: "TUNER", color: Look.accent(5), on: tuner) { tuner.toggle() }
-                Key(title: "NOODLE", color: Look.accent(7), on: noodle || Noodle.shared.active) { noodle.toggle() }
-                Key(title: "NOTES", color: Look.accent(3)) { notebook = true }
-                Key(title: "RADIO", color: Look.accent(6), on: radio) { radio.toggle() }
-                Key(title: "JAM", color: Look.accent(8), on: jam || Jam.shared.state == .connected) { jam.toggle() }
-                Key(title: "↶", color: Look.purple) { s.undo() }
-                Key(title: "↷", color: Look.purple) { s.redo() }
-                if MidiIn.shared.sources > 0 { Text("MIDI").font(Look.body(12)).foregroundColor(Look.green) }
-                Text(project).font(Look.body(13)).foregroundColor(Look.hi).lineLimit(1)
+                Key(title: "Sound", color: Pal.accent(s.page)) { drawer = true }
+                Menu {
+                    Button("➜ Clip Launcher") { launcher = true }
+                    Button("✿ Flowers") { flowers = true }
+                    Button("Mixer") { mixer = true }
+                    Button("Arrange") { s.stop(); arranger = true }
+                    Button(tuner ? "Hide the tuner" : "Tuner") { tuner.toggle() }
+                    Button(jam ? "Hide Jam" : "Jam (play together)") { jam.toggle() }
+                    Divider()
+                    Button("↶ Undo") { s.undo() }
+                    Button("↷ Redo") { s.redo() }
+                } label: {
+                    Text("☰").font(Look.body(18)).foregroundColor(Pal.brownD).frame(width: 46, height: 38).pixelBox(Pal.cream)
+                }
+                Key(title: "NOODLE", color: Pal.aquaL, on: noodle || Noodle.shared.active) { noodle.toggle() }
+                Key(title: "Radio", color: Pal.sun, on: radio) { radio.toggle() }
+                Key(title: "Notes", color: Pal.paper) { notebook = true }
+                if MidiIn.shared.sources > 0 { Text("MIDI").font(Look.body(12)).foregroundColor(Pal.cream) }
+                Text(project).font(Look.body(13)).foregroundColor(Pal.cream).lineLimit(1)
             }
         }
     }
 
-    /// The session's blocks down the left; + adds one (up to six); hold one to move it or take it out.
+    /// The session's blocks down the left, as pictures (as on Android); + adds one (up to six); hold one to
+    /// move it or take it out.
     private var rail: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: 4) {
+            VStack(spacing: 6) {
                 let ids = s.blockIds()
                 ForEach(Array(ids.enumerated()), id: \.element) { k, id in
-                    Key(title: "     " + s.engineTitle(id: id), color: Look.accent(k), on: id == s.page, minWidth: 112) { s.select(id: id) }
-                        .overlay(alignment: .leading) { BlockIcon(id: id).frame(width: 24, height: 24).padding(.leading, 6).allowsHitTesting(false) }
+                    let sel = id == s.page
+                    BlockIcon(id: id).padding(9).frame(width: 60, height: 56).pixelBox(sel ? Pal.accent(id) : Pal.cream)
+                        .contentShape(Rectangle())
+                        .onTapGesture { s.select(id: id) }
                         .contextMenu {
+                            Text(s.engineTitle(id: id))
                             if k > 0 { Button("Move up") { s.moveBlock(id: id, to: Int32(k - 1)) } }
                             if k < ids.count - 1 { Button("Move down") { s.moveBlock(id: id, to: Int32(k + 1)) } }
                             if ids.count > 1 { Button("Take \(s.engineTitle(id: id)) out", role: .destructive) { s.removeBlock(id: id) } }
                         }
                 }
-                if ids.count < 6 { Key(title: "+", color: Look.green, minWidth: 112) { adding = true } }
+                if ids.count < 6 { Key(title: "+", color: Pal.green, minWidth: 60) { adding = true } }
+                Key(title: "✿", color: Pal.orange, minWidth: 60) { flowers = true }
+                Key(title: "➜", color: Pal.aqua, minWidth: 60) { launcher = true }
             }
+            .padding(4)
         }
-        .frame(width: 120)
+        .frame(width: 70)
+        .background(Tv.cloth)
     }
 
     /// The block in front, laid out as on Android: Hollows and Minds have their own pages; Pickup its pads;
@@ -124,12 +140,14 @@ struct StudioView: View {
         else if block == "minds" { MindsPage() }
         else if IosAudio.shared.isPads(id: block) {
             XYPad(block: block).aspectRatio(1, contentMode: .fit)
+            VuMeter(block: block).frame(width: 30)
             PadGrid(block: block) { pad in importing = ("pickup", pad) }
         } else {
             let hasSeq = st.hasNoteSeq(id: block)
             let showSteps = hasSeq && (stepsFor[block] ?? st.seqOn(id: block))
             let sampler = st.isSampler(id: block)
             XYPad(block: block).aspectRatio(1, contentMode: .fit)
+            VuMeter(block: block).frame(width: 30)
             if !(showSteps && !sampler) {
                 VStack(spacing: 4) {
                     if sampler { samplerKeys(block) }
@@ -146,22 +164,22 @@ struct StudioView: View {
     /// one is in view): under the chords, or along the sequencer's top while it's in view.
     @ViewBuilder private func seqKeys(_ block: String, _ showing: Bool) -> some View {
         let st = IosStudio.shared
-        Key(title: "Seq", color: Look.green, on: st.seqOn(id: block), minWidth: 50) {
+        Key(title: "Seq", color: Pal.accent(block), on: st.seqOn(id: block), minWidth: 50) {
             let on = !st.seqOn(id: block); st.setSeqOn(id: block, on: on); if on { stepsFor[block] = true }; s.save(); m.refresh()
         }
-        Key(title: "Latch", color: Look.yellow, on: st.latch(id: block), minWidth: 56) { st.setLatch(id: block, on: !st.latch(id: block)); s.save(); m.refresh() }
-        Key(title: showing ? "Strum" : "Steps", color: Look.purple, minWidth: 60) { stepsFor[block] = !showing }
+        Key(title: "Latch", color: Pal.sun, on: st.latch(id: block), minWidth: 56) { st.setLatch(id: block, on: !st.latch(id: block)); s.save(); m.refresh() }
+        Key(title: showing ? "Strum" : "Steps", color: Pal.aqua, minWidth: 60) { stepsFor[block] = !showing }
     }
 
     /// Reflections and Leaves: their sound from a file, or from the microphone.
     private func samplerKeys(_ block: String) -> some View {
         HStack(spacing: 4) {
-            Key(title: MicIn.shared.recordingSample ? "■ Stop" : "● Mic", color: Look.red, on: MicIn.shared.recordingSample, wide: true) {
+            Key(title: MicIn.shared.recordingSample ? "■ Stop" : "● Mic", color: Pal.orangeD, on: MicIn.shared.recordingSample, wide: true) {
                 if MicIn.shared.recordingSample { MicIn.shared.stopSample() }
                 else { MicIn.shared.startSample { d in SoundFile.set(d, block: block, pad: -1, name: "Mic take") }; m.say("Recording: tap ■ STOP when you're done") }
                 m.refresh()
             }
-            Key(title: "Load", color: Look.green, wide: true) { importing = (block, -1) }
+            Key(title: "Load", color: Pal.aqua, wide: true) { importing = (block, -1) }
         }
     }
 }
@@ -185,7 +203,6 @@ struct XYPad: View {
     var body: some View {
         let _ = m.tick
         let swamp = block == "hollows"
-        let labelColor = swamp ? HollowsLook.white : Look.hi
         GeometryReader { geo in
             TimelineView(.animation) { tl in
                 let t = tl.date.timeIntervalSinceReferenceDate
@@ -194,52 +211,128 @@ struct XYPad: View {
                 let px = 4 + (w - 8) * x, py = 4 + (h - 8) * (1 - y)
                 ZStack(alignment: .topLeading) {
                     Canvas { ctx, size in
-                        if swamp { SwampScene.draw(ctx, size, t: t, x: x) } else { plain(ctx, size) }
-                        if !swamp {
-                            ctx.fill(Path(CGRect(x: px - 9, y: py - 9, width: 18, height: 18)), with: .color(Look.ink))
-                            ctx.fill(Path(CGRect(x: px - 7, y: py - 7, width: 14, height: 14)), with: .color(Look.yellow))
-                            ctx.fill(Path(CGRect(x: px - 7, y: py - 7, width: 5, height: 5)), with: .color(.white))
-                        } else {
-                            // a faint yellow glow under the ghost
-                            ctx.fill(Path(ellipseIn: CGRect(x: px - 22, y: py - 22, width: 44, height: 44)), with: .color(HollowsLook.yel.opacity(0.16)))
-                        }
+                        if swamp { SwampScene.draw(ctx, size, t: t, x: x) } else { SkyScene.draw(ctx, size, t: t, x: x, y: y) }
+                        // the crosshair through the cursor
+                        var k: CGFloat = 0
+                        while k < size.height { ctx.fill(Path(CGRect(x: px, y: k, width: 2, height: 2)), with: .color(Pal.cream.opacity(0.3))); k += 6 }
+                        k = 0
+                        while k < size.width { ctx.fill(Path(CGRect(x: k, y: py, width: 2, height: 2)), with: .color(Pal.cream.opacity(0.3))); k += 6 }
+                        if swamp { ctx.fill(Path(ellipseIn: CGRect(x: px - 22, y: py - 22, width: 44, height: 44)), with: .color(HollowsLook.yel.opacity(0.16))) }
+                        // the tube: scanlines and dim corners
+                        var yy: CGFloat = 0
+                        while yy < size.height { ctx.fill(Path(CGRect(x: 0, y: yy, width: size.width, height: 1)), with: .color(Color.black.opacity(0.1))); yy += 3 }
+                        ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .radialGradient(Gradient(stops: [.init(color: .clear, location: 0.55), .init(color: Color.black.opacity(0.19), location: 0.85), .init(color: Color.black.opacity(0.44), location: 1)]),
+                                                                                                 center: CGPoint(x: size.width / 2, y: size.height / 2), startRadius: 0, endRadius: max(size.width, size.height) * 0.72))
                     }
-                    if swamp {
-                        // the cursor: the Hollows ghost, bobbing and turning now and then
-                        let bob = CGFloat(sin(t * 3.1)) * 3
-                        BlockIcon(id: "hollows").frame(width: 30, height: 30)
-                            .scaleEffect(x: sin(t * 0.7) < 0 ? -1 : 1, y: 1)
-                            .opacity(0.92)
-                            .position(x: px, y: py + bob)
-                            .allowsHitTesting(false)
-                    }
+                    // the cursor: a little cloud, or on Hollows the ghost, bobbing and turning now and then
+                    let bob = swamp ? CGFloat(sin(t * 3.1)) * 3 : 0
+                    BlockIcon(id: swamp ? "hollows" : block).frame(width: swamp ? 30 : 26, height: swamp ? 30 : 26)
+                        .scaleEffect(x: swamp && sin(t * 0.7) < 0 ? -1 : 1, y: 1)
+                        .position(x: px, y: py + bob)
+                        .allowsHitTesting(false)
                 }
+                .clipShape(RoundedRectangle(cornerRadius: min(w, h) * 0.06 + 4))
+                .padding(3)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Pal.bezel))
             }
-            .overlay(alignment: .bottomLeading) { axisMenu("xyX", "X  " + audio.xyXName(id: block), labelColor) }
-            .overlay(alignment: .topLeading) { axisMenu("xyY", "Y  " + audio.xyYName(id: block), labelColor) }
+            .overlay(alignment: .bottomLeading) { axisMenu("xyX", "X ▾ " + audio.xyXName(id: block)).padding(8) }
+            .overlay(alignment: .topLeading) { axisMenu("xyY", "Y ▾ " + audio.xyYName(id: block)).padding(8) }
+            .overlay(alignment: .topTrailing) {
+                Text(st.xyStay(id: block) ? "STAY" : "HOME").font(Look.body(12)).foregroundColor(Pal.cream).padding(.horizontal, 6).frame(height: 20).background(Pal.osd).padding(8)
+                    .onTapGesture {
+                        st.setXyStay(id: block, on: !st.xyStay(id: block)); m.s.save(); m.refresh()
+                        m.say(st.xyStay(id: block) ? "XY stays where you leave it" : "XY springs back home when you let go")
+                    }
+            }
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { v in audio.setXy(id: block, x: Float(v.location.x / geo.size.width), y: Float(1 - v.location.y / geo.size.height), touching: true) }
                 .onEnded { v in audio.setXy(id: block, x: Float(v.location.x / geo.size.width), y: Float(1 - v.location.y / geo.size.height), touching: false); m.s.save() })
         }
     }
 
-    /// An axis' name: tap it to choose what it plays.
-    private func axisMenu(_ pid: String, _ text: String, _ color: Color) -> some View {
+    /// An axis' name on the screen's display: tap it to choose what it plays.
+    private func axisMenu(_ pid: String, _ text: String) -> some View {
         Menu {
             ForEach(Array(st.paramChoices(id: block, pid: pid).enumerated()), id: \.offset) { i, n in
                 Button(n) { st.setParamIndex(id: block, pid: pid, i: Int32(i)); m.s.save(); m.refresh() }
             }
-        } label: { Text(text + " ▾").font(Look.body(12)).foregroundColor(color).padding(8) }
+        } label: { Text(text).font(Look.body(12)).foregroundColor(Pal.cream).lineLimit(1).padding(.horizontal, 6).frame(height: 20).background(Pal.osd) }
     }
+}
 
-    private func plain(_ ctx: GraphicsContext, _ size: CGSize) {
-        let w = size.width, h = size.height
-        ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Look.ink))
-        ctx.fill(Path(CGRect(x: 4, y: 4, width: w - 8, height: h - 8)), with: .color(Color(red: 0.16, green: 0.17, blue: 0.27)))
-        for k in 1..<8 {
-            let f = CGFloat(k) / 8
-            ctx.fill(Path(CGRect(x: 4 + (w - 8) * f, y: 4, width: 1, height: h - 8)), with: .color(.white.opacity(0.07)))
-            ctx.fill(Path(CGRect(x: 4, y: 4 + (h - 8) * f, width: w - 8, height: 1)), with: .color(.white.opacity(0.07)))
+/// The melodic blocks' XY pad picture, as on Android's Gusts: a pale sky in bands, clouds drifting faster
+/// as Y rises, wind streaks, and the brown hills along the bottom.
+enum SkyScene {
+    static func draw(_ ctx: GraphicsContext, _ size: CGSize, t: Double, x: CGFloat, y: CGFloat) {
+        let w = size.width, h = size.height, g: CGFloat = 2
+        let bands: [UInt32] = [0x8FD9D1, 0x9FDED7, 0xB2E5DD, 0xC6EBE2, 0xDAF0E4, 0xF7EFDC]
+        for (i, c) in bands.enumerated() { ctx.fill(Path(CGRect(x: 0, y: h * CGFloat(i) / 6, width: w, height: h / 6 + 1)), with: .color(Pal.rgb(c))) }
+        let speed = 0.02 + Double(y) * 0.05
+        for k in 0..<3 {
+            let cx = CGFloat((Double(k) * 0.37 + t * speed * (0.6 + Double(k) * 0.2)).truncatingRemainder(dividingBy: 1.5) - 0.3) * w
+            let cy = h * (0.12 + CGFloat(k) * 0.12)
+            cloud(ctx, cx, cy, s: min(w, h) * 0.05)
+        }
+        for k in 0..<40 {
+            let px = CGFloat((Double(k) * 0.618 + t * (0.05 + Double(x) * 0.1) * (0.5 + Double(k % 5) * 0.2)).truncatingRemainder(dividingBy: 1.1) - 0.05) * w
+            let py = CGFloat((Double(k) * 0.371).truncatingRemainder(dividingBy: 1)) * h * 0.8 + CGFloat(sin(t * 1.3 + Double(k))) * 4
+            ctx.fill(Path(CGRect(x: px - 6, y: py, width: 8, height: g)), with: .color(Pal.cream))
+        }
+        var xx: CGFloat = 0
+        while xx < w {
+            let y1 = h * 0.86 + CGFloat(sin(Double(xx) * 0.01 + 3)) * h * 0.04
+            ctx.fill(Path(CGRect(x: xx, y: (y1 / g).rounded(.down) * g, width: g, height: h)), with: .color(Pal.brownL)); xx += g
+        }
+    }
+    private static func cloud(_ ctx: GraphicsContext, _ x: CGFloat, _ y: CGFloat, s: CGFloat) {
+        for (dx, dy, r) in [(0.0, 0.0, 1.0), (1.1, 0.25, 0.8), (-1.0, 0.3, 0.75), (0.4, -0.45, 0.8)] as [(CGFloat, CGFloat, CGFloat)] {
+            let rr = s * r
+            ctx.fill(Path(ellipseIn: CGRect(x: x + dx * s - rr - 2, y: y + dy * s - rr - 2, width: rr * 2 + 4, height: rr * 2 + 4)), with: .color(Pal.aquaD))
+        }
+        for (dx, dy, r) in [(0.0, 0.0, 1.0), (1.1, 0.25, 0.8), (-1.0, 0.3, 0.75), (0.4, -0.45, 0.8)] as [(CGFloat, CGFloat, CGFloat)] {
+            let rr = s * r
+            ctx.fill(Path(ellipseIn: CGRect(x: x + dx * s - rr, y: y + dy * s - rr, width: rr * 2, height: rr * 2)), with: .color(Pal.cream))
+        }
+    }
+}
+
+/// The block's level on an old radio's edgewise VU meter (0 VU at −6 dBFS), with a peak lamp.
+struct VuMeter: View {
+    let block: String
+    @State private var shown: Double = -22
+    @State private var peakUntil = Date.distantPast
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { tl in
+            Canvas { ctx, size in
+                let lo = -22.0, hi = 4.0
+                let w = size.width, h = size.height
+                let bez = CGRect(x: 1, y: 3, width: w - 2, height: h - 6)
+                ctx.fill(Path(roundedRect: bez, cornerRadius: 8), with: .linearGradient(Gradient(colors: [Color(white: 0.93), Color(white: 0.67), Color(white: 0.86)]), startPoint: CGPoint(x: 0, y: bez.minY), endPoint: CGPoint(x: 0, y: bez.maxY)))
+                ctx.fill(Path(roundedRect: bez.insetBy(dx: 3, dy: 3), cornerRadius: 6), with: .color(Pal.rgb(0x1A1714)))
+                let lamp = tl.date < peakUntil
+                ctx.fill(Path(ellipseIn: CGRect(x: w / 2 - 4, y: bez.minY + 8, width: 8, height: 8)), with: .color(lamp ? Pal.rgb(0xFF4A3A) : Pal.rgb(0x4A2220)))
+                ctx.draw(Text("VU").font(Look.head(7)).foregroundColor(Pal.rgb(0xE9C77A)), at: CGPoint(x: w / 2, y: bez.maxY - 10))
+                let win = CGRect(x: bez.minX + 4, y: bez.minY + 22, width: bez.width - 8, height: bez.height - 46)
+                ctx.fill(Path(win), with: .linearGradient(Gradient(colors: [Pal.rgb(0xE9C77A), Pal.rgb(0xFFE9B0), Pal.rgb(0xE9C77A)]), startPoint: CGPoint(x: win.minX, y: 0), endPoint: CGPoint(x: win.maxX, y: 0)))
+                func yFor(_ db: Double) -> CGFloat { win.maxY - 6 - (win.height - 12) * CGFloat(min(1, max(0, (db - lo) / (hi - lo)))) }
+                ctx.fill(Path(CGRect(x: win.minX, y: win.minY, width: win.width, height: yFor(0) - win.minY)), with: .color(Pal.rgb(0xC8342C).opacity(0.33)))
+                for mk in [-20, -10, -7, -5, -3, -1, 0, 1, 2, 3] {
+                    let yy = yFor(Double(mk)), red = mk > 0, major = [-20, -10, -5, 0, 3].contains(mk)
+                    let col = red ? Pal.rgb(0xB02A22) : Pal.rgb(0x3A2A18)
+                    ctx.fill(Path(CGRect(x: win.minX, y: yy - 0.6, width: win.width * (major ? 0.32 : 0.2), height: 1.2)), with: .color(col))
+                    if major && win.width > 14 { ctx.draw(Text(mk > 0 ? "+\(mk)" : "\(mk)").font(Look.head(min(6, win.width * 0.3))).foregroundColor(col), at: CGPoint(x: win.midX + win.width * 0.18, y: yy)) }
+                }
+                let ny = yFor(shown)
+                ctx.fill(Path(CGRect(x: win.minX, y: ny + 1.5, width: win.width, height: 1)), with: .color(Color.black.opacity(0.2)))
+                ctx.fill(Path(CGRect(x: win.minX, y: ny - 0.8, width: win.width, height: 1.6)), with: .color(Pal.rgb(0x141210)))
+                ctx.fill(Path(CGRect(x: win.maxX - win.width * 0.22, y: ny - 0.8, width: win.width * 0.22, height: 1.6)), with: .color(Pal.rgb(0xC8342C)))
+            }
+            .onChange(of: tl.date) { _ in
+                let lin = Double(IosStudio.shared.meter(id: block))
+                let vu = lin < 1e-5 ? -22 : 20 * log10(lin) + 6
+                shown += (min(4, max(-22, vu)) - shown) * (vu > shown ? 0.24 : 0.1)
+                if vu >= 1 { peakUntil = Date().addingTimeInterval(0.9) }
+            }
         }
     }
 }
@@ -345,8 +438,8 @@ struct ChordColumn<Extra: View>: View {
             Stepper5(label: "Scale", value: names[Int(s.scale) % max(1, names.count)]) { d in s.setKey(root: s.root, scale: s.scale + Int32(d), seventh: s.seventh, octave: s.octave) }
             ForEach(0..<Int(s.chordCount()), id: \.self) { d in ChordKey(degree: d) }
             HStack(spacing: 4) {
-                Key(title: "7th", color: Look.purple, on: s.seventh, wide: true) { s.setKey(root: s.root, scale: s.scale, seventh: !s.seventh, octave: s.octave) }
-                Key(title: pe.editing ? "✓ Done" : "♫", color: Look.yellow, on: pe.editing, wide: true) { if pe.editing { pe.editing = false } else { pe.menu = true } }
+                Key(title: "7th", color: Pal.aqua, on: s.seventh, wide: true) { s.setKey(root: s.root, scale: s.scale, seventh: !s.seventh, octave: s.octave) }
+                Key(title: pe.editing ? "✓ Done" : "♫", color: Pal.sun, on: pe.editing, wide: true) { if pe.editing { pe.editing = false } else { pe.menu = true } }
                     .sheet(isPresented: $pe.menu) { PaletteMenu() }
             }
             HStack(spacing: 4) { extra() }
@@ -362,14 +455,14 @@ struct ChordKey: View {
     var body: some View {
         let d = Int32(degree)
         HStack(spacing: 4) {
-            Text(s.chordRoman(d: d)).font(Look.head(10)).foregroundColor(s.chordBorrowed(d: d) ? Look.yellow : Look.accent(degree)).fixedSize()
+            Text(s.chordRoman(d: d)).font(Look.head(10)).foregroundColor(s.chordBorrowed(d: d) ? Pal.orange : (held ? Pal.cream : Pal.brown)).fixedSize()
             Spacer(minLength: 2)
             // long chord names shrink to fit rather than being cut short
-            Text(s.chordName(d: d)).font(Look.body(18)).lineLimit(1).minimumScaleFactor(0.3).foregroundColor(held ? .white : Look.ink)
+            Text(s.chordName(d: d)).font(Look.body(18)).lineLimit(1).minimumScaleFactor(0.3).foregroundColor(held ? Pal.textOn(Pal.accent(IosStudio.shared.targetId())) : Pal.brownD)
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .plate(held ? Look.accent(degree) : Look.face)
+        .pixelBox(held ? Pal.accent(IosStudio.shared.targetId()) : Pal.cream)
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { _ in
                 if PaletteEdit.shared.editing { if !held { held = true; PaletteEdit.shared.slot = SlotId(id: degree) }; return }
@@ -420,8 +513,8 @@ struct StrumStrings: View {
                 let now = tl.date.timeIntervalSinceReferenceDate
                 Canvas { ctx, size in
                     let w = size.width, h = size.height
-                    ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Look.ink))
-                    ctx.draw(Text("Strum " + s.chordName(d: Int32(degree))).font(Look.body(15)).foregroundColor(Look.hi), at: CGPoint(x: w / 2, y: 14))
+                    ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Pal.rgb(0x302A26)))
+                    ctx.draw(Text("Strum " + s.chordName(d: Int32(degree))).font(Look.body(15)).foregroundColor(Pal.cream), at: CGPoint(x: w / 2, y: 14))
                     let sw = w / CGFloat(max(1, strs.count))
                     for (i, n) in strs.enumerated() {
                         let x = sw * (CGFloat(i) + 0.5)
@@ -430,7 +523,7 @@ struct StrumStrings: View {
                         let col = Color(hue: Double((n * 7) % 12) / 12, saturation: 0.42, brightness: 0.98)
                         var p = Path(); var y: CGFloat = 30; p.move(to: CGPoint(x: x, y: y))
                         while y < h - 20 { y += 2; p.addLine(to: CGPoint(x: x + CGFloat(sin(Double(y) * 0.05 + now * 60)) * amp * CGFloat(sin(Double.pi * Double(y / h))), y: y)) }
-                        ctx.stroke(p, with: .color(amp > 0 ? Look.hi : col), lineWidth: st.isRoot(n: Int32(n)) ? 3 : 1.5)
+                        ctx.stroke(p, with: .color(amp > 0 ? Pal.cream : col), lineWidth: st.isRoot(n: Int32(n)) ? 3 : 1.5)
                         ctx.draw(Text(st.noteName(n: Int32(n))).font(Look.body(10)).foregroundColor(col), at: CGPoint(x: x, y: h - 9))
                     }
                 }
@@ -478,14 +571,14 @@ struct NoteTile: View {
         let st = IosStudio.shared
         let note = Int(st.scaleNote(i: Int32(index)))
         let original = note == Int(st.originalNote(id: st.targetId()))
-        let bg: Color = down ? Look.accent(1) : original ? Color(red: 0.56, green: 0.83, blue: 0.96) : st.isRoot(n: Int32(note)) ? Color(red: 0.96, green: 0.64, blue: 0.35) : odd ? Look.faceD : Look.face
+        let bg: Color = down ? Pal.accent(st.targetId()) : original ? Pal.rgb(0x8FD3F4) : st.isRoot(n: Int32(note)) ? Pal.orangeL : odd ? Pal.paper : Pal.cream
         VStack(spacing: 0) {
             Text(st.noteName(n: Int32(note))).font(Look.body(15)).lineLimit(1).minimumScaleFactor(0.55)
-            Text(original ? "original" : "\(note / 12 - 1)").font(Look.body(9)).lineLimit(1).minimumScaleFactor(0.5).foregroundColor(Look.deep)
+            Text(original ? "original" : "\(note / 12 - 1)").font(Look.body(9)).lineLimit(1).minimumScaleFactor(0.5).foregroundColor(Pal.brown)
         }
-        .foregroundColor(down ? .white : Look.ink)
+        .foregroundColor(down ? Pal.cream : Pal.brownD)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .plate(bg)
+        .pixelBox(bg)
         .background(GeometryReader { g in Color.clear.onAppear { size = g.size }.onChange(of: g.size) { size = $0 } })
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { v in

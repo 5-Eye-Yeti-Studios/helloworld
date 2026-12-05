@@ -179,4 +179,9 @@ object IosStudio {
     fun shiftSeqGate(id: String, d: Int) { e(id).seq?.gate?.let { it.set(it.value + d * 0.05f) } }
     fun setSeqChord(id: String, slot: Int) { e(id).seq?.chordDegree = ss.palette.slots[((slot % 7) + 7) % 7].degree }
     fun seqRowName(id: String, degree: Int): String = e(id).seq?.let { Theory.noteName(it.noteFor(degree)) } ?: ""
+    /** A block's output level (peak after its volume, falling back slowly) for the VU meter. */
+    fun meter(id: String): Float = runCatching { e(id).meter }.getOrDefault(0f)
+    /** The XY pad stays where you leave it (true) or springs back home. */
+    fun xyStay(id: String): Boolean = e(id).xy.stay.on
+    fun setXyStay(id: String, on: Boolean) { e(id).xy.stay.set(if (on) 1f else 0f) }
 }

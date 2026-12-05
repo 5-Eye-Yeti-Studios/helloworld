@@ -99,19 +99,19 @@ struct ParamKnob: View {
                 let r = min(size.width, size.height) / 2 - 1, c = CGPoint(x: size.width / 2, y: size.height / 2)
                 func disc(_ rr: CGFloat) -> Path { Path(ellipseIn: CGRect(x: c.x - rr, y: c.y - rr, width: rr * 2, height: rr * 2)) }
                 ctx.fill(disc(r), with: .color(Look.ink))
-                ctx.fill(disc(r - 2), with: .color(dark ? Color(white: 0.2) : Look.face))
+                ctx.fill(disc(r - 2), with: .color(dark ? Pal.cream : Look.face))
                 var track = Path(); track.addArc(center: c, radius: r - 6, startAngle: .degrees(135), endAngle: .degrees(405), clockwise: false)
-                ctx.stroke(track, with: .color(dark ? Color(white: 0.35) : Look.shade), lineWidth: 3)
+                ctx.stroke(track, with: .color(dark ? Pal.paper : Look.shade), lineWidth: 3)
                 let end = 135 + 270 * Double(v)
                 var arc = Path(); arc.addArc(center: c, radius: r - 6, startAngle: .degrees(135), endAngle: .degrees(end), clockwise: false)
                 ctx.stroke(arc, with: .color(color), lineWidth: 3)
                 let a = end * .pi / 180
                 var line = Path(); line.move(to: c); line.addLine(to: CGPoint(x: c.x + cos(a) * (r - 9), y: c.y + sin(a) * (r - 9)))
-                ctx.stroke(line, with: .color(dark ? .white : Look.ink), lineWidth: 3)
+                ctx.stroke(line, with: .color(dark ? Pal.brownD : Look.ink), lineWidth: 3)
             }
             .frame(width: 44, height: 44)
-            Text(st.paramName(id: block, pid: pid)).font(Look.body(11)).foregroundColor(dark ? HollowsLook.white : Look.ink).lineLimit(1).minimumScaleFactor(0.55)
-            Text(shown).font(Look.body(11)).foregroundColor(dark ? HollowsLook.grey : Look.deep).lineLimit(1).minimumScaleFactor(0.55)
+            Text(st.paramName(id: block, pid: pid)).font(Look.body(11)).foregroundColor(dark ? Pal.cream : Look.ink).lineLimit(1).minimumScaleFactor(0.55)
+            Text(shown).font(Look.body(11)).foregroundColor(dark ? Pal.cream : Look.deep).lineLimit(1).minimumScaleFactor(0.55).padding(.horizontal, 4).background(dark ? Color.black.opacity(0.55) : .clear)
         }
         .frame(width: 66)
         .contentShape(Rectangle())
@@ -161,6 +161,7 @@ struct HollowsPage: View {
         GeometryReader { geo in
             HStack(spacing: 6) {
                 XYPad(block: "hollows").frame(width: min(geo.size.height * 0.62, geo.size.width * 0.3), height: min(geo.size.height * 0.62, geo.size.width * 0.3))
+                VuMeter(block: "hollows").frame(width: 24)
                 VStack(spacing: 4) {
                     PagingBar(paging: paging, len: { Int(st.loopLength(id: "hollows")) }, play: { Int(st.playStep(id: "hollows")) },
                               setLen: { n in st.setLoopLength(id: "hollows", n: Int32(n)); m.s.save() }, face: HollowsLook.white)
