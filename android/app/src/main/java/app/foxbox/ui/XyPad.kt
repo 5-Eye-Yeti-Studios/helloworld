@@ -21,7 +21,7 @@ import kotlin.random.Random
 @SuppressLint("ViewConstructor")
 class XyPad(c: Context, private val themeId: String, private val pickAxis: (XyState, Boolean) -> Unit) : PixelView(c) {
     private val theme: Theme = when (themeId) {
-        "gusts" -> Wind(); "reflections" -> Pond(); "leaves" -> Tree(); "bumble" -> Bee(); "pickup" -> Dashboard(); "minds" -> Wind(); else -> Garden()
+        "gusts" -> Wind(); "reflections" -> Pond(); "leaves" -> Tree(); "bumble" -> Bee(); "pickup" -> Dashboard(); "minds" -> Wind(); "hollows" -> Swamp(); else -> Garden()
     }
     private val label = Px.text(11f, Pal.CREAM, align = Paint.Align.LEFT)
     private var pointer = -1
@@ -392,6 +392,135 @@ class XyPad(c: Context, private val themeId: String, private val pickAxis: (XySt
             "..kkkkkk...........",
         ), mapOf('k' to 0xFF141414.toInt(), 'K' to 0xFF2E2E30.toInt(), 'o' to 0xFF7A7A80.toInt(), 'r' to 0xFFD8473A.toInt(),
             'b' to 0xFF5A5A60.toInt(), 'c' to 0xFF101010.toInt(), 's' to 0xFF8E9399.toInt(), 'S' to 0xFFD4D8DD.toInt()))
+    }
+
+    // ------------------------------------------------------------------ Hollows: a bare tree in a swamp at night
+    /**
+     * Black, white and yellow: a dead tree standing in still water under a yellow moon. Every hit
+     * sends a ring across the water from where that instrument "stands" and wakes a firefly; X drifts
+     * the mist across, Y raises it; the moon's reflection wobbles with the rings.
+     */
+    private inner class Swamp : Theme() {
+        val YEL = 0xFFF2D22E.toInt(); val YEL_D = 0xFFB89A12.toInt()
+        val segs = ArrayList<FloatArray>()
+        var builtW = 0f; var builtH = 0f
+        val rings = ArrayList<FloatArray>()          // x, age, strength
+        val flies = ArrayList<FloatArray>()          // x, y, vx, vy, life
+        var read = 0L
+        val reeds = Array(18) { floatArrayOf(Random.nextFloat(), 0.5f + Random.nextFloat() * 0.5f, Random.nextFloat() * 6f) }
+
+        fun build(w: Float, h: Float) {
+            segs.clear(); builtW = w; builtH = h
+            val rnd = Random(23)
+            fun branch(x: Float, y: Float, ang: Float, len: Float, th: Float, depth: Int) {
+                val x2 = x + cos(ang) * len; val y2 = y + sin(ang) * len
+                segs += floatArrayOf(x, y, x2, y2, th)
+                if (depth < 4) {
+                    val kids = if (depth == 0) 3 else 2
+                    for (k in 0 until kids) {
+                        val f = 0.55f + 0.4f * (k + rnd.nextFloat() * 0.6f) / kids
+                        val side = if ((k + depth) % 2 == 0) -1 else 1
+                        branch(x + (x2 - x) * f, y + (y2 - y) * f, ang + side * (0.35f + rnd.nextFloat() * 0.6f), len * (0.5f + rnd.nextFloat() * 0.2f), (th * 0.62f).coerceAtLeast(1f), depth + 1)
+                    }
+                }
+            }
+            // the trunk leans a little, rising out of the water left of centre
+            branch(w * 0.36f, h * 0.68f, -1.45f, h * 0.36f, 4f, 0)
+        }
+
+        override fun draw(c: Canvas, w: Float, h: Float, t: Float, x: Float, y: Float) {
+            if (w != builtW || h != builtH) build(w, h)
+            val g = Px.u
+            val water = h * 0.66f
+            // night sky, dark to a little lighter at the horizon, and stars
+            c.bands(0f, 0f, w, water, intArrayOf(0xFF0B0B0C.toInt(), 0xFF121213.toInt(), 0xFF1A1A1B.toInt(), 0xFF242425.toInt()))
+            for (k in 0 until 26) {
+                val sx = ((k * 131) % 97) / 97f * w; val sy = ((k * 71) % 53) / 53f * water * 0.8f
+                if (((t * 2 + k) % 7f) > 0.4f) c.dot(sx, sy, if (k % 5 == 0) YEL else 0xFFE8E8E4.toInt())
+            }
+            // the moon
+            val mx = w * 0.74f; val my = h * 0.2f; val mr = minOf(w, h) * 0.09f
+            with(Iso) { c.disc(mx, my, mr / g + 1, g, YEL_D); c.disc(mx, my, mr / g, g, YEL) }
+            c.fill(mx - mr * 0.3f, my - mr * 0.2f, mx - mr * 0.1f, my, YEL_D)
+            // the far bank: low black shapes
+            var xx = 0f
+            while (xx < w) { val by = water - g * (2 + (2 + sin(xx * 0.03f) * 2 + sin(xx * 0.011f + 1) * 3).toInt()); c.fill(xx, by, xx + g, water, 0xFF050505.toInt()); xx += g }
+            // the water: black with the moon's broken reflection
+            c.fill(0f, water, w, h, 0xFF070707.toInt())
+            val wob = rings.sumOf { (it[2] * maxOf(0f, 1f - it[1])).toDouble() }.toFloat().coerceAtMost(1f)
+            for (k in 0 until 9) {
+                val ry = water + g * (2 + k * 3)
+                if (ry > h) break
+                val half = mr * (1f - k * 0.08f) * (0.6f + 0.4f * sin(t * 3 + k))
+                val off = sin(t * 2.2f + k * 1.7f) * g * (1 + wob * 4)
+                c.fill(mx - half + off, ry, mx + half + off, ry + g, if (k % 2 == 0) YEL else YEL_D)
+            }
+            // the tree, black against the sky, and its reflection broken into lines
+            for (s in segs) {
+                val n = (hypot(s[2] - s[0], s[3] - s[1]) / g).toInt().coerceAtLeast(1)
+                val th = s[4].toInt().coerceAtLeast(1)
+                for (k in 0..n) {
+                    val f = k / n.toFloat()
+                    val px = s[0] + (s[2] - s[0]) * f; val py = s[1] + (s[3] - s[1]) * f
+                    c.dot(px - th * g / 2, py - th * g / 2, 0xFF000000.toInt(), th)
+                    val ry = water + (water - py) * 0.55f
+                    if (ry < h && ((ry / g).toInt() % 2 == 0)) c.dot(px - th * g / 2 + sin(t * 2 + ry * 0.05f) * g * (1 + wob * 3), ry, 0xFF2A2A2A.toInt(), th)
+                }
+            }
+            // reeds swaying with X
+            for (r in reeds) {
+                val rx = r[0] * w; val top = water + (h - water) * 0.1f - r[1] * h * 0.12f
+                var yy = h
+                while (yy > top) { val k = 1 - (yy - top) / (h - top); c.dot(rx + (x - 0.5f) * k * g * 6 + sin(t + r[2]) * k * g, yy, 0xFF1E1E1E.toInt()); yy -= g }
+            }
+            // each hit: a ring on the water where that instrument stands, and a firefly
+            val hv = Audio.engines.firstOrNull { it.id == "hollows" } as? app.foxbox.engines.Hollows
+            if (hv != null) {
+                val ring = hv.hits
+                if (ring.written - read > ring.a.size) read = ring.written - ring.a.size
+                while (read < ring.written) {
+                    val i = (read % ring.a.size).toInt()
+                    val slot = ring.a[i].toInt().coerceIn(0, 7)
+                    val px = (0.08f + slot / 7f * 0.84f)
+                    rings += floatArrayOf(px, 0f, 0.4f + 0.6f * ring.b[i].coerceIn(0f, 1f))
+                    flies += floatArrayOf(px * w, water - g * 2, (Random.nextFloat() - 0.5f) * g * 0.6f, -g * (0.3f + Random.nextFloat() * 0.5f), 1f)
+                    read++
+                }
+            } else if (pulse()) rings += floatArrayOf(Random.nextFloat(), 0f, 1f)
+            val it = rings.iterator()
+            while (it.hasNext()) {
+                val r = it.next(); r[1] += 0.012f
+                if (r[1] > 1f) { it.remove(); continue }
+                val rx = r[1] * w * 0.22f * r[2]; val ry = rx * 0.22f
+                val n = (rx / g).toInt().coerceIn(8, 70)
+                val col = Pal.alpha(0xFFE8E8E4.toInt(), (1f - r[1]) * r[2])
+                for (k in 0 until n) { val a = k * 6.283f / n; c.dot(r[0] * w + cos(a) * rx, water + (h - water) * 0.45f + sin(a) * ry, col) }
+            }
+            val fi = flies.iterator()
+            while (fi.hasNext()) {
+                val f = fi.next(); f[0] += f[2] + sin(t * 5 + f[1]) * g * 0.2f; f[1] += f[3]; f[4] -= 0.008f
+                if (f[4] <= 0f || f[1] < 0f) { fi.remove(); continue }
+                val on = ((t * 7 + f[0]) % 2f) > 0.5f
+                c.dot(f[0], f[1], Pal.alpha(YEL, f[4] * (if (on) 1f else 0.4f)), 1)
+            }
+            if (flies.size > 80) flies.subList(0, flies.size - 80).clear()
+            // the mist: Y raises it, X drifts it
+            val mistTop = water - (y * h * 0.45f)
+            var my2 = mistTop
+            var band = 0
+            while (my2 < h) {
+                val drift = ((t * 8 + x * 120 + band * 37) % (w + 60)) - 30
+                c.fill(drift - w * 0.3f, my2, drift + w * 0.3f, my2 + g * 2, Pal.alpha(0xFFDADAD6.toInt(), 0.06f + 0.05f * (band % 3)))
+                c.fill(drift + w * 0.45f, my2 + g, drift + w * 0.9f, my2 + g * 2, Pal.alpha(0xFFDADAD6.toInt(), 0.05f))
+                my2 += g * 5; band++
+            }
+        }
+        override fun marker(c: Canvas, x: Float, y: Float, t: Float) {
+            // a firefly: a yellow glow that pulses
+            val g = Px.u; val k = 0.6f + 0.4f * sin(t * 6)
+            c.fill(x - g * 2, y - g * 2, x + g * 2, y + g * 2, Pal.alpha(YEL, 0.25f * k))
+            c.fill(x - g, y - g, x + g, y + g, YEL)
+        }
     }
 
     // ------------------------------------------------------------------ Flowers: the flower being designed

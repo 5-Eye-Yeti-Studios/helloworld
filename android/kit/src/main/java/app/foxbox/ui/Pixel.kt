@@ -27,6 +27,8 @@ object Pal {
     const val GREEN_D = 0xFF3F7A3A.toInt()
     const val GREEN_DD = 0xFF2C5A30.toInt()
     const val SUN = 0xFFF6C26B.toInt()
+    /** Hollows' yellow (with black and white). */
+    const val HOLLOWS = 0xFFF2D22E.toInt()
     const val DUSK = 0xFFE58A5A.toInt()
     const val ROSE = 0xFFD9786A.toInt()
     const val HONEY = 0xFFD9A03A.toInt()
@@ -37,7 +39,7 @@ object Pal {
 
     /** Accent colour for each engine. */
     fun accent(id: String) = when (id) {
-        "gusts" -> AQUA; "reflections" -> AQUA_D; "leaves" -> ORANGE_D; "minds" -> ORANGE; "bumble" -> HONEY; "pickup" -> ROSE; "hollows" -> AQUA_L; else -> BROWN
+        "gusts" -> AQUA; "reflections" -> AQUA_D; "leaves" -> ORANGE_D; "minds" -> ORANGE; "bumble" -> HONEY; "pickup" -> ROSE; "hollows" -> HOLLOWS; else -> BROWN
     }
 
     fun alpha(c: Int, a: Float) = (c and 0x00FFFFFF) or ((a.coerceIn(0f, 1f) * 255).toInt() shl 24)

@@ -25,7 +25,15 @@ struct SoundDrawer: View {
                 }
                 if block == "hollows" { hollowsBar }
                 if !IosStudio.shared.blockTypes().filter({ $0 == block }).isEmpty && !StudioModel.shared.s.presetNames(blockId: block).isEmpty { presetsBar }
-                ScrollView(.horizontal, showsIndicators: false) {
+                if block == "minds" || block == "hollows" {
+                    // a drop-down of what to work on, instead of scrolling along tabs to find it
+                    Menu {
+                        ForEach(Array(sections.enumerated()), id: \.offset) { i, s in Button(s) { section = i } }
+                    } label: {
+                        Text((sections.indices.contains(section) ? sections[section] : "Choose") + "  ▾").font(Look.body(15)).foregroundColor(Look.ink)
+                            .padding(.horizontal, 12).frame(minHeight: 38).plate()
+                    }
+                } else { ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
                         ForEach(Array(sections.enumerated()), id: \.offset) { i, s in
                             Key(title: s, color: Look.accent(i), on: i == section) {
@@ -35,7 +43,7 @@ struct SoundDrawer: View {
                             }
                         }
                     }
-                }
+                } }
                 ScrollView {
                     let ids: [String] = sections.indices.contains(section) ? st.params(id: block, section: sections[section]) : []
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 8)], spacing: 8) {
@@ -60,10 +68,15 @@ struct SoundDrawer: View {
             Menu {
                 ForEach(Array(st.hollowsKits().enumerated()), id: \.offset) { k, n in Button(n) { st.hollowsApplyKit(k: Int32(k)); tick += 1 } }
             } label: { Text("KITS…").font(Look.body(15)).foregroundColor(Look.ink).padding(.horizontal, 12).frame(minHeight: 38).plate() }
-            Stepper5(label: "Instrument", value: "\(slot + 1) " + IosStudio.shared.rowName(id: "hollows", r: Int32(slot))) { d in
-                slot = (slot + d + 8) % 8; st.hollowsChosen = Int32(slot)
-                section = 0
-            }.frame(width: 220)
+            // which instrument to work on: a drop-down
+            Menu {
+                ForEach(0..<8, id: \.self) { i in Button("\(i + 1). " + st.rowName(id: "hollows", r: Int32(i))) { slot = i; st.hollowsChosen = Int32(i); section = 0; tick += 1 } }
+            } label: { Text("\(slot + 1). " + st.rowName(id: "hollows", r: Int32(slot)) + " ▾").font(Look.body(15)).foregroundColor(Look.ink).lineLimit(1).padding(.horizontal, 12).frame(minHeight: 38).plate() }
+            Menu {
+                ForEach(0..<8, id: \.self) { i in
+                    if i != slot { Button("Onto \(i + 1). " + st.rowName(id: "hollows", r: Int32(i))) { st.hollowsCopy(from: Int32(slot), to: Int32(i)); slot = i; st.hollowsChosen = Int32(i); tick += 1 } }
+                }
+            } label: { Text("COPY TO…").font(Look.body(15)).foregroundColor(Look.ink).padding(.horizontal, 12).frame(minHeight: 38).plate() }
             Menu {
                 ForEach(Array(st.hollowsRecipes().enumerated()), id: \.offset) { r, n in Button(n) { st.hollowsApplyRecipe(slot: Int32(slot), r: Int32(r)); tick += 1 } }
             } label: { Text("MAKE IT A…").font(Look.body(15)).foregroundColor(Look.ink).padding(.horizontal, 12).frame(minHeight: 38).plate() }
@@ -106,7 +119,7 @@ struct ParamRow: View {
     private func refresh() { v = st.paramNorm(id: block, pid: pid); shown = st.paramText(id: block, pid: pid) }
 }
 
-/// The drum grid (Minds, Hollows): a row per drum, 16 steps. Minds: tap on/off. Hollows: tap for
+/// The drum grid (Minds, Hollows): a row per drum, 1 to 64 steps shown a bar (16) at a time. Minds: tap on/off. Hollows: tap for
 /// soft, medium, loud, off; drag a step up or down for its exact velocity; hold a step for the instrument's second hit (a dot marks it). The playhead shows while playing.
 struct DrumGrid: View {
     let block: String
@@ -114,10 +127,28 @@ struct DrumGrid: View {
     @State private var tick = 0
     @State private var downAt: Date?
     @State private var dragV: Float = -1   // while dragging a step up/down: its velocity when the drag started
+    @State private var page = 0
+    @State private var follow = true
+    private var hollows: Bool { block == "hollows" }
+    // Hollows is black, white and yellow
+    static let hYel = Color(red: 0.95, green: 0.82, blue: 0.18), hWhite = Color(red: 0.91, green: 0.91, blue: 0.89)
+    private func rowColor(_ r: Int) -> Color { hollows ? (r % 2 == 0 ? DrumGrid.hYel.opacity(1 - Double(r / 2) * 0.12) : DrumGrid.hWhite.opacity(1 - Double(r / 2) * 0.12)) : Look.accent(r) }
+    private var len: Int { Int(st.loopLength(id: block)) }
+    private var pages: Int { max(1, (len + 15) / 16) }
+    /** The first step on screen: follows the playhead while playing unless you turned to a bar yourself. */
+    private func first() -> Int {
+        var p = page
+        let play = Int(st.playStep(id: block))
+        if follow && play >= 0 { p = play / 16 }
+        return min(max(p, 0), pages - 1) * 16
+    }
     var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: 4) {
-                Key(title: st.seqOn(id: block) ? "SEQ ON" : "SEQ OFF", color: Look.green, on: st.seqOn(id: block)) { st.setSeqOn(id: block, on: !st.seqOn(id: block)); tick += 1 }
+                Stepper5(label: "Steps", value: "\(len)") { d in st.setLoopLength(id: block, n: Int32(min(64, max(1, len + d)))); tick += 1 }.frame(width: 110)
+                Stepper5(label: "Bar", value: "\(first() / 16 + 1)/\(pages)" + (follow ? " ▸" : "")) { d in follow = false; page = ((first() / 16 + d) % pages + pages) % pages; tick += 1 }
+                    .frame(width: 104).onTapGesture(count: 2) { follow = true; tick += 1 }
+                Key(title: st.seqOn(id: block) ? "SEQ ON" : "SEQ OFF", color: hollows ? DrumGrid.hYel : Look.green, on: st.seqOn(id: block)) { st.setSeqOn(id: block, on: !st.seqOn(id: block)); tick += 1 }
                 if block == "minds" {
                     Key(title: "NEW LAYER", color: Look.purple) { st.mindsNewLayer(); tick += 1 }
                     Key(title: "KEEP", color: Look.purple) { st.mindsKeep(); tick += 1 }
@@ -131,26 +162,32 @@ struct DrumGrid: View {
                         let rows = Int(st.rows(id: block)), label: CGFloat = 76
                         let rh = size.height / CGFloat(rows), cw = (size.width - label) / 16
                         let play = Int(st.playStep(id: block))
-                        ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Look.ink))
+                        let f0 = first(), n = len
+                        let band = hollows ? DrumGrid.hYel : Look.accent(0)
+                        ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(hollows ? .black : Look.ink))
                         for r in 0..<rows {
                             let y = CGFloat(r) * rh
-                            ctx.fill(Path(CGRect(x: 2, y: y + 2, width: label - 4, height: rh - 4)), with: .color(Look.accent(r).opacity(0.85)))
-                            ctx.draw(Text(st.rowName(id: block, r: Int32(r))).font(Look.body(12)).foregroundColor(.white), at: CGPoint(x: label / 2, y: y + rh / 2))
-                            for s in 0..<16 {
-                                let x = label + CGFloat(s) * cw
+                            ctx.fill(Path(CGRect(x: 2, y: y + 2, width: label - 4, height: rh - 4)), with: .color(rowColor(r).opacity(0.85)))
+                            ctx.draw(Text(st.rowName(id: block, r: Int32(r))).font(Look.body(12)).foregroundColor(hollows ? .black : .white), at: CGPoint(x: label / 2, y: y + rh / 2))
+                            for col in 0..<16 {
+                                let s = f0 + col
+                                let x = label + CGFloat(col) * cw
                                 let cell = CGRect(x: x + 2, y: y + 2, width: cw - 4, height: rh - 4)
-                                ctx.fill(Path(cell), with: .color(s / 4 % 2 == 0 ? Look.deep : Look.shade))
+                                ctx.fill(Path(cell), with: .color(hollows ? (col / 4 % 2 == 0 ? Color(white: 0.11) : Color(white: 0.16)) : (col / 4 % 2 == 0 ? Look.deep : Look.shade)))
+                                // the first step of every bar wears a band of the block's colour
+                                if s % 16 == 0 { ctx.fill(Path(cell), with: .color(band.opacity(0.22))); ctx.fill(Path(CGRect(x: cell.minX, y: cell.minY, width: cell.width, height: 2)), with: .color(band)) }
                                 let v = CGFloat(st.step(id: block, r: Int32(r), s: Int32(s)))
                                 if v > 0 {
                                     let hh = (rh - 4) * (0.35 + 0.65 * v)
-                                    ctx.fill(Path(CGRect(x: cell.minX, y: cell.maxY - hh, width: cell.width, height: hh)), with: .color(Look.accent(r).opacity(0.5 + 0.5 * Double(v))))
+                                    ctx.fill(Path(CGRect(x: cell.minX, y: cell.maxY - hh, width: cell.width, height: hh)), with: .color(rowColor(r).opacity(0.5 + 0.5 * Double(v))))
                                 } else if block == "minds" && st.mindsGenerated(r: Int32(r), s: Int32(s)) {
                                     ctx.fill(Path(ellipseIn: CGRect(x: cell.midX - 3, y: cell.midY - 3, width: 6, height: 6)), with: .color(Look.hi.opacity(0.6)))
                                 }
                                 if st.stepAlt(id: block, r: Int32(r), s: Int32(s)) && v > 0 {
-                                    ctx.fill(Path(CGRect(x: cell.minX + 2, y: cell.minY + 2, width: 6, height: 6)), with: .color(.white))
+                                    ctx.fill(Path(CGRect(x: cell.minX + 2, y: cell.minY + 2, width: 6, height: 6)), with: .color(hollows ? .black : .white))
                                 }
-                                if s == play { ctx.fill(Path(CGRect(x: cell.minX, y: cell.minY, width: cell.width, height: 3)), with: .color(Look.yellow)) }
+                                if s == play { ctx.fill(Path(CGRect(x: cell.minX, y: cell.minY, width: cell.width, height: 3)), with: .color(hollows ? DrumGrid.hWhite : Look.yellow)) }
+                                if s >= n { ctx.fill(Path(cell), with: .color(Color.black.opacity(0.7))) }
                             }
                         }
                         _ = tick
@@ -162,8 +199,8 @@ struct DrumGrid: View {
                     guard block == "hollows" else { return }
                     let rows = Int(st.rows(id: block)), label: CGFloat = 76
                     let p = v.startLocation
-                    let r = Int(p.y / (geo.size.height / CGFloat(rows))), s = Int((p.x - label) / ((geo.size.width - label) / 16))
-                    guard p.x >= label, r >= 0, r < rows, s >= 0, s < 16 else { return }
+                    let r = Int(p.y / (geo.size.height / CGFloat(rows))), col = Int((p.x - label) / ((geo.size.width - label) / 16)), s = first() + col
+                    guard p.x >= label, r >= 0, r < rows, col >= 0, col < 16, s < len else { return }
                     if dragV < 0 && abs(v.translation.height) > 10 { let cur = st.step(id: block, r: Int32(r), s: Int32(s)); dragV = cur > 0 ? cur : 0.5 }
                     if dragV >= 0 { st.setStepVel(id: block, r: Int32(r), s: Int32(s), v: max(0.05, min(1, dragV + Float(-v.translation.height / 140)))); tick += 1 }
                 }.onEnded { v in
@@ -174,8 +211,8 @@ struct DrumGrid: View {
                     let r = Int(p.y / (geo.size.height / CGFloat(rows)))
                     guard r >= 0 && r < rows else { return }
                     if p.x < label { IosAudio.shared.noteOn(id: block, key: Int32(0x1400_0000 + r), note: Int32(36 + r), vel: 0.85); IosAudio.shared.noteOff(id: block, key: Int32(0x1400_0000 + r)); return }
-                    let s = Int((p.x - label) / ((geo.size.width - label) / 16))
-                    guard s >= 0 && s < 16 else { return }
+                    let col = Int((p.x - label) / ((geo.size.width - label) / 16)), s = first() + col
+                    guard col >= 0 && col < 16 && s < len else { return }
                     if held && block == "hollows" { st.holdStep(id: block, r: Int32(r), s: Int32(s)) } else { st.tapStep(id: block, r: Int32(r), s: Int32(s)) }
                     tick += 1
                 })
@@ -184,46 +221,68 @@ struct DrumGrid: View {
     }
 }
 
-/// A melodic block's step sequencer: 16 steps, a row per note of the scale (the root at the bottom).
+/// A melodic block's step sequencer: 1 to 64 steps (a bar of 16 on screen), a row per note of the scale (the root at the bottom).
 /// Tap a step at a note to play that note there; tap it again to take it away. ACCENT, then a step, makes it louder.
 struct NoteGrid: View {
     let block: String
     private let st = IosStudio.shared
     @State private var tick = 0
     @State private var accenting = false
+    @State private var chordSlot = 0
+    @State private var page = 0
+    @State private var follow = true
+    private var len: Int { Int(st.noteSteps(id: block)) }
+    private var pages: Int { max(1, (len + 15) / 16) }
+    private func first() -> Int {
+        var p = page
+        let play = Int(st.notePlayStep(id: block))
+        if follow && play >= 0 { p = play / 16 }
+        return min(max(p, 0), pages - 1) * 16
+    }
     var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: 4) {
+                Stepper5(label: "Steps", value: "\(len)") { d in st.setNoteSteps(id: block, n: Int32(min(64, max(1, len + d)))); tick += 1 }.frame(width: 100)
+                Stepper5(label: "Bar", value: "\(first() / 16 + 1)/\(pages)" + (follow ? " ▸" : "")) { d in follow = false; page = ((first() / 16 + d) % pages + pages) % pages; tick += 1 }
+                    .frame(width: 100).onTapGesture(count: 2) { follow = true; tick += 1 }
                 Key(title: st.seqOn(id: block) ? "SEQ ON" : "SEQ OFF", color: Look.green, on: st.seqOn(id: block)) { st.setSeqOn(id: block, on: !st.seqOn(id: block)); tick += 1 }
                 Key(title: "ACCENT", color: Look.yellow, on: accenting) { accenting.toggle() }
                 Key(title: "CLEAR", color: Look.red) { st.clearNotes(id: block); tick += 1 }
                 Spacer()
-                Text("The chord buttons set its key").font(Look.body(11)).foregroundColor(Look.hi)
+                // the chord the line is built on (the chord buttons step aside in sequence mode)
+                Stepper5(label: "Chord", value: StudioModel.shared.s.chordName(d: Int32(chordSlot))) { d in
+                    chordSlot = (chordSlot + d + 7) % 7
+                    if st.seqOn(id: block) { StudioModel.shared.s.chordOn(degree: Int32(chordSlot), keyBase: 0x1000_0000, vel: 0.8) }
+                    tick += 1
+                }.frame(width: 110)
             }
             GeometryReader { geo in
                 TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
                     Canvas { ctx, size in
-                        let rows = 8, steps = Int(st.noteSteps(id: block))
+                        let rows = 8, steps = len, f0 = first()
                         let rh = size.height / CGFloat(rows), cw = size.width / 16
                         let play = Int(st.notePlayStep(id: block))
                         ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Look.ink))
-                        for s in 0..<16 {
-                            let x = CGFloat(s) * cw
+                        for col in 0..<16 {
+                            let s = f0 + col
+                            let x = CGFloat(col) * cw
                             let d = Int(st.noteStep(id: block, s: Int32(s)))
                             for r in 0..<rows {
                                 let y = size.height - CGFloat(r + 1) * rh
                                 let cell = CGRect(x: x + 2, y: y + 2, width: cw - 4, height: rh - 4)
-                                ctx.fill(Path(cell), with: .color(s >= steps ? Look.ink.opacity(0.6) : (s / 4 % 2 == 0 ? Look.deep : Look.shade)))
+                                ctx.fill(Path(cell), with: .color(s >= steps ? Look.ink.opacity(0.6) : (col / 4 % 2 == 0 ? Look.deep : Look.shade)))
+                                if s % 16 == 0 && s < steps { ctx.fill(Path(cell), with: .color(Look.accent(1).opacity(0.3))) }
                                 if d == r { ctx.fill(Path(cell), with: .color(st.noteAccent(id: block, s: Int32(s)) ? Look.yellow : Look.accent(r))) }
                             }
                             if s == play { ctx.fill(Path(CGRect(x: x + 2, y: 0, width: cw - 4, height: 3)), with: .color(Look.yellow)) }
+                            if s % 16 == 0 && s < steps { ctx.fill(Path(CGRect(x: x + 2, y: size.height - 3, width: cw - 4, height: 3)), with: .color(Look.accent(1))) }
                         }
                         _ = tick
                     }
                 }
                 .gesture(DragGesture(minimumDistance: 0).onEnded { v in
-                    let s = Int(v.location.x / (geo.size.width / 16)), r = 7 - Int(v.location.y / (geo.size.height / 8))
-                    guard s >= 0 && s < 16 && r >= 0 && r < 8 else { return }
+                    let col = Int(v.location.x / (geo.size.width / 16)), r = 7 - Int(v.location.y / (geo.size.height / 8)), s = first() + col
+                    guard col >= 0 && col < 16 && r >= 0 && r < 8 && s < len else { return }
                     if accenting { st.toggleAccent(id: block, s: Int32(s)) } else { st.tapNote(id: block, s: Int32(s), d: Int32(r)) }
                     tick += 1
                 })

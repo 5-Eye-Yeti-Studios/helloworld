@@ -204,8 +204,8 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
         if (lane == null || lane.isTrack) { Studio.message(if (lane == null) "Tap a block's lane name first" else "Audio tracks record from their input: arm it and ● Rec"); drawerKind = ""; drawer.visibility = GONE; return }
         Studio.select(lane.id)
         val page: View = when (lane.id) {
-            "minds" -> MindsPage(context)
-            "hollows" -> HollowsPage(context)
+            "minds" -> MindsPage(context, host)
+            "hollows" -> HollowsPage(context, host)
             "pickup" -> PickupPage(context, host)
             else -> InstrumentPage(context, lane.id, host)
         }

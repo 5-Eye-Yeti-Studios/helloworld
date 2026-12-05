@@ -102,6 +102,14 @@ object IosStudio {
     fun clearNotes(id: String) { e(id).seq?.steps?.forEach { it.on = false; it.accent = false; it.slide = false } }
 
     // ------------------------------------------------------------------ Hollows
+    /** A drum grid's loop length (1 to 64 steps; Minds, Hollows, Pickup). */
+    fun loopLength(id: String): Int = when (id) { "hollows" -> Core.hollows.length.value.toInt(); "pickup" -> Core.pickup.length.value.toInt(); else -> Core.minds.length.value.toInt() }
+    /** Sets it; bars that come into the loop empty start as a copy of the bar before. */
+    fun setLoopLength(id: String, n: Int) { when (id) { "hollows" -> Core.hollows.setLength(n); "pickup" -> Core.pickup.setLength(n); else -> Core.minds.setLength(n) } }
+    /** A melodic block's sequencer length (1 to 64). */
+    fun setNoteSteps(id: String, n: Int) { e(id).seq?.setLength(n) }
+    /** Hollows: copy every setting of one instrument onto another. */
+    fun hollowsCopy(from: Int, to: Int) = Core.hollows.copySlot(from, to)
     fun hollowsKits(): List<String> = Hollows.KITS.map { it.first }
     fun hollowsApplyKit(k: Int) = Core.hollows.applyKit(k)
     fun hollowsRecipes(): List<String> = Hollows.RECIPES.map { it.name + " · " + Hollows.MODELS[it.model].lowercase() }

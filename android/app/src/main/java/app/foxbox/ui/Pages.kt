@@ -14,16 +14,18 @@ import app.foxbox.Studio
 import app.foxbox.audio.Audio
 import app.foxbox.engines.Pickup
 import app.foxbox.fx.Flower
+import app.foxbox.seq.Loop
 import app.foxbox.seq.NoteSeq
 import app.foxbox.seq.Theory
+import app.foxbox.ui.StepPages.Companion.barBand
 
 /** Keeps a child square, at most 42% of the screen width. */
-class SquareBox(c: Context, child: View) : FrameLayout(c) {
+class SquareBox(c: Context, child: View, private val scale: Float = 1f) : FrameLayout(c) {
     init { addView(child, LayoutParams(MATCH, MATCH)) }
     override fun onMeasure(w: Int, h: Int) {
-        // a little smaller on narrow phones, leaving the strum pad room to play
+        // a little smaller on narrow phones, leaving the strum pad room to play (scale shrinks it more, e.g. beside a drum grid)
         val wpx = resources.displayMetrics.widthPixels
-        val share = if (wpx / Px.density < 760f) 0.36f else 0.42f
+        val share = (if (wpx / Px.density < 760f) 0.36f else 0.42f) * scale
         val size = minOf(MeasureSpec.getSize(h), (wpx * share).toInt())
         super.onMeasure(MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY))
     }
@@ -44,6 +46,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
     private val viewBtn = Btn(c, "Steps", Pal.AQUA)
     private val latchBtn = Btn(c, "Latch", Pal.SUN)
     private val host = host
+    private var chordCol: View? = null
     /** Samplers (Reflections, Leaves): record and load right on the page, always in view. */
     private val micBtn: Btn? = if (engine is app.foxbox.engines.SampleEngine) Btn(c, "● Mic", Pal.ORANGE_D) else null
 
@@ -76,6 +79,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         val screenDp = resources.displayMetrics.widthPixels / Px.density
         val colW = (screenDp * 0.25f).coerceIn(190f, 226f)
         addView(col, lp(Px.dp(colW).toInt(), MATCH).apply { leftMargin = Px.dp(6) })
+        chordCol = col
         val right = FrameLayout(c)
         strum = StrumPad(c, chords.chords).apply { this.accent = accent }
         right.addView(strum, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -85,10 +89,19 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         onStudio { refresh() }
     }
 
+    /**
+     * In sequence mode the chord buttons step aside so the sequencer gets the room: the Seq / Latch /
+     * Strum switches move into the sequencer's top row, beside a Chord stepper (the chord it's built on).
+     */
     private fun showSteps(on: Boolean) {
         val s = steps ?: return
         s.visibility = if (on) VISIBLE else GONE
         strum.visibility = if (on) GONE else VISIBLE
+        chordCol?.visibility = if (on && micBtn == null) GONE else VISIBLE
+        val btns = listOf(seqBtn, latchBtn, viewBtn)
+        btns.forEach { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        if (on && micBtn == null) btns.forEach { s.lead.addView(it, lp(Px.dp(if (it === seqBtn) 58 else 66), Px.dp(40)).apply { rightMargin = Px.dp(3) }) }
+        else chords.footer(*btns.toTypedArray())
         refresh()
     }
 
@@ -113,18 +126,31 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
     }
 }
 
-/** A melodic block's 16-step sequencer: scale-degree rows (relative to the tapped chord), accents and slides. */
+/**
+ * A melodic block's step sequencer (1 to 64 steps, one bar of 16 on screen at a time): scale-degree rows
+ * (relative to the chord it's built on), accents and slides.
+ */
 @SuppressLint("ViewConstructor")
-class SeqPanel(c: Context, private val seq: NoteSeq, accent: Int) : LinearLayout(c) {
+class SeqPanel(c: Context, private val seq: NoteSeq, private val accent: Int) : LinearLayout(c) {
     private val grid = Grid(c, accent)
+    /** Where the page puts its Seq / Latch / Strum switches while the chord buttons are hidden. */
+    val lead = LinearLayout(c).apply { orientation = HORIZONTAL }
+    private val pages = StepPages({ seq.length.value.toInt() }, { seq.playStep })
+    private var chordSlot = 0
+    private val lenStep = pages.lengthStepper(c, { seq.setLength(it) }) { refreshSteps() }
+    private val barStep = pages.barStepper(c) { refreshSteps() }
+    private fun refreshSteps() { lenStep.invalidate(); barStep.invalidate(); grid.invalidate() }
     init {
         orientation = VERTICAL
-        val steps = Stepper(c, "Steps", 90, { seq.length.value.toInt().toString() }) { seq.length.set(seq.length.value + it); Studio.save() }
-        val rate = Stepper(c, "Rate", 90, { seq.rate.text() }) { seq.rate.set(Math.floorMod(seq.rate.index + it, 3).toFloat()); Studio.save() }
-        val oct = Stepper(c, "Octave", 90, { seq.octave.value.toInt().toString() }) { seq.octave.set(seq.octave.value + it); Studio.save() }
-        val gate = Stepper(c, "Gate", 90, { seq.gate.text() }) { seq.gate.set(seq.gate.value + it * 0.05f); Studio.save() }
+        val chord = Stepper(c, "Chord", 84, { Studio.chord(chordSlot).name }) {
+            chordSlot = Math.floorMod(chordSlot + it, 7)
+            seq.chordDegree = Studio.project.palette.slots[chordSlot].degree; Studio.save(); grid.invalidate()
+        }
+        val rate = Stepper(c, "Rate", 80, { seq.rate.text() }) { seq.rate.set(Math.floorMod(seq.rate.index + it, 3).toFloat()); Studio.save() }
+        val oct = Stepper(c, "Octave", 80, { seq.octave.value.toInt().toString() }) { seq.octave.set(seq.octave.value + it); Studio.save() }
+        val gate = Stepper(c, "Gate", 80, { seq.gate.text() }) { seq.gate.set(seq.gate.value + it * 0.05f); Studio.save() }
         val clear = Btn(c, "Clear").apply { onClick = { seq.clear(); Studio.save(); grid.invalidate() } }
-        addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(row(c, steps, rate, oct, gate, clear)) }, lp(MATCH, Px.dp(44)))
+        addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(row(c, lead, chord, lenStep, barStep, rate, oct, gate, clear)) }, lp(MATCH, Px.dp(44)))
         addView(grid, lp(MATCH, 0, 1f))
     }
 
@@ -132,23 +158,27 @@ class SeqPanel(c: Context, private val seq: NoteSeq, accent: Int) : LinearLayout
     private inner class Grid(c: Context, private val accent: Int) : PixelView(c) {
         private val lab = Px.text(11f, Pal.BROWN_D, align = Paint.Align.LEFT)
         private val labW get() = Px.dp(44f)
+        private var shownPage = -1
         init { animated = true }
         override fun paint(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
             c.pixelBox(0f, 0f, w, h, Pal.CREAM, shade = false)
             val rows = 10
-            val cw = (w - labW - u * 2) / 16; val rh = (h - u * 4) / rows
+            val cw = (w - labW - u * 2) / Loop.BAR; val rh = (h - u * 4) / rows
             val len = seq.length.value.toInt()
+            val first = pages.first()
+            if (pages.page != shownPage) { shownPage = pages.page; barStep.invalidate() }
             for (r in 0 until rows) {
                 val ty = u * 2 + r * rh
                 val name = when { r < 8 -> Theory.noteName(seq.noteFor(7 - r)); r == 8 -> "Acc"; else -> "Slide" }
                 c.drawText(name, Px.dp(6f), ty + rh / 2 + Px.dp(4f), lab)
-                for (s in 0 until 16) {
+                for (col in 0 until Loop.BAR) {
+                    val s = first + col
                     val st = seq.steps[s]
-                    val x0 = labW + s * cw
+                    val x0 = labW + col * cw
                     val lit = when { r < 8 -> st.on && st.degree == 7 - r; r == 8 -> st.accent; else -> st.slide }
                     val cur = Audio.transport.playing && seq.playStep == s
-                    val col = when {
+                    val bc = when {
                         lit && cur -> Pal.ORANGE
                         lit -> if (r < 8) accent else if (r == 8) Pal.ORANGE_D else Pal.AQUA
                         s >= len -> Pal.alpha(Pal.PAPER, 0.4f)
@@ -156,15 +186,18 @@ class SeqPanel(c: Context, private val seq: NoteSeq, accent: Int) : LinearLayout
                         s % 4 == 0 -> Pal.PAPER
                         else -> Pal.alpha(Pal.PAPER, 0.7f)
                     }
-                    c.fill(x0 + u, ty + u, x0 + cw - u, ty + rh - u, col)
+                    c.fill(x0 + u, ty + u, x0 + cw - u, ty + rh - u, bc)
+                    // the first step of every bar wears a band of the block's colour
+                    if (s % Loop.BAR == 0 && s < len && !lit) c.barBand(x0 + u, ty + u, x0 + cw - u, ty + rh - u, accent)
                 }
             }
         }
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(e: MotionEvent): Boolean {
             if (e.actionMasked != MotionEvent.ACTION_DOWN || e.x < labW) return true
-            val cw = (width - labW - u * 2) / 16; val rh = (height - u * 4) / 10f
-            val s = ((e.x - labW) / cw).toInt().coerceIn(0, 15)
+            val cw = (width - labW - u * 2) / Loop.BAR; val rh = (height - u * 4) / 10f
+            val s = pages.first() + ((e.x - labW) / cw).toInt().coerceIn(0, Loop.BAR - 1)
+            if (s >= seq.length.value.toInt()) { Studio.message("Past the end of the loop: lengthen it with Steps"); return true }
             val r = ((e.y - u * 2) / rh).toInt().coerceIn(0, 9)
             val st = seq.steps[s]
             when {
@@ -342,34 +375,43 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
 
     /** The selected pad's 16 steps (tap: off → hit → accent → off), plus the pad sequencer's switches. */
     private inner class PatternPanel(c: Context) : LinearLayout(c) {
+        private val pages = StepPages({ pu.length.value.toInt() }, { pu.currentStep })
+        private var shownPage = -1
         private val steps = object : PixelView(c) {
             init { animated = true }
             override fun paint(c: Canvas) {
                 val pad = Studio.selectedPad
                 val len = pu.length.value.toInt()
                 val cw = width / 8f; val ch = height / 2f
-                for (s in 0 until 16) {
-                    val l = (s % 8) * cw; val t = (s / 8) * ch
+                val first = pages.first()
+                if (pages.page != shownPage) { shownPage = pages.page; barStep.invalidate() }
+                for (k in 0 until Loop.BAR) {
+                    val s = first + k
+                    val l = (k % 8) * cw; val t = (k / 8) * ch
                     val v = pu.pattern[pad][s]
                     val cur = Audio.transport.playing && pu.currentStep == s
                     val col = when { s >= len -> Pal.alpha(Pal.PAPER, 0.35f); v >= 0.95f -> Pal.ORANGE_D; v > 0f -> Pal.ROSE; cur -> Pal.SUN; s % 4 == 0 -> Pal.PAPER; else -> Pal.CREAM }
                     c.pixelBox(l + u, t + u, l + cw - u, t + ch - u, col, border = if (cur) Pal.ORANGE else Pal.BROWN_D)
+                    if (s % Loop.BAR == 0 && s < len && v <= 0f) c.barBand(l + u * 2, t + u * 2, l + cw - u * 2, t + ch - u * 2, Pal.ROSE)
                 }
             }
             @SuppressLint("ClickableViewAccessibility")
             override fun onTouchEvent(e: MotionEvent): Boolean {
                 if (e.actionMasked != MotionEvent.ACTION_DOWN) return true
-                val s = ((e.y / height * 2).toInt().coerceIn(0, 1)) * 8 + (e.x / width * 8).toInt().coerceIn(0, 7)
+                val s = pages.first() + ((e.y / height * 2).toInt().coerceIn(0, 1)) * 8 + (e.x / width * 8).toInt().coerceIn(0, 7)
+                if (s >= pu.length.value.toInt()) { Studio.message("Past the end of the loop: lengthen it with Steps"); return true }
                 val row = pu.pattern[Studio.selectedPad]
                 row[s] = when { row[s] <= 0f -> 0.8f; row[s] < 0.95f -> 1f; else -> 0f }
                 Studio.save(); invalidate(); return true
             }
         }
+        private val lenStep = pages.lengthStepper(c, { pu.setLength(it) }) { refreshSteps() }
+        private val barStep = pages.barStepper(c) { refreshSteps() }
+        private fun refreshSteps() { lenStep.invalidate(); barStep.invalidate(); steps.invalidate() }
         init {
             orientation = VERTICAL
-            val len = Stepper(c, "Steps", 84, { pu.length.value.toInt().toString() }) { pu.length.set(pu.length.value + it); Studio.save() }
             val clear = Btn(c, "Clear pad").apply { onClick = { pu.pattern[Studio.selectedPad].fill(0f); Studio.save(); steps.invalidate() } }
-            addView(row(c, len, clear), lp(MATCH, Px.dp(44)))
+            addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(row(c, lenStep, barStep, clear)) }, lp(MATCH, Px.dp(44)))
             addView(steps, lp(MATCH, 0, 1f))
             addView(row(c, Knob(c, pu.swing, Snes.PURPLE)), lp(MATCH, WRAP))
         }

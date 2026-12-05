@@ -55,6 +55,8 @@ object Presets {
         // Only the params the preset names change (factory presets leave the XY pad and patterns alone).
         p.params.keys().forEach { k -> e.p.all[k]?.set(p.params.getDouble(k).toFloat()) }
         if (!p.factory) e.loadExtra(p.extra)
+        // Hollows' factory sounds are its kits: all eight instruments and their names
+        if (p.factory && e is app.foxbox.engines.Hollows) app.foxbox.engines.Hollows.KITS.indexOfFirst { it.first == p.name }.takeIf { it >= 0 }?.let { e.applyKit(it) }
         when (e) {
             is SampleEngine -> p.samples["sample"]?.let { e.setSample(it, p.name) }
             is Pickup -> for (i in 0 until Pickup.PADS) p.samples["pad$i"]?.let { e.setPadSample(i, it, e.names[i]) }
@@ -151,11 +153,7 @@ object Presets {
             f("pickup", "Warm 12-bit", "quality" to 1.0, "rate" to 40000.0, "bits" to 12.0, "warmth" to 0.15),
             f("pickup", "Crunchy", "quality" to 1.0, "rate" to 12000.0, "bits" to 8.0, "warmth" to 0.5),
         )
-        "hollows" -> listOf(
-            f("hollows", "Tight Room", "kitDamp" to 0.6, "human" to 0.15),
-            f("hollows", "Big Hall", "kitDamp" to 1.8, "reverb" to 0.45, "human" to 0.3),
-            f("hollows", "Driven", "kitDrive" to 0.6, "kitDamp" to 0.8),
-        )
+        "hollows" -> app.foxbox.engines.Hollows.KITS.map { f("hollows", it.first) }
         else -> emptyList()
     }
 }

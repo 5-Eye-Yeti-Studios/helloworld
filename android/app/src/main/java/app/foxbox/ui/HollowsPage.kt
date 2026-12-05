@@ -9,6 +9,8 @@ import android.widget.LinearLayout
 import app.foxbox.Studio
 import app.foxbox.audio.Core
 import app.foxbox.engines.Hollows
+import app.foxbox.seq.Loop
+import app.foxbox.ui.StepPages.Companion.barBand
 
 /**
  * Hollows page: the eight instruments down the side of a 16-step grid (tap a step for soft, again for
@@ -26,52 +28,80 @@ private val GROUP_HELP = mapOf(
     "Heard" to "Its level and place, how wide, and close mic to room: further away it sits back with the room's reflections.",
 )
 
+/** Hollows' colours: black, white and yellow. */
+object HollowsLook {
+    const val YEL = 0xFFF2D22E.toInt()
+    const val YEL_D = 0xFFB89A12.toInt()
+    const val WHITE = 0xFFE8E8E4.toInt()
+    const val BLACK = 0xFF0C0C0C.toInt()
+    const val CELL = 0xFF1C1C1C.toInt()
+    const val CELL_L = 0xFF2A2A2A.toInt()
+    const val GREY = 0xFF8C8C88.toInt()
+    /** One colour per instrument row: yellows and whites. */
+    val ROWS = intArrayOf(YEL, WHITE, 0xFFC9B23A.toInt(), 0xFFB8B8B4.toInt(), 0xFFF7E58A.toInt(), GREY, 0xFFE0C020.toInt(), 0xFFD0D0CC.toInt())
+}
+
 @SuppressLint("ViewConstructor")
-class HollowsPage(c: Context) : LinearLayout(c) {
+class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) {
     private val h = Core.engine("hollows") as Hollows
     private var selected = 0
     private val grid = StepGrid(c)
     private val pads = Pads(c)
     private var showPads = false
     private var padSecond = false
-    private val padsBtn = Btn(c, "Pads", Snes.YELLOW)
-    private val secondBtn = Btn(c, "2nd hit", Pal.SUN)
-    private val recBtn = Btn(c, "● Rec", Pal.ORANGE)
-    private val panel = Panel(c, "Instrument", accent = Snes.GREEN)
-    private val onBtn = Btn(c, "Sequencer", Pal.ORANGE, 120)
-    private val latchBtn = Btn(c, "Latch", Pal.SUN)
+    private val Y = HollowsLook.YEL
+    private val padsBtn = Btn(c, "Pads", Y).white()
+    private val secondBtn = Btn(c, "2nd hit", Y).white()
+    private val recBtn = Btn(c, "● Rec", Y).white()
+    private val panel = Panel(c, "Instrument", accent = Y)
+    private val onBtn = Btn(c, "Sequencer", Y, 120).white()
+    private val latchBtn = Btn(c, "Latch", Y).white()
+    private val pages = StepPages({ h.length.value.toInt() }, { h.currentStep })
+    private val lenStep = pages.lengthStepper(c, { h.setLength(it) }) { refreshSteps() }.apply { face = HollowsLook.WHITE }
+    private val barStep = pages.barStepper(c) { refreshSteps() }.apply { face = HollowsLook.WHITE }
+
+    private fun Btn.white() = apply { face = HollowsLook.WHITE }
+    private fun refreshSteps() { lenStep.invalidate(); barStep.invalidate(); grid.invalidate() }
 
     init {
         orientation = HORIZONTAL
+        setBackgroundColor(HollowsLook.BLACK)
+        // the swamp XY pad, smaller than on the melodic pages so the grid keeps its room
+        addView(SquareBox(c, XyPad(c, "hollows") { xy, isX -> host?.chooseXyTarget(xy, isX) }, 0.62f), lp(WRAP, MATCH))
+        addView(VuMeter(c, "hollows"), lp(Px.dp(24), MATCH).apply { leftMargin = Px.dp(4); rightMargin = Px.dp(4) })
+        val mid = LinearLayout(c).apply { orientation = VERTICAL }
+        mid.addView(row(c, lenStep, barStep).apply { lenStep.layoutParams = lp(0, Px.dp(36), 1f); barStep.layoutParams = lp(0, Px.dp(36), 1f) }, lp(MATCH, WRAP))
         val left = android.widget.FrameLayout(c)
         left.addView(grid, android.widget.FrameLayout.LayoutParams(MATCH, MATCH))
         left.addView(pads, android.widget.FrameLayout.LayoutParams(MATCH, MATCH))
         pads.visibility = GONE
-        addView(left, lp(0, MATCH, 1f))
+        mid.addView(left, lp(MATCH, 0, 1f))
+        addView(mid, lp(0, MATCH, 1f))
         val side = LinearLayout(c).apply { orientation = VERTICAL; setPadding(Px.dp(6), 0, 0, 0) }
         onBtn.onClick = { h.enabled.set(if (h.enabled.on) 0f else 1f); Studio.save(); refresh() }
         latchBtn.onClick = { h.latch.set(if (h.latch.on) 0f else 1f); Studio.save(); refresh() }
-        side.addView(row(c, onBtn, latchBtn).apply { onBtn.layoutParams = lp(0, Px.dp(44), 1f); latchBtn.layoutParams = lp(Px.dp(76), Px.dp(44)) }, lp(MATCH, WRAP))
-        val kit = Btn(c, "Kits…", Pal.AQUA).apply { onClick = { kits() } }
-        val clear = Btn(c, "Clear").apply { onClick = { h.clear(); Studio.save(); grid.invalidate() } }
-        side.addView(row(c, kit, clear).apply { kit.layoutParams = lp(0, Px.dp(40), 1f); clear.layoutParams = lp(Px.dp(76), Px.dp(40)) }, lp(MATCH, WRAP))
+        side.addView(row(c, onBtn, latchBtn).apply { onBtn.layoutParams = lp(0, Px.dp(40), 1f); latchBtn.layoutParams = lp(Px.dp(70), Px.dp(40)) }, lp(MATCH, WRAP))
+        val kit = Btn(c, "Kits…", Y).white().apply { onClick = { kits() } }
+        val clear = Btn(c, "Clear", Y).white().apply { onClick = { h.clear(); Studio.save(); grid.invalidate() } }
+        side.addView(row(c, kit, clear).apply { kit.layoutParams = lp(0, Px.dp(38), 1f); clear.layoutParams = lp(Px.dp(70), Px.dp(38)) }, lp(MATCH, WRAP))
         padsBtn.onClick = { showPads = !showPads; grid.visibility = if (showPads) GONE else VISIBLE; pads.visibility = if (showPads) VISIBLE else GONE; refresh() }
         secondBtn.onClick = { padSecond = !padSecond; refresh() }
         recBtn.onClick = { h.padRec = !h.padRec; refresh() }
-        side.addView(row(c, padsBtn, secondBtn, recBtn).apply { for (b in listOf(padsBtn, secondBtn, recBtn)) b.layoutParams = lp(0, Px.dp(40), 1f) }, lp(MATCH, WRAP))
-        side.addView(row(c, Knob(c, h.swing, Pal.ORANGE, classic = true), Knob(c, h.human, Pal.AQUA, classic = true)), lp(MATCH, WRAP))
-        side.addView(panel, lp(MATCH, 0, 1f))
-        addView(side, lp(Px.dp(250), MATCH))
+        side.addView(row(c, padsBtn, secondBtn, recBtn).apply { for (b in listOf(padsBtn, secondBtn, recBtn)) b.layoutParams = lp(0, Px.dp(38), 1f) }, lp(MATCH, WRAP))
+        side.addView(row(c, Knob(c, h.swing, Y, classic = true), Knob(c, h.human, HollowsLook.WHITE, classic = true)), lp(MATCH, WRAP))
+        val sc = android.widget.ScrollView(c).apply { isVerticalScrollBarEnabled = false; addView(panel, android.widget.FrameLayout.LayoutParams(MATCH, WRAP)) }
+        side.addView(sc, lp(MATCH, 0, 1f))
+        addView(side, lp(Px.dp(214), MATCH))
         onStudio { refresh() }
     }
 
     private fun refresh() {
-        onBtn.on = h.enabled.on; onBtn.text = if (h.enabled.on) "Sequencer ON" else "Sequencer OFF"; onBtn.invalidate()
+        onBtn.on = h.enabled.on; onBtn.text = if (h.enabled.on) "Seq ON" else "Seq OFF"; onBtn.invalidate()
         latchBtn.on = h.latch.on; latchBtn.invalidate()
         padsBtn.on = showPads; padsBtn.text = if (showPads) "Grid" else "Pads"; padsBtn.invalidate()
         secondBtn.on = padSecond; secondBtn.invalidate()
         recBtn.on = h.padRec; recBtn.invalidate()
-        buildPanel(); grid.invalidate()
+        buildPanel(); refreshSteps()
     }
 
     private var builtFor = -1
@@ -81,11 +111,34 @@ class HollowsPage(c: Context) : LinearLayout(c) {
         h.chosen = selected
         panel.removeAllViews()
         val sl = h.slots[selected]
-        panel.addView(Btn(context, "▶ " + h.names[selected], Pal.ORANGE).apply { on = true; onClick = { hit(selected) } }, lp(MATCH, Px.dp(40)))
-        panel.addView(Btn(context, "▶ " + Hollows.ALTS[sl.alt.index], Pal.SUN).apply { onClick = { hit(selected, alt = true) } }, lp(MATCH, Px.dp(36)).apply { topMargin = Px.dp(4) })
-        panel.addView(Btn(context, "Is a: " + Hollows.MODELS[sl.model.index], Snes.GREEN).apply { onClick = { pickModel() } }, lp(MATCH, Px.dp(40)).apply { topMargin = Px.dp(4) })
-        panel.addView(Btn(context, "Make it a…", Pal.AQUA).apply { onClick = { pickRecipe() } }, lp(MATCH, Px.dp(40)).apply { topMargin = Px.dp(4) })
-        panel.addView(Btn(context, "Shape the sound…", Snes.PURPLE).apply { onClick = { soundPopup() } }, lp(MATCH, Px.dp(44)).apply { topMargin = Px.dp(4) })
+        fun b(text: String, height: Int, lit: Boolean = false, go: () -> Unit) =
+            panel.addView(Btn(context, text, Y).white().apply { on = lit; onClick = go }, lp(MATCH, Px.dp(height)).apply { topMargin = Px.dp(4) })
+        b("▶ " + h.names[selected], 38, lit = true) { hit(selected) }
+        b("▶ " + Hollows.ALTS[sl.alt.index], 34) { hit(selected, alt = true) }
+        b("Is a: " + Hollows.MODELS[sl.model.index], 38) { pickModel() }
+        b("Make it a…", 38) { pickRecipe() }
+        b("Copy sound to…", 38) { copyTo() }
+        b("Shape the sound…", 42) { chooseThenShape() }
+    }
+
+    /** Copy every setting of the chosen instrument onto another one. */
+    private fun copyTo() {
+        val a = act() ?: return
+        val others = (0 until Hollows.SLOTS).filter { it != selected }
+        SnesDialog.choose(a, "Copy ${h.names[selected]}'s sound onto…", others.map { "${it + 1}. ${h.names[it]}" }) { k ->
+            val to = others[k]
+            h.copySlot(selected, to); Studio.save()
+            Studio.message("${h.names[to]} now sounds like ${h.names[selected]} — shape it from there")
+            selected = to; builtFor = -1; refresh(); hit(to)
+        }
+    }
+
+    /** "Shape the sound" asks which instrument first, so there's no scrolling to find it. */
+    private fun chooseThenShape() {
+        val a = act() ?: return
+        SnesDialog.choose(a, "Which instrument?", (0 until Hollows.SLOTS).map { "${it + 1}. ${h.names[it]} (${Hollows.MODELS[h.slots[it].model.index].lowercase()})" }, selected) { i ->
+            selected = i; builtFor = -1; refresh(); soundPopup()
+        }
     }
 
     private fun act() = context as? android.app.Activity
@@ -133,9 +186,11 @@ class HollowsPage(c: Context) : LinearLayout(c) {
         val kit = Flow(context)
         listOf(h.kitTune, h.kitDamp, h.kitDrive, h.roomSize, h.roomLevel).forEachIndexed { k, p -> kit.addView(Knob(context, p, Snes.accent(k + 2))) }
         d.view(Panel(context, "The whole kit and the room", accent = Snes.GREEN).apply { addView(kit, lp(MATCH, WRAP)) })
+        d.key("Instrument ▾", Snes.YELLOW) { chooseThenShape() }
         d.key("Hit it", Snes.YELLOW, close = false) { hit(selected) }
         d.key("Second hit", Snes.accent(4), close = false) { hit(selected, alt = true) }
         d.key("Rename…", Snes.accent(1), close = false) { SnesDialog.text(a, "Name", h.names[selected]) { s -> if (s.isNotBlank()) { h.names[selected] = s.take(14); Studio.save(); builtFor = -1; refresh() } } }
+        d.key("Copy to…", Snes.accent(2)) { copyTo() }
         d.key("Done", Snes.GREEN) { Studio.save(); builtFor = -1; refresh() }
         d.onDismiss { Studio.save(); builtFor = -1; refresh() }
         d.show()
@@ -155,7 +210,7 @@ class HollowsPage(c: Context) : LinearLayout(c) {
     inner class Pads(c: Context) : PixelView(c) {
         private val nameP = Px.text(13f, align = Paint.Align.CENTER)
         private val flash = FloatArray(Hollows.SLOTS); private val lastVel = FloatArray(Hollows.SLOTS)
-        private val colors = intArrayOf(Pal.ORANGE, Pal.AQUA, Pal.CREAM, Pal.AQUA_L, Pal.ORANGE_L, Pal.BROWN_L, 0xFFD9A066.toInt(), Pal.ORANGE_D)
+        private val colors = HollowsLook.ROWS
         init { animated = true }
         private fun rect(i: Int): FloatArray {
             val pw = (width - u * 4) / 4f; val ph = (height - u * 4) / 2f
@@ -164,17 +219,17 @@ class HollowsPage(c: Context) : LinearLayout(c) {
             return floatArrayOf(l + u, t + u, l + pw - u, t + ph - u)
         }
         override fun paint(c: Canvas) {
-            Tv.grille(c, 0f, 0f, width.toFloat(), height.toFloat())
+            c.fill(0f, 0f, width.toFloat(), height.toFloat(), HollowsLook.BLACK)
             for (i in 0 until Hollows.SLOTS) {
                 val q = rect(i); val l = q[0]; val t = q[1]; val r = q[2]; val b = q[3]
-                c.pixelBox(l, t, r, b, if (i == selected) Pal.ORANGE else Tv.WOOD_L)
+                c.pixelBox(l, t, r, b, if (i == selected) HollowsLook.YEL else HollowsLook.CELL_L)
                 if (flash[i] > 0.02f) {
                     c.fill(l + u, t + u, r - u, b - u, Pal.alpha(colors[i], flash[i] * 0.8f))
                     val top = b - u - (b - t - u * 2) * lastVel[i]
-                    c.fill(r - u * 3, top, r - u, b - u, Pal.CREAM)
+                    c.fill(r - u * 3, top, r - u, b - u, HollowsLook.WHITE)
                 }
                 flash[i] *= 0.88f
-                nameP.color = Pal.BROWN_D
+                nameP.color = if (i == selected) HollowsLook.BLACK else HollowsLook.WHITE
                 c.drawText(h.names[i].take(12), (l + r) / 2, (t + b) / 2 + Px.dp(5f), nameP)
                 if (padSecond) c.drawText(Hollows.ALTS[h.slots[i].alt.index].take(12), (l + r) / 2, (t + b) / 2 + Px.dp(22f), nameP)
             }
@@ -205,39 +260,45 @@ class HollowsPage(c: Context) : LinearLayout(c) {
         private val nameP = Px.text(12f, align = Paint.Align.LEFT)
         private val flash = FloatArray(Hollows.SLOTS)
         private var read = 0L
-        private val colors = intArrayOf(Pal.ORANGE, Pal.AQUA, Pal.CREAM, Pal.AQUA_L, Pal.ORANGE_L, Pal.BROWN_L, 0xFFD9A066.toInt(), Pal.ORANGE_D)
+        private val colors = HollowsLook.ROWS
         init { animated = true }
-        private val labelW get() = Px.dp(84f)
+        private val labelW get() = Px.dp(76f)
+        private var shownPage = -1
 
         override fun paint(c: Canvas) {
             val w = width.toFloat(); val hh = height.toFloat()
-            Tv.grille(c, 0f, 0f, w, hh)
+            c.fill(0f, 0f, w, hh, HollowsLook.BLACK)
             val ring = h.hits
             while (read < ring.written) { val i = (read % ring.a.size).toInt(); flash[ring.a[i].toInt().coerceIn(0, Hollows.SLOTS - 1)] = 1f; read++ }
             val rows = Hollows.SLOTS
             val rh = (hh - u * 4) / rows
-            val cw = (w - labelW - u * 4) / Hollows.STEPS
+            val cw = (w - labelW - u * 4) / Loop.BAR
             val step = if (Core.transport.playing) h.currentStep else -1
+            val first = pages.first(); val len = h.length.value.toInt()
+            if (pages.page != shownPage) { shownPage = pages.page; barStep.invalidate() }
             for (r in 0 until rows) {
                 val t = u * 2 + r * rh
                 val sel = r == selected
-                c.pixelBox(u * 2, t + u, labelW, t + rh - u, if (sel) Pal.ORANGE else colors[r])
-                nameP.color = if (sel) Pal.CREAM else Pal.BROWN_D
-                c.drawText(h.names[r].take(11), u * 2 + Px.dp(6f), t + rh / 2 + Px.dp(5f), nameP)
-                if (flash[r] > 0.05f) c.fill(labelW - Px.dp(8f), t + rh / 2 - u, labelW - Px.dp(4f), t + rh / 2 + u, Pal.alpha(Pal.CREAM, flash[r]))
+                c.pixelBox(u * 2, t + u, labelW, t + rh - u, if (sel) HollowsLook.YEL else colors[r])
+                nameP.color = HollowsLook.BLACK
+                c.drawText(h.names[r].take(10), u * 2 + Px.dp(6f), t + rh / 2 + Px.dp(5f), nameP)
+                if (flash[r] > 0.05f) c.fill(labelW - Px.dp(8f), t + rh / 2 - u, labelW - Px.dp(4f), t + rh / 2 + u, Pal.alpha(HollowsLook.BLACK, flash[r]))
                 flash[r] *= 0.9f
-                for (s in 0 until Hollows.STEPS) {
-                    val l = labelW + u * 2 + s * cw
+                for (col in 0 until Loop.BAR) {
+                    val s = first + col
+                    val l = labelW + u * 2 + col * cw
                     val v = h.pattern[r][s]
-                    val base = if (s / 4 % 2 == 0) Tv.WOOD else Tv.WOOD_L
+                    val base = if (col / 4 % 2 == 0) HollowsLook.CELL else HollowsLook.CELL_L
                     c.fill(l + u, t + u, l + cw - u, t + rh - u, base)
+                    if (s % Loop.BAR == 0) c.barBand(l + u, t + u, l + cw - u, t + rh - u, HollowsLook.YEL)
                     // louder steps fill more of the cell
                     if (v > 0f) { val top = t + rh - u - (rh - u * 2) * (0.35f + v * 0.65f); c.fill(l + u, top, l + cw - u, t + rh - u, Pal.alpha(colors[r], 0.5f + v * 0.5f)) }
-                    if (h.alt[r][s] && v > 0f) c.fill(l + u * 2, t + u * 2, l + u * 2 + Px.dp(6f), t + u * 2 + Px.dp(6f), Pal.CREAM)   // the second hit
-                    if (s == step) c.fill(l + u, t + u, l + cw - u, t + u * 2, Pal.CREAM)
+                    if (h.alt[r][s] && v > 0f) c.fill(l + u * 2, t + u * 2, l + u * 2 + Px.dp(6f), t + u * 2 + Px.dp(6f), HollowsLook.BLACK)   // the second hit
+                    if (s == step) c.fill(l + u, t + u, l + cw - u, t + u * 2, HollowsLook.WHITE)
+                    if (s >= len) c.fill(l + u, t + u, l + cw - u, t + rh - u, Pal.alpha(HollowsLook.BLACK, 0.75f))   // past the end of the loop
                 }
             }
-            if (!h.enabled.on) c.fill(labelW + u * 2, 0f, w, hh, Pal.alpha(Tv.CLOTH_D, 0.6f))
+            if (!h.enabled.on) c.fill(labelW + u * 2, 0f, w, hh, Pal.alpha(HollowsLook.BLACK, 0.6f))
         }
 
         // a tap cycles the step's loudness; holding it switches it to the instrument's second hit
@@ -259,7 +320,8 @@ class HollowsPage(c: Context) : LinearLayout(c) {
                 MotionEvent.ACTION_DOWN -> {
                     val r = ((e.y - u * 2) / ((height - u * 4) / rows)).toInt().coerceIn(0, rows - 1)
                     if (e.x < labelW) { downS = -1; selected = r; hit(r); refresh(); return true }
-                    downR = r; downS = ((e.x - labelW - u * 2) / ((width - labelW - u * 4) / Hollows.STEPS)).toInt().coerceIn(0, Hollows.STEPS - 1)
+                    downR = r; downS = pages.first() + ((e.x - labelW - u * 2) / ((width - labelW - u * 4) / Loop.BAR)).toInt().coerceIn(0, Loop.BAR - 1)
+                    if (downS >= h.length.value.toInt()) { downS = -1; Studio.message("Past the end of the loop: lengthen it with Steps"); return true }
                     held = false; dragging = false; downY = e.y; startV = h.pattern[downR][downS]
                     postDelayed(hold, 450)
                 }

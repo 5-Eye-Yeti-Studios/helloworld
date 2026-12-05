@@ -33,7 +33,8 @@ import kotlin.math.tanh
 class Pickup : Engine("pickup", "Pickup") {
     companion object {
         const val PADS = 16
-        const val STEPS = 16
+        /** Room for the longest loop (four bars); [length] is how many play. */
+        const val STEPS = app.foxbox.seq.Loop.MAX
         /** The default kit: realistic drums synthesized at start-up. */
         val STUDIO_NAMES = listOf("Kick", "Snare", "Clap", "Closed Hat", "Open Hat", "Low Tom", "Mid Tom", "High Tom",
             "Rim", "Cowbell", "Shaker", "Crash", "Ride", "Conga", "Sub Bass", "Snap")
@@ -63,7 +64,9 @@ class Pickup : Engine("pickup", "Pickup") {
     override val seqSwitch get() = seqOn
     override val seqLatch get() = latch
     val swing = p.num("swing", "Swing", 0f, 0.6f, 0.12f, Fmt.PCT)
-    val length = p.num("padSteps", "Steps", 1f, 16f, 16f, step = 1f)
+    val length = p.num("padSteps", "Steps", 1f, STEPS.toFloat(), 16f, step = 1f)
+    /** Changes the loop length; new bars start as a copy of the one before. */
+    fun setLength(n: Int) { val old = length.value.toInt(); val nn = n.coerceIn(1, STEPS); length.set(nn.toFloat()); app.foxbox.seq.Loop.extend(pattern, old, nn) }
 
     private val env = EnvParams(p, cutoff = 16000f, res = 0.1f, envAmt = 0f, attack = 0.001f, decay = 3f, sustain = 1f, release = 0.2f, fSustain = 1f)
 

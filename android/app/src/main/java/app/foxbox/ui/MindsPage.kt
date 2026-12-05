@@ -9,21 +9,30 @@ import android.widget.LinearLayout
 import app.foxbox.Studio
 import app.foxbox.audio.Audio
 import app.foxbox.engines.Minds
+import app.foxbox.seq.Loop
+import app.foxbox.ui.StepPages.Companion.barBand
 import kotlin.random.Random
 
-/** Minds page: hand-editable 8×16 step grid plus the selected drum's sound. */
+/** Minds page: hand-editable 8-row step grid (1 to 64 steps, a bar on screen at a time) plus the selected drum's sound. */
 @SuppressLint("ViewConstructor")
-class MindsPage(c: Context) : LinearLayout(c) {
+class MindsPage(c: Context, @Suppress("unused") private val host: Host? = null) : LinearLayout(c) {
     private val minds = Audio.minds
     private var selected = 0
     private val grid = StepGrid(c)
     private val drumPanel = Panel(c, "Drum", accent = Snes.RED)
     private val onBtn = Btn(c, "Sequencer", Pal.ORANGE, 120)
     private val latchBtn = Btn(c, "Latch", Pal.SUN)
+    private val pages = StepPages({ minds.length.value.toInt() }, { minds.currentStep })
+    private val lenStep = pages.lengthStepper(c, { minds.setLength(it) }) { refreshSteps() }
+    private val barStep = pages.barStepper(c) { refreshSteps() }
+    private fun refreshSteps() { lenStep.invalidate(); barStep.invalidate(); grid.invalidate() }
 
     init {
         orientation = HORIZONTAL
-        addView(grid, lp(0, MATCH, 1f))
+        val mid = LinearLayout(c).apply { orientation = VERTICAL }
+        mid.addView(row(c, lenStep, barStep).apply { lenStep.layoutParams = lp(0, Px.dp(36), 1f); barStep.layoutParams = lp(0, Px.dp(36), 1f) }, lp(MATCH, WRAP))
+        mid.addView(grid, lp(MATCH, 0, 1f))
+        addView(mid, lp(0, MATCH, 1f))
         val side = LinearLayout(c).apply { orientation = VERTICAL; setPadding(Px.dp(6), 0, 0, 0) }
         onBtn.onClick = { minds.enabled.set(if (minds.enabled.on) 0f else 1f); Studio.save(); refresh() }
         val gen = Btn(c, "New layer", Pal.AQUA).apply { onClick = { minds.generate(Random.nextInt(1, 99999)); Studio.save(); grid.invalidate() } }
@@ -44,7 +53,7 @@ class MindsPage(c: Context) : LinearLayout(c) {
         onBtn.invalidate()
         latchBtn.on = minds.latch.on; latchBtn.invalidate()
         buildDrumPanel()
-        grid.invalidate()
+        refreshSteps()
     }
 
     private var builtFor = -1
@@ -53,40 +62,43 @@ class MindsPage(c: Context) : LinearLayout(c) {
         builtFor = selected
         drumPanel.removeAllViews()
         drumPanel.addView(Btn(context, "▶ " + Minds.DRUMS[selected], Pal.ORANGE).apply { on = true; onClick = { hit(selected) } }, lp(MATCH, Px.dp(40)))
-        drumPanel.addView(Btn(context, "Sound design…", Snes.PURPLE).apply { onClick = { soundPopup(selected) } }, lp(MATCH, Px.dp(48)).apply { topMargin = Px.dp(6) })
+        drumPanel.addView(Btn(context, "Sound design…", Snes.PURPLE).apply { onClick = { chooseThenShape() } }, lp(MATCH, Px.dp(48)).apply { topMargin = Px.dp(6) })
+    }
+
+    /** Sound design asks which drum first (or the whole kit), so there's no scrolling along tabs to find it. */
+    private fun chooseThenShape() {
+        val a = context as? android.app.Activity ?: return
+        SnesDialog.choose(a, "Which drum?", Minds.DRUMS + "Whole kit (envelope, filter, crush)", selected) { k -> soundPopup(k) }
     }
 
     /**
-     * Every Minds sound option in one pop-out: a tab per drum (tune, decay, tone,
-     * level, punch, snap, noise, drive, cutoff, pan) and one for the whole kit
-     * (amp envelope, filter, bitcrush). Tap a drum's tab to hear it.
+     * One drum's sound (tune, decay, tone, level, punch, snap, noise, drive, cutoff, pan), or the whole
+     * kit's (amp envelope, filter, bitcrush). "Drum ▾" switches to another without closing.
      */
     private fun soundPopup(start: Int) {
         val a = context as? android.app.Activity ?: return
-        val d = SnesDialog(a, "Minds · sound design", wide = 0.94f)
-        val tabs = LinearLayout(context).apply { orientation = HORIZONTAL }
-        val knobs = Panel(context, "", accent = Snes.PURPLE)
         var tab = start
+        fun name() = if (tab < Minds.DRUMS.size) Minds.DRUMS[tab] else "Whole kit"
+        val d = SnesDialog(a, "Minds · sound design", wide = 0.94f)
+        val knobs = Panel(context, name(), accent = Snes.PURPLE)
         fun build() {
-            tabs.removeAllViews()
-            (Minds.DRUMS + "Whole kit").forEachIndexed { k, name ->
-                tabs.addView(SnesKey(context, name, if (k == tab) Snes.accent(k) else Snes.FACE).apply {
-                    onClick = { tab = k; if (k < Minds.DRUMS.size) { selected = k; hit(k) }; build(); grid.invalidate() }
-                }, lp(0, Px.dp(42), 1f).apply { rightMargin = Px.dp(3) })
-            }
+            if (tab < Minds.DRUMS.size) { selected = tab; grid.invalidate() }
             knobs.removeAllViews()
+            knobs.addView(SnesKey(context, "Drum ▾  " + name(), Snes.YELLOW).apply {
+                onClick = { SnesDialog.choose(a, "Which drum?", Minds.DRUMS + "Whole kit (envelope, filter, crush)", tab) { k -> tab = k; build(); if (k < Minds.DRUMS.size) hit(k) } }
+            }, lp(MATCH, Px.dp(42)))
             val params = if (tab < Minds.DRUMS.size) minds.drumParams[tab].all else minds.kitParams
             val flow = Flow(context)
             params.forEachIndexed { k, p -> flow.addView(Knob(context, p, Snes.accent(k))) }
             knobs.addView(flow, lp(MATCH, WRAP))
         }
         build()
-        d.view(android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(tabs, android.widget.FrameLayout.LayoutParams(maxOf(Px.dp(720), resources.displayMetrics.widthPixels * 8 / 10), WRAP)) })
-        d.view(knobs.apply { layoutParams = lp(MATCH, WRAP).apply { topMargin = Px.dp(6) } })
+        d.view(knobs.apply { layoutParams = lp(MATCH, WRAP) })
         d.key("Hit it", Snes.YELLOW, close = false) { if (tab < Minds.DRUMS.size) hit(tab) }
         d.key("Done", Snes.GREEN) { Studio.save(); builtFor = -1; refresh() }
         d.onDismiss { Studio.save(); builtFor = -1; refresh() }
         d.show()
+        if (tab < Minds.DRUMS.size) hit(tab)
     }
 
     private fun hit(d: Int) {
@@ -102,6 +114,7 @@ class MindsPage(c: Context) : LinearLayout(c) {
         private val colors = intArrayOf(Pal.ORANGE, Pal.AQUA, Pal.CREAM, Pal.AQUA_L, Pal.ORANGE_L, Pal.BROWN_L, 0xFFD9A066.toInt(), Pal.ORANGE_D)
         init { animated = true }
         private val labelW get() = Px.dp(74f)
+        private var shownPage = -1
 
         override fun paint(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
@@ -110,8 +123,10 @@ class MindsPage(c: Context) : LinearLayout(c) {
             while (read < ring.written) { val i = (read % ring.a.size).toInt(); flash[ring.a[i].toInt().coerceIn(0, 7)] = 1f; read++ }
             val rows = Minds.DRUMS.size
             val rh = (h - u * 4) / rows
-            val cw = (w - labelW - u * 4) / Minds.STEPS
+            val cw = (w - labelW - u * 4) / Loop.BAR
             val step = if (Audio.transport.playing) minds.currentStep else -1
+            val first = pages.first(); val len = minds.length.value.toInt()
+            if (pages.page != shownPage) { shownPage = pages.page; barStep.invalidate() }
             for (r in 0 until rows) {
                 val t = u * 2 + r * rh
                 val sel = r == selected
@@ -120,15 +135,19 @@ class MindsPage(c: Context) : LinearLayout(c) {
                 c.drawText(Minds.DRUMS[r], u * 2 + Px.dp(6f), t + rh / 2 + Px.dp(5f), nameP)
                 if (flash[r] > 0.05f) c.fill(labelW - Px.dp(8f), t + rh / 2 - u, labelW - Px.dp(4f), t + rh / 2 + u, Pal.alpha(Pal.CREAM, flash[r]))
                 flash[r] *= 0.9f
-                for (s in 0 until Minds.STEPS) {
-                    val l = labelW + u * 2 + s * cw
+                for (col in 0 until Loop.BAR) {
+                    val s = first + col
+                    val l = labelW + u * 2 + col * cw
                     val v = minds.pattern[r][s]
-                    val base = if (s / 4 % 2 == 0) Tv.WOOD else Tv.WOOD_L
-                    c.fill(l + u, t + u, l + cw - u, t + rh - u, if (v > 0f) Pal.alpha(colors[r], 0.4f + v * 0.6f) else base)
+                    val base = if (col / 4 % 2 == 0) Tv.WOOD else Tv.WOOD_L
+                    if (v <= 0f && s % Loop.BAR == 0) { c.fill(l + u, t + u, l + cw - u, t + rh - u, base); c.barBand(l + u, t + u, l + cw - u, t + rh - u, Pal.accent("minds")) }
+                    else c.fill(l + u, t + u, l + cw - u, t + rh - u, if (v > 0f) Pal.alpha(colors[r], 0.4f + v * 0.6f) else base)
+                    if (v > 0f && s % Loop.BAR == 0) c.fill(l + u, t + u, l + cw - u, t + u * 2, Pal.accent("minds"))
                     // The generative layer shows as a small dot, brighter the more it is mixed in.
                     if (minds.generated[r][s] > 0f && minds.generative.value > 0.01f)
                         c.fill(l + cw / 2 - u, t + rh / 2 - u, l + cw / 2 + u, t + rh / 2 + u, Pal.alpha(Pal.CREAM, 0.25f + minds.generative.value * 0.75f))
                     if (s == step) c.fill(l + u, t + u, l + cw - u, t + u * 2, Pal.CREAM)
+                    if (s >= len) c.fill(l + u, t + u, l + cw - u, t + rh - u, Pal.alpha(Tv.CLOTH_D, 0.75f))
                 }
             }
             if (!minds.enabled.on) c.fill(labelW + u * 2, 0f, w, h, Pal.alpha(Tv.CLOTH_D, 0.6f))
@@ -140,7 +159,8 @@ class MindsPage(c: Context) : LinearLayout(c) {
             val rows = Minds.DRUMS.size
             val r = ((e.y - u * 2) / ((height - u * 4) / rows)).toInt().coerceIn(0, rows - 1)
             if (e.x < labelW) { selected = r; hit(r); refresh(); return true }
-            val s = ((e.x - labelW - u * 2) / ((width - labelW - u * 4) / Minds.STEPS)).toInt().coerceIn(0, Minds.STEPS - 1)
+            val s = pages.first() + ((e.x - labelW - u * 2) / ((width - labelW - u * 4) / Loop.BAR)).toInt().coerceIn(0, Loop.BAR - 1)
+            if (s >= minds.length.value.toInt()) { Studio.message("Past the end of the loop: lengthen it with Steps"); return true }
             minds.toggleStep(r, s); Studio.save(); invalidate()
             return true
         }

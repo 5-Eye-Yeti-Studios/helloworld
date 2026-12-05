@@ -28,7 +28,8 @@ import kotlin.math.sin
 class Minds : Engine("minds", "Minds") {
     companion object {
         val DRUMS = listOf("Kick", "Snare", "Hat", "Click", "Zap", "Crunch", "Metal", "Ghost")
-        const val STEPS = 16
+        /** Room for the longest loop (four bars); [length] is how many play. */
+        const val STEPS = app.foxbox.seq.Loop.MAX
         private val DENSITY = floatArrayOf(0.28f, 0.16f, 0.6f, 0.3f, 0.13f, 0.15f, 0.1f, 0.16f)
         private val BASE_DECAY = floatArrayOf(0.11f, 0.06f, 0.025f, 0.006f, 0.04f, 0.04f, 0.07f, 0.09f)
     }
@@ -38,6 +39,13 @@ class Minds : Engine("minds", "Minds") {
     val latch = p.toggle("latch", "Sequencer Latch")
     override val seqSwitch get() = enabled
     override val seqLatch get() = latch
+    /** How many steps loop: 1 to 64 (16 a bar). */
+    val length = p.num("steps", "Steps", 1f, STEPS.toFloat(), 16f, step = 1f)
+    /** Changes the loop length; new bars start as a copy of the one before. */
+    fun setLength(n: Int) {
+        val old = length.value.toInt(); val nn = n.coerceIn(1, STEPS)
+        length.set(nn.toFloat()); app.foxbox.seq.Loop.extend(pattern, old, nn); app.foxbox.seq.Loop.extend(generated, old, nn)
+    }
     val generative = p.num("generative", "Generative", 0f, 1f, 0.5f, Fmt.PCT)
     val density = p.num("density", "Density", 0f, 1f, 0.5f, Fmt.PCT)
     val swing = p.num("swing", "Swing", 0f, 0.6f, 0f, Fmt.PCT)
@@ -102,8 +110,9 @@ class Minds : Engine("minds", "Minds") {
         val d = density.value
         for (v in DRUMS.indices) for (st in 0 until STEPS) {
             var pr = DENSITY[v] * (0.3f + d * 1.6f)
-            if (v == 0 && st % 4 == 0) pr += 0.35f
-            if (v == 1 && (st == 4 || st == 12)) pr += 0.6f
+            val b = st % 16
+            if (v == 0 && b % 4 == 0) pr += 0.35f
+            if (v == 1 && (b == 4 || b == 12)) pr += 0.6f
             if (v == 2 && st % 2 == 0) pr += 0.2f
             target[v][st] = if (r.next() < pr) round((0.35f + r.next() * 0.65f) * 100f) / 100f else 0f
         }
@@ -130,14 +139,15 @@ class Minds : Engine("minds", "Minds") {
     }
 
     override fun onStep(step: Long) {
-        val idx = (step % STEPS).toInt()
+        val len = length.value.toInt().coerceIn(1, STEPS)
+        val idx = (step % len).toInt()
         currentStep = idx
         if (!enabled.on) return
         val gen = generative.value
         val stepFrames = SRF * 60f / Core.transport.bpm / 4f
         val swingDelay = if (idx % 2 == 1) swing.value * stepFrames * 0.5f else 0f
         val ch = chaos.value * gen; val gl = glitch.value * gen
-        if (stutterLeft <= 0 && rng.next() < gl * 0.06f) { stutterLeft = 1 + (rng.next() * 3).toInt(); stutterSrc = (idx + 15) % STEPS; stutterDiv = 2 + (rng.next() * 4).toInt() }
+        if (stutterLeft <= 0 && rng.next() < gl * 0.06f) { stutterLeft = 1 + (rng.next() * 3).toInt(); stutterSrc = (idx + len - 1) % len; stutterDiv = 2 + (rng.next() * 4).toInt() }
         val src = if (stutterLeft > 0) stutterSrc else idx
         for (v in DRUMS.indices) {
             var vel = if (rng.next() < gen) generated[v][src] else pattern[v][src]
@@ -155,7 +165,7 @@ class Minds : Engine("minds", "Minds") {
         }
         if (stutterLeft > 0) stutterLeft--
         val m = mutate.value * gen
-        if (idx == STEPS - 1 && m > 0f) for (v in DRUMS.indices) for (s in 0 until STEPS)
+        if (idx == len - 1 && m > 0f) for (v in DRUMS.indices) for (s in 0 until len)
             if (rng.next() < m * 0.15f) generated[v][s] = if (generated[v][s] > 0f) 0f else 0.3f + rng.next() * 0.6f
     }
 
@@ -293,6 +303,7 @@ class Minds : Engine("minds", "Minds") {
             }
             return true
         }
+        pattern.forEach { it.fill(0f) }; generated.forEach { it.fill(0f) }
         seed = o?.optInt("seed", 4321) ?: 4321
         if (!read("pattern", pattern)) fill(pattern, 1234)
         if (!read("generated", generated)) generate(seed)

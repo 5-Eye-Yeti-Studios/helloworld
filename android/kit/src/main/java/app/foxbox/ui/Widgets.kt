@@ -32,6 +32,8 @@ class Btn(c: Context, var text: String, var accent: Int = Pal.ORANGE, private va
     var on = false; set(v) { if (field != v) { field = v; invalidate() } }
     var blink = false; set(v) { field = v; animated = v; invalidate() }
     var icon: Sprite? = null
+    /** The face when it isn't lit (cream; Hollows uses white). */
+    var face = Pal.CREAM
     /**
      * What to show when the label won't fit at a readable size: a symbol. Defaults to the label's
      * leading symbol ("● Record clip" → "●"); labels without one wrap onto two lines instead.
@@ -66,7 +68,7 @@ class Btn(c: Context, var text: String, var accent: Int = Pal.ORANGE, private va
 
     override fun paint(c: Canvas) {
         val lit = on && (!blink || (System.currentTimeMillis() / 300) % 2 == 0L)
-        val bg = when { pressed -> Pal.PAPER; lit -> accent; else -> Pal.CREAM }
+        val bg = when { pressed -> Pal.PAPER; lit -> accent; else -> face }
         c.pixelBox(u, u, width - u, height - u, bg)
         textP.color = if (lit && !pressed) textOn(accent) else Pal.BROWN_D
         textP.textSize = Px.dp(14f)
@@ -141,12 +143,14 @@ class Stepper(c: Context, private val label: String, private val minW: Int = 120
     var onMiddle: (() -> Unit)? = null
     /** Optional action when held. */
     var onLong: (() -> Unit)? = null
+    /** The face colour (cream; Hollows uses white). */
+    var face = Pal.CREAM
     private var held = false
     private val hold = Runnable { held = true; performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onLong?.invoke() }
     private val tp = Px.text(14f); private val lp = Px.text(10f, Pal.BROWN_D, headFont = false, align = android.graphics.Paint.Align.CENTER)
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(resolveSize(Px.dp(minW), w), resolveSize(Px.dp(40), h))
     override fun paint(c: Canvas) {
-        c.pixelBox(u, u, width - u, height - u, Pal.CREAM)
+        c.pixelBox(u, u, width - u, height - u, face)
         // narrow steppers tuck their arrows in, so the value keeps room to be read whole
         val narrow = width < Px.dp(80f)
         tp.textSize = Px.dp(if (narrow) 11f else 14f)

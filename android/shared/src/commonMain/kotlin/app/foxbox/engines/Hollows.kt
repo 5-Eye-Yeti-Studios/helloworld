@@ -49,7 +49,8 @@ import kotlin.math.sqrt
 class Hollows : Engine("hollows", "Hollows") {
     companion object {
         const val SLOTS = 8
-        const val STEPS = 16
+        /** Room for the longest loop (four bars); [length] is how many play. */
+        const val STEPS = app.foxbox.seq.Loop.MAX
         val MODELS = listOf("Drum skin", "Snare drum", "Hand drum", "Wood", "Metal bar", "Bell", "Cymbal", "Shaker")
         /** What "Character" does on each model. */
         val CHARACTER = listOf(
@@ -69,6 +70,8 @@ class Hollows : Engine("hollows", "Hollows") {
         /** How a tone layer's pitch moves: falls to its note, rises to it, wobbles, or jumps at random. */
         val LAYER_MOD = listOf("Falls", "Rises", "Wobble", "Random")
         val LINKS = listOf("Its own", "Hi-hat pair A", "Hi-hat pair B")
+        /** Choke groups: hitting an instrument silences the others in its group (an open hat by a closed one, a long sound by a short one). */
+        val CHOKES = listOf("None", "Group 1", "Group 2", "Group 3", "Group 4")
 
         // ---- the modes of each shape, as multiples of the lowest
         /** A round skin: zeros of the Bessel functions j(m,n) / j(0,1), and each mode's m and its zero. */
@@ -93,61 +96,60 @@ class Hollows : Engine("hollows", "Hollows") {
         /** A starting sound: the main settings, and any of the others by id ("stick", "wash"…). */
         class Recipe(val name: String, val model: Int, val note: Float, val decay: Float, val bright: Float, val hard: Float, val pos: Float, val drop: Float, val ch: Float, val level: Float = 0.8f, val more: Map<String, Float> = emptyMap())
         val RECIPES = listOf(
-            Recipe("Kick", 0, 31f, 0.7f, 0.15f, 0.45f, 0.08f, 0.6f, 0.6f, 0.95f, mapOf("reso" to 0.5f, "resoTune" to 1.08f, "muffle" to 0.35f, "shell" to 0.4f)),
-            Recipe("Snare", 1, 52f, 0.45f, 0.6f, 0.8f, 0.3f, 0.12f, 0.7f, 0.8f, mapOf("reso" to 0.6f, "resoTune" to 1.35f, "shell" to 0.35f, "sympathy" to 0.25f, "alt" to 0f)),
-            Recipe("Brush snare", 1, 52f, 0.5f, 0.45f, 0.3f, 0.45f, 0.05f, 0.55f, 0.8f, mapOf("stick" to 2f, "reso" to 0.5f, "resoTune" to 1.35f, "sympathy" to 0.2f)),
-            Recipe("Floor tom", 0, 41f, 1.4f, 0.35f, 0.6f, 0.25f, 0.28f, 0.4f, 0.8f, mapOf("reso" to 0.7f, "resoTune" to 0.97f, "shell" to 0.35f, "sympathy" to 0.15f)),
-            Recipe("High tom", 0, 50f, 1.0f, 0.4f, 0.65f, 0.25f, 0.22f, 0.4f, 0.8f, mapOf("reso" to 0.7f, "resoTune" to 1.02f, "shell" to 0.35f, "sympathy" to 0.15f)),
-            Recipe("Conga", 2, 57f, 0.9f, 0.45f, 0.45f, 0.3f, 0.06f, 0.55f, 0.8f, mapOf("stick" to 3f, "shell" to 0.5f)),
-            Recipe("Bongo", 2, 66f, 0.5f, 0.55f, 0.6f, 0.35f, 0.05f, 0.5f, 0.8f, mapOf("stick" to 3f, "shell" to 0.4f)),
-            Recipe("Tabla", 2, 62f, 1.6f, 0.5f, 0.55f, 0.55f, -0.08f, 1f, 0.8f, mapOf("stick" to 3f)),
-            Recipe("Woodblock", 3, 79f, 0.25f, 0.55f, 0.85f, 0.3f, 0f, 1f),
-            Recipe("Marimba", 3, 60f, 1.6f, 0.3f, 0.35f, 0.25f, 0f, 0f, 0.8f, mapOf("stick" to 1f)),
-            Recipe("Glockenspiel", 4, 84f, 4f, 0.75f, 0.9f, 0.25f, 0f, 0f, 0.6f),
-            Recipe("Vibes", 4, 65f, 5f, 0.45f, 0.4f, 0.25f, 0f, 1f, 0.8f, mapOf("stick" to 1f)),
-            Recipe("Cowbell", 5, 76f, 0.6f, 0.6f, 0.8f, 0.4f, 0f, 1f, 0.6f),
-            Recipe("Bell", 5, 67f, 6f, 0.6f, 0.7f, 0.4f, 0f, 0f, 0.6f),
-            Recipe("Closed hat", 6, 88f, 1.6f, 0.9f, 0.8f, 0.55f, 0f, 0.5f, 0.55f, mapOf("link" to 1f, "open" to 0.02f, "complexity" to 40f, "thick" to 0.6f, "wash" to 0.3f, "cast" to 0.2f)),
-            Recipe("Open hat", 6, 88f, 1.6f, 0.9f, 0.8f, 0.6f, 0f, 0.5f, 0.5f, mapOf("link" to 1f, "open" to 0.8f, "complexity" to 40f, "thick" to 0.6f, "wash" to 0.4f, "cast" to 0.2f)),
-            Recipe("Pedal hat", 6, 88f, 1.6f, 0.85f, 0.75f, 0.7f, 0f, 0.3f, 1f, mapOf("link" to 1f, "open" to 0f, "stick" to 3f, "complexity" to 40f, "thick" to 0.6f, "cast" to 0.2f)),
-            Recipe("Ride", 6, 76f, 7f, 0.7f, 0.85f, 0.35f, 0f, 0.25f, 0.5f, mapOf("complexity" to 64f, "thick" to 0.7f, "wash" to 0.45f, "cast" to 0.55f, "alt" to 2f, "width" to 0.6f)),
-            Recipe("Jazz ride", 6, 72f, 9f, 0.6f, 0.75f, 0.35f, 0f, 0.5f, 0.5f, mapOf("complexity" to 64f, "thick" to 0.35f, "wash" to 0.75f, "cast" to 0.8f, "alt" to 2f, "width" to 0.7f)),
-            Recipe("Sizzle ride", 6, 74f, 9f, 0.65f, 0.75f, 0.4f, 0f, 1f, 0.45f, mapOf("complexity" to 64f, "thick" to 0.45f, "wash" to 0.6f, "cast" to 0.33f, "alt" to 2f, "width" to 0.7f)),
-            Recipe("Crash", 6, 70f, 4.5f, 0.85f, 0.65f, 0.85f, 0f, 0.7f, 0.5f, mapOf("complexity" to 72f, "thick" to 0.3f, "wash" to 0.85f, "cast" to 0.15f, "alt" to 4f, "width" to 0.8f)),
-            Recipe("China", 6, 73f, 3.5f, 0.95f, 0.7f, 0.8f, -0.02f, 0.9f, 0.45f, mapOf("complexity" to 72f, "thick" to 0.15f, "wash" to 1f, "cast" to 0.91f, "alt" to 4f, "width" to 0.8f)),
-            Recipe("Splash", 6, 86f, 1.8f, 0.9f, 0.7f, 0.8f, 0f, 0.6f, 0.8f, mapOf("complexity" to 48f, "thick" to 0.25f, "wash" to 0.7f, "cast" to 0.66f, "alt" to 4f)),
-            Recipe("Shaker", 7, 96f, 0.18f, 0.7f, 0.5f, 0.5f, 0f, 0.6f, 0.6f),
-            Recipe("Maraca", 7, 91f, 0.12f, 0.6f, 0.5f, 0.5f, 0f, 0.3f, 0.6f),
-            Recipe("Gong", 5, 43f, 7f, 0.5f, 0.3f, 0.7f, -0.04f, 0.4f, 0.6f, mapOf("stick" to 1f)),
-            Recipe("Timpani", 0, 43f, 3.5f, 0.4f, 0.3f, 0.6f, 0.04f, 1f, 0.8f, mapOf("stick" to 1f, "reso" to 0f)),
-            // drum-synth starting points: tone layers, with the body low or off
-            Recipe("Boom kick", 0, 33f, 0.5f, 0.3f, 0.7f, 0.2f, 0f, 0.3f, 0.9f, mapOf("bodyLvl" to 0.25f, "aSrc" to 1f, "aLevel" to 0.9f, "aMod" to 0f, "aAmt" to 30f, "aRate" to 0.5f, "aDec" to 0.6f,
-                "bSrc" to 5f, "bLevel" to 0.25f, "bDec" to 0.02f, "bColor" to 0.4f)),
-            Recipe("Click kick", 0, 36f, 0.3f, 0.5f, 0.9f, 0.2f, 0f, 0.3f, 0.9f, mapOf("bodyLvl" to 0f, "aSrc" to 2f, "aAmt" to 24f, "aRate" to 0.65f, "aDec" to 0.35f, "grit" to 0.35f)),
-            Recipe("Noise snare", 1, 50f, 0.3f, 0.6f, 0.8f, 0.3f, 0f, 0.4f, 0.8f, mapOf("bodyLvl" to 0.3f, "reso" to 0.3f, "aSrc" to 2f, "aLevel" to 0.6f, "aAmt" to 7f, "aRate" to 0.6f, "aDec" to 0.12f,
-                "bSrc" to 5f, "bLevel" to 0.7f, "bDec" to 0.22f, "bColor" to 0.35f)),
-            Recipe("Laser tom", 0, 48f, 0.4f, 0.5f, 0.7f, 0.3f, 0f, 0.3f, 0.8f, mapOf("bodyLvl" to 0f, "aSrc" to 1f, "aAmt" to 36f, "aRate" to 0.3f, "aDec" to 0.45f)),
-            Recipe("Tube tom", 0, 45f, 0.8f, 0.5f, 0.6f, 0.3f, 0.1f, 0.3f, 0.8f, mapOf("bodyLvl" to 0.7f, "into" to 0.6f, "aSrc" to 1f, "aLevel" to 0.6f, "aAmt" to 5f, "aRate" to 0.55f, "aDec" to 0.25f)),
-            Recipe("Metal hat", 6, 90f, 0.15f, 0.8f, 0.8f, 0.6f, 0f, 0.2f, 0.7f, mapOf("bodyLvl" to 0.2f, "aSrc" to 6f, "aLevel" to 0.7f, "aAmt" to 0f, "aDec" to 0.07f, "aColor" to 0.6f)),
-            Recipe("Metal open hat", 6, 90f, 0.8f, 0.8f, 0.8f, 0.6f, 0f, 0.2f, 0.7f, mapOf("bodyLvl" to 0.25f, "aSrc" to 6f, "aLevel" to 0.6f, "aAmt" to 0f, "aDec" to 0.5f, "aColor" to 0.55f)),
-            Recipe("Zap", 3, 60f, 0.2f, 0.5f, 0.8f, 0.3f, 0f, 0.5f, 0.7f, mapOf("bodyLvl" to 0f, "aSrc" to 4f, "aLevel" to 0.9f, "aAmt" to 48f, "aRate" to 0.35f, "aDec" to 0.25f, "aColor" to -0.3f)),
-            Recipe("Wobble perc", 4, 67f, 0.5f, 0.5f, 0.6f, 0.3f, 0f, 0.3f, 0.7f, mapOf("bodyLvl" to 0.4f, "into" to 0.4f, "aSrc" to 1f, "aMod" to 2f, "aAmt" to 6f, "aRate" to 0.55f, "aDec" to 0.4f)),
-            Recipe("Crushed clap", 7, 70f, 0.25f, 0.6f, 0.8f, 0.3f, 0f, 0.5f, 0.8f, mapOf("bodyLvl" to 0.2f, "aSrc" to 5f, "aLevel" to 0.8f, "aMod" to 3f, "aAmt" to 0f, "aAtk" to 0.08f, "aDec" to 0.2f, "aColor" to 0.3f, "crush" to 0.35f)),
+            // ---- abstract: things struck, dropped, shaken and bent, more than a drum kit
+            Recipe("Rubber Thump", 0, 38f, 0.35f, 0.2f, 0.3f, 0.1f, 0.9f, 0.2f, 0.95f, mapOf("stick" to 1f, "muffle" to 0.6f, "reso" to 0.2f, "shell" to 0.1f)),
+            Recipe("Hollow Log", 3, 50f, 0.9f, 0.35f, 0.6f, 0.3f, 0f, 0.85f, 0.85f, mapOf("stick" to 1f)),
+            Recipe("Clay Pot", 2, 58f, 0.45f, 0.4f, 0.5f, 0.2f, 0.15f, 0.8f, 0.85f, mapOf("stick" to 3f, "into" to 0.4f, "aSrc" to 1f, "aLevel" to 0.3f, "aAmt" to 7f, "aRate" to 0.6f, "aDec" to 0.15f)),
+            Recipe("Pebble Shake", 7, 92f, 0.25f, 0.75f, 0.6f, 0.5f, 0f, 0.15f, 0.6f),
+            Recipe("Stone Click", 3, 84f, 0.06f, 0.8f, 1f, 0.5f, 0f, 1f, 0.7f),
+            Recipe("Bowl Tap", 5, 72f, 4.5f, 0.55f, 0.5f, 0.3f, 0f, 0f, 0.55f, mapOf("stick" to 1f, "width" to 0.6f)),
+            Recipe("Bent Tine", 4, 70f, 1.6f, 0.6f, 0.8f, 0.6f, -0.15f, 0.2f, 0.6f),
+            Recipe("Paper Burst", 7, 80f, 0.12f, 0.45f, 0.7f, 0.5f, 0f, 0.9f, 0.7f, mapOf("aSrc" to 5f, "aLevel" to 0.5f, "aDec" to 0.08f, "aColor" to 0.2f, "crush" to 0.15f)),
+            Recipe("Glass Drop", 5, 91f, 0.9f, 0.95f, 1f, 0.7f, 0.05f, 0.3f, 0.45f),
+            Recipe("Drip", 4, 79f, 0.25f, 0.6f, 0.6f, 0.3f, 0f, 0f, 0.6f, mapOf("bodyLvl" to 0.4f, "aSrc" to 1f, "aLevel" to 0.7f, "aMod" to 1f, "aAmt" to 12f, "aRate" to 0.55f, "aDec" to 0.12f)),
+            Recipe("Bubble", 0, 60f, 0.2f, 0.5f, 0.5f, 0.3f, 0f, 0.3f, 0.75f, mapOf("bodyLvl" to 0f, "aSrc" to 1f, "aLevel" to 0.9f, "aMod" to 1f, "aAmt" to 19f, "aRate" to 0.45f, "aDec" to 0.18f)),
+            Recipe("Spring Ping", 4, 74f, 0.8f, 0.7f, 0.7f, 0.4f, 0f, 0.6f, 0.55f, mapOf("aSrc" to 1f, "aLevel" to 0.4f, "aMod" to 2f, "aAmt" to 3f, "aRate" to 0.7f, "aDec" to 0.6f, "into" to 0.5f)),
+            Recipe("Fizz Cloud", 6, 82f, 2.5f, 0.75f, 0.4f, 0.8f, 0f, 0.6f, 0.45f, mapOf("stick" to 1f, "wash" to 1f, "thick" to 0.1f, "cast" to 0.7f, "width" to 0.9f)),
+            Recipe("Ghost Gong", 5, 40f, 8f, 0.3f, 0.25f, 0.6f, -0.03f, 0f, 0.6f, mapOf("stick" to 1f, "sympathy" to 0.3f, "width" to 0.7f)),
+            Recipe("Rust Clank", 5, 63f, 0.5f, 0.65f, 0.9f, 0.5f, 0f, 0.9f, 0.55f, mapOf("grit" to 0.4f, "aSrc" to 6f, "aLevel" to 0.3f, "aDec" to 0.1f)),
+            Recipe("Wire Snap", 1, 67f, 0.18f, 0.85f, 0.95f, 0.5f, 0.1f, 1f, 0.7f, mapOf("reso" to 0.8f, "resoTune" to 1.45f)),
+            Recipe("Static Hiss", 6, 96f, 0.4f, 0.9f, 0.9f, 0.7f, 0f, 1f, 0.45f, mapOf("crush" to 0.45f, "thick" to 0.2f)),
+            Recipe("Thunder Sheet", 6, 52f, 6f, 0.5f, 0.5f, 0.95f, 0f, 0.6f, 0.5f, mapOf("stick" to 1f, "wash" to 1f, "thick" to 0.05f, "cast" to 0.9f, "width" to 1f, "alt" to 4f)),
+            Recipe("Tin Rain", 7, 98f, 0.6f, 0.9f, 0.6f, 0.5f, 0f, 0.5f, 0.55f, mapOf("aSrc" to 6f, "aLevel" to 0.35f, "aDec" to 0.25f, "aColor" to 0.6f)),
+            Recipe("Sub Pulse", 0, 31f, 0.6f, 0.1f, 0.5f, 0.1f, 0f, 0.3f, 0.95f, mapOf("bodyLvl" to 0.3f, "aSrc" to 1f, "aLevel" to 1f, "aAmt" to 14f, "aRate" to 0.55f, "aDec" to 0.55f)),
+            Recipe("Glitch Tick", 3, 90f, 0.05f, 1f, 1f, 0.5f, 0f, 1f, 0.6f, mapOf("crush" to 0.75f, "grit" to 0.5f)),
+            Recipe("Air Puff", 7, 70f, 0.3f, 0.3f, 0.3f, 0.5f, 0f, 0.8f, 0.6f, mapOf("bodyLvl" to 0.2f, "aSrc" to 5f, "aLevel" to 0.6f, "aAtk" to 0.35f, "aDec" to 0.2f, "aColor" to -0.4f)),
+            Recipe("Tide Swell", 6, 66f, 5f, 0.55f, 0.2f, 0.9f, 0f, 0.3f, 0.5f, mapOf("stick" to 1f, "wash" to 0.9f, "thick" to 0.3f, "width" to 0.9f)),
+            Recipe("Wood Wobble", 3, 55f, 0.6f, 0.45f, 0.6f, 0.3f, 0f, 0.5f, 0.75f, mapOf("aSrc" to 2f, "aLevel" to 0.5f, "aMod" to 2f, "aAmt" to 5f, "aRate" to 0.6f, "aDec" to 0.4f, "into" to 0.7f)),
+            // ---- a drum kit, with the reworked cymbals (the hats share choke group 1: closing silences open)
+            Recipe("Studio kick", 0, 31f, 0.55f, 0.18f, 0.55f, 0.08f, 0.5f, 0.6f, 0.95f, mapOf("reso" to 0.55f, "resoTune" to 1.05f, "muffle" to 0.45f, "shell" to 0.35f,
+                "aSrc" to 1f, "aLevel" to 0.35f, "aAmt" to 12f, "aRate" to 0.6f, "aDec" to 0.18f)),
+            Recipe("Studio snare", 1, 53f, 0.4f, 0.48f, 0.85f, 0.3f, 0.1f, 0.6f, 0.8f, mapOf("reso" to 0.6f, "resoTune" to 1.4f, "shell" to 0.3f, "sympathy" to 0.2f)),
+            Recipe("Studio low tom", 0, 43f, 1.1f, 0.35f, 0.6f, 0.25f, 0.25f, 0.35f, 0.8f, mapOf("reso" to 0.7f, "resoTune" to 0.95f, "muffle" to 0.15f, "shell" to 0.3f)),
+            Recipe("Studio high tom", 0, 52f, 0.85f, 0.4f, 0.65f, 0.25f, 0.2f, 0.35f, 0.8f, mapOf("reso" to 0.7f, "resoTune" to 1f, "muffle" to 0.15f, "shell" to 0.3f)),
+            Recipe("Studio closed hat", 6, 86f, 1.5f, 0.8f, 0.8f, 0.5f, 0f, 0.35f, 0.55f, mapOf("link" to 1f, "open" to 0.03f, "choke" to 1f, "thick" to 0.65f, "wash" to 0.15f, "cast" to 0.25f, "complexity" to 36f)),
+            Recipe("Studio open hat", 6, 86f, 1.5f, 0.8f, 0.8f, 0.6f, 0f, 0.35f, 0.5f, mapOf("link" to 1f, "open" to 0.75f, "choke" to 1f, "thick" to 0.65f, "wash" to 0.3f, "cast" to 0.25f)),
+            Recipe("Studio ride", 6, 70f, 7f, 0.6f, 0.85f, 0.35f, 0f, 0.2f, 0.5f, mapOf("complexity" to 64f, "thick" to 0.75f, "wash" to 0.35f, "cast" to 0.55f, "alt" to 2f, "width" to 0.6f)),
+            Recipe("Studio crash", 6, 66f, 4.5f, 0.75f, 0.7f, 0.85f, 0f, 0.5f, 0.5f, mapOf("complexity" to 60f, "thick" to 0.3f, "wash" to 0.8f, "cast" to 0.15f, "alt" to 4f, "width" to 0.8f)),
         )
         /** Kits: a recipe for each of the eight. */
         val KITS = listOf(
-            "Wooden kit" to listOf("Kick", "Snare", "Closed hat", "Open hat", "Floor tom", "High tom", "Ride", "Crash"),
-            "Jazz kit" to listOf("Kick", "Brush snare", "Closed hat", "Pedal hat", "Floor tom", "High tom", "Jazz ride", "Splash"),
-            "Hand percussion" to listOf("Conga", "Bongo", "Tabla", "Shaker", "Maraca", "Woodblock", "Cowbell", "Timpani"),
-            "Mallets" to listOf("Marimba", "Vibes", "Glockenspiel", "Woodblock", "Bell", "Gong", "Kick", "Shaker"),
-            "Synth kit" to listOf("Boom kick", "Noise snare", "Metal hat", "Metal open hat", "Laser tom", "Tube tom", "Zap", "Crushed clap"),
-            "Junkyard" to listOf("Kick", "Cowbell", "Gong", "Woodblock", "Snare", "Closed hat", "China", "Maraca"),
+            "Driftwood" to listOf("Rubber Thump", "Clay Pot", "Pebble Shake", "Paper Burst", "Hollow Log", "Stone Click", "Bowl Tap", "Bent Tine"),
+            "Glasshouse" to listOf("Bubble", "Glass Drop", "Drip", "Spring Ping", "Bowl Tap", "Bent Tine", "Fizz Cloud", "Ghost Gong"),
+            "Scrapyard" to listOf("Sub Pulse", "Rust Clank", "Static Hiss", "Wire Snap", "Tin Rain", "Hollow Log", "Thunder Sheet", "Glitch Tick"),
+            "Night Swamp" to listOf("Sub Pulse", "Wood Wobble", "Drip", "Air Puff", "Bubble", "Hollow Log", "Tide Swell", "Ghost Gong"),
+            "Circuit" to listOf("Sub Pulse", "Wire Snap", "Glitch Tick", "Static Hiss", "Spring Ping", "Bubble", "Fizz Cloud", "Paper Burst"),
+            "Studio kit" to listOf("Studio kick", "Studio snare", "Studio closed hat", "Studio open hat", "Studio low tom", "Studio high tom", "Studio ride", "Studio crash"),
         )
         fun recipe(name: String) = RECIPES.first { it.name == name }
         /** Evens out the models' loudness. */
         private val METAL = floatArrayOf(1f, 1.483f, 1.8f, 2.546f, 2.63f, 3.897f)
         private val MODEL_GAIN = floatArrayOf(1.25f, 0.55f, 1.2f, 1.4f, 1.5f, 1.1f, 1.2f, 0.3f)
         private const val MAXM = 80
+        /** The cymbal's noise bands. */
+        private const val NB = 12
+        private const val CYM_GAIN = 0.75f
+        private fun ln2(x: Float) = kotlin.math.ln(x) / 0.6931472f
     }
 
     // ------------------------------------------------------------------ parameters
@@ -159,6 +161,8 @@ class Hollows : Engine("hollows", "Hollows") {
     val swing = p.num("swing", "Swing", 0f, 0.6f, 0f, Fmt.PCT)
     /** A player's looseness: a little early or late, a little harder or softer, and never quite the same spot. */
     val human = p.num("human", "Human Feel", 0f, 1f, 0.25f, Fmt.PCT)
+    /** How many steps loop: 1 to 64 (16 a bar). */
+    val length = p.num("steps", "Steps", 1f, STEPS.toFloat(), 16f, step = 1f)
 
     init { p.section("Kit") }
     val kitTune = p.num("kitTune", "Kit Tune", -12f, 12f, 0f, Fmt.ST, step = 1f)
@@ -176,16 +180,17 @@ class Hollows : Engine("hollows", "Hollows") {
         val complexity: Param, val thick: Param, val cast: Param, val wash: Param, val link: Param, val open: Param,
         val sympathy: Param, val width: Param, val mic: Param,
         val velSens: Param, val toneA: Layer, val toneB: Layer, val bodyLvl: Param, val into: Param, val grit: Param, val crush: Param,
+        val choke: Param,
     ) {
         val all get() = listOf(model, note, decay, bright, hard, pos, drop, ch, level, pan, stick, alt, muffle, variation, reso, resoTune, shell, complexity, thick, cast, wash, link, open, sympathy, width, mic,
-            velSens, bodyLvl, into, grit, crush) + toneA.all + toneB.all
+            velSens, bodyLvl, into, grit, crush, choke) + toneA.all + toneB.all
         /** The knobs (the model is chosen apart). */
         val knobs get() = all.drop(1)
         /** The settings in groups: what strikes it, the body, how it rings, and where it's heard. */
         val groups: List<Pair<String, List<Param>>> get() = listOf(
             "Strike" to listOf(stick, hard, pos, variation, velSens, alt),
             "Body" to listOf(note, ch, reso, resoTune, shell, complexity, thick, cast),
-            "Ring" to listOf(decay, bright, muffle, drop, wash, link, open, sympathy),
+            "Ring" to listOf(decay, bright, muffle, drop, wash, link, open, sympathy, choke),
             "Tone A" to toneA.all,
             "Tone B" to toneB.all,
             "Mix" to listOf(bodyLvl, into, grit, crush),
@@ -226,6 +231,7 @@ class Hollows : Engine("hollows", "Hollows") {
         val link = p.choice("s${i}link", "Cymbal", LINKS, 0)
         val open = num("open", "Hi-hat Open", 0f, 1f, 1f)
         val sympathy = num("sympathy", "Sympathy", 0f, 1f, 0f)
+        val choke = p.choice("s${i}choke", "Choke Group", CHOKES, 0)
         p.section("$n · Heard")
         val level = num("level", "Level", 0f, 1f, r.level)
         val pan = p.num("s${i}pan", "Pan", -1f, 1f, 0f)
@@ -252,7 +258,7 @@ class Hollows : Engine("hollows", "Hollows") {
         val grit = num("grit", "Grit (fold)", 0f, 1f, 0f)
         val crush = num("crush", "Crush", 0f, 1f, 0f)
         Slot(model, note, decay, bright, hard, pos, drop, ch, level, pan, stick, alt, muffle, variation, reso, resoTune, shell, complexity, thick, cast, wash, link, open, sympathy, width, mic,
-            velSens, toneA, toneB, bodyLvl, into, grit, crush)
+            velSens, toneA, toneB, bodyLvl, into, grit, crush, choke)
     }
     /** The names shown for the eight (the recipe each started from, or renamed). */
     val names = Array(SLOTS) { KITS[0].second[it] }
@@ -272,6 +278,19 @@ class Hollows : Engine("hollows", "Hollows") {
         names[slot] = r.name
     }
     fun applyKit(k: Int) { KITS[k].second.forEachIndexed { i, n -> applyRecipe(i, recipe(n)) } }
+    /** Copies every setting of one instrument (and its name) onto another. */
+    fun copySlot(from: Int, to: Int) {
+        if (from == to) return
+        val a = slots[from].all; val b = slots[to].all
+        for (k in a.indices) b[k].set(a[k].value)
+        names[to] = names[from]
+    }
+    /** Changes the loop length; bars that come in empty start as a copy of the bar before. */
+    fun setLength(n: Int) {
+        val old = length.value.toInt(); val nn = n.coerceIn(1, STEPS)
+        length.set(nn.toFloat())
+        app.foxbox.seq.Loop.extend(alt, pattern, old, nn); app.foxbox.seq.Loop.extend(pattern, old, nn)
+    }
 
     /** Your pattern: pattern[slot][step] = velocity (0 = off); alt[slot][step] = the second hit there. */
     val pattern = Array(SLOTS) { FloatArray(STEPS) }
@@ -283,7 +302,7 @@ class Hollows : Engine("hollows", "Hollows") {
     private val rng = Rng(77)
 
     init {
-        for (s in 0 until STEPS) { if (s % 4 == 0) pattern[0][s] = 1f; if (s % 2 == 0) pattern[2][s] = if (s % 4 == 0) 0.7f else 0.5f }
+        for (s in 0 until 16) { if (s % 4 == 0) pattern[0][s] = 1f; if (s % 2 == 0) pattern[2][s] = if (s % 4 == 0) 0.7f else 0.5f }
         pattern[1][4] = 0.9f; pattern[1][12] = 0.9f; pattern[3][14] = 0.6f; pattern[0][10] = 0.7f
     }
 
@@ -300,7 +319,8 @@ class Hollows : Engine("hollows", "Hollows") {
     /** Called with each pad hit: returns the step it was written to, or -1. */
     fun recordPad(slot: Int, vel: Float, second: Boolean): Int {
         if (!padRec || !Core.transport.playing) return -1
-        val step = (((Core.transport.tick / Ticks.STEP) + 0.5).toLong() % STEPS).toInt()
+        val len = length.value.toInt().coerceIn(1, STEPS)
+        val step = (((Core.transport.tick / Ticks.STEP) + 0.5).toLong() % len).toInt()
         pattern[slot][step] = vel.coerceIn(0.05f, 1f); alt[slot][step] = second
         return step
     }
@@ -314,7 +334,8 @@ class Hollows : Engine("hollows", "Hollows") {
     }
 
     override fun onStep(step: Long) {
-        val idx = (step % STEPS).toInt()
+        val len = length.value.toInt().coerceIn(1, STEPS)
+        val idx = (step % len).toInt()
         currentStep = idx
         if (!enabled.on) return
         val stepFrames = SRF * 60f / Core.transport.bpm / 4f
@@ -353,6 +374,9 @@ class Hollows : Engine("hollows", "Hollows") {
         // Velocity Feel: 0 = every hit the same, 1 = soft hits really soft (the hit's own velocity is still recorded)
         val vel = 1f - slots[slot].velSens.value * (1f - vel0.coerceIn(0f, 1f))
         val k = keyOf(slot, note)
+        // its choke group: the others in the group stop (quickly, without a click)
+        val grp = slots[slot].choke.index
+        if (grp > 0) for (o in bodies) if (o.active && o.key != k && o.slot != slot && slots[o.slot].choke.index == grp) o.choke()
         var b = bodies.firstOrNull { it.active && it.key == k }
         if (b == null) {
             b = bodies.firstOrNull { !it.active } ?: bodies.filter { !it.held }.minByOrNull { it.age } ?: bodies[0]
@@ -461,6 +485,20 @@ class Hollows : Engine("hollows", "Hollows") {
         private val tA = Tone(); private val tB = Tone()
         private var bodyLvl = 1f; private var into = 0f; private var grit = 0f; private var crush = 0f
         private var crushN = 0; private var crushL = 0f; private var crushR = 0f; private var crushQ = 0f
+        // a choke: fading out fast (another instrument in its group was hit)
+        private var fade = 1f; private var choking = false
+        private val chokeK = exp(-1f / (0.006f * SRF))
+        fun choke() { if (!choking) { choking = true; fade = 1f } }
+
+        // A cymbal is a field of thousands of close modes; heard together they're bands of noise, not
+        // notes. Each band has its own energy: a strike fills them (harder and nearer the edge: more),
+        // they ring away at their own speed, and wash moves energy from the low bands up into the high
+        // ones the longer it rings (a crash blooming). Each band shimmers a little on its own.
+        private var cymbal = false
+        private val bL = Array(NB) { Svf() }; private val bR = Array(NB) { Svf() }
+        private val bE = FloatArray(NB); private val bK = FloatArray(NB); private val bW = FloatArray(NB); private val bF = FloatArray(NB)
+        private val shim = FloatArray(NB); private val shimTo = FloatArray(NB)
+        private var modalMix = 1f; private var cymWidth = 0.5f
 
         fun reset(k: Int) {
             key = k; active = true; held = false; quiet = 0; t = 0; evN = 0
@@ -469,6 +507,8 @@ class Hollows : Engine("hollows", "Hollows") {
             for (i in 0 until 4) { hY1[i] = 0f; hY2[i] = 0f }
             for (i in 0 until 3) { sY1[i] = 0f; sY2[i] = 0f }
             env = 0f; washE = 0f; follow = 0f; grabT = 0
+            fade = 1f; choking = false
+            for (i in 0 until NB) { bE[i] = 0f; shim[i] = 0f; shimTo[i] = 0f; bL[i].reset(); bR[i].reset() }
         }
 
         /** Awake but not struck (it rings only with the kit around it). */
@@ -493,7 +533,7 @@ class Hollows : Engine("hollows", "Hollows") {
             bodyLvl = sl.bodyLvl.value; into = sl.into.value; grit = sl.grit.value; crush = sl.crush.value
             crushQ = if (crush > 0.01f) 2f.pow(14f - crush * 11f) else 0f
             val pn = sl.pan.value; gL = min(1f, 1f - pn); gR = min(1f, 1f + pn)
-            drop = sl.drop.value; wash = 0f; sizzle = 0f; wires = 0f; reso = 0f; shell = 0f
+            drop = sl.drop.value; wash = 0f; sizzle = 0f; wires = 0f; reso = 0f; shell = 0f; cymbal = false; modalMix = 1f
             val width = sl.width.value
             // hi-hats: how open the pair is now decides how long everything on it rings
             val openK = if (model == 6 && sl.link.index > 0) (0.03f + 0.97f * sl.open.value.pow(1.5f)) else 1f
@@ -553,29 +593,45 @@ class Hollows : Engine("hollows", "Hollows") {
                     mode(rat, (0.6f + 0.4f * if (i % 2 == 0) 1f - pos else pos) / (1f + i * 0.22f), if (i == 0) 1.4f else 1f)
                 }
                 6 -> {
-                    // a cymbal: many close, unevenly spaced modes (thicker: spread wider); its "cast" makes it its own
-                    val n = sl.complexity.value.toInt().coerceIn(12, MAXM - 8)
-                    val ex = 1.25f + 0.35f * sl.thick.value
-                    val seed = (sl.cast.value * 9973).toInt() + 17
+                    cymbal = true
                     val zone = pos   // 0 the bell, ~0.4 the bow, 1 the edge
-                    val bellW = max(0f, 1f - zone / 0.2f)
-                    for (k in 0 until n) {
-                        val jit = 1f + 0.09f * (Rng(seed + k * 131).bi())
-                        val rat = (1f + k * 0.55f).pow(ex) / 1f * jit
-                        val frac = k / n.toFloat()
-                        // the edge rings the low modes hardest; the bow is even; the bell rings few
-                        val zoneW = when {
-                            zone > 0.6f -> 1f + (zone - 0.6f) * 3f * (1f - frac) - frac * 0.4f
-                            else -> 0.75f + 0.25f * frac
-                        } * (1f - bellW * 0.75f)
-                        mode(rat, zoneW / (1f + k * 0.03f), (0.6f + 0.4f * (1f - frac)) * (1f + sl.thick.value * 0.6f))
+                    val bellW = max(0f, 1f - zone / 0.22f)
+                    val seed = (sl.cast.value * 9973).toInt() + 17
+                    val thick = sl.thick.value
+                    // the noise bands: from just under the cymbal's pitch up to 17 kHz, each a little off
+                    // its even place (the cast), shaped by brightness and thickness
+                    val lo = max(220f, f0 * 0.7f); val hi = min(17000f, SRF * 0.44f)
+                    for (b in 0 until NB) {
+                        val fr = b / (NB - 1f)
+                        val fc = lo * (hi / lo).pow(fr) * (1f + 0.07f * Rng(seed + b * 37).bi())
+                        bF[b] = fc
+                        bL[b].set(fc, 0.42f); bR[b].set(fc * 1.013f, 0.42f)
+                        // the spectrum: rising to a broad peak (higher for brighter, thinner cymbals), falling off at the very top
+                        val peak = 2200f + bright * 3600f + (1f - thick) * 1200f
+                        val x = ln2(fc / peak)
+                        var w = exp(-x * x / (2f * (1.9f + 0.5f * bright).pow(2)))
+                        w *= 1f / (1f + (f0 * 0.9f / fc).pow(4))          // nothing much below its pitch
+                        bW[b] = w
+                        // how long each band rings: lows longest; a dark cymbal loses its highs sooner
+                        val damp = 1f + muffle * (2f + 4f * fr) + (1f - bright) * 1.4f * fr
+                        val tau = max(0.004f, ring / 6.91f * openK * (1.15f - 0.35f * fr) * (0.8f + 0.4f * (1f - thick)) / damp)
+                        bK[b] = exp(-1f / (tau * SRF))
                     }
-                    // the bell: a few strong, clear partials (the ride's "ping" when struck there)
+                    var ws = 0f; for (b in 0 until NB) ws += bW[b] * bW[b]
+                    val wn = 1f / sqrt(max(ws, 1e-6f)); for (b in 0 until NB) bW[b] *= wn
+                    // under the noise, a few low modes (the "gong" in a big cymbal) and the bell's ping
+                    val n = (sl.complexity.value.toInt() / 3).coerceIn(6, 26)
+                    for (k in 0 until n) {
+                        val rat = (1f + k * 0.62f).pow(1.3f + 0.3f * thick) * (1f + 0.08f * Rng(seed + k * 131).bi())
+                        mode(rat, 1f / (1f + k * 0.15f), 0.9f * (1f + thick * 0.5f))
+                    }
                     val bellF = floatArrayOf(2.4f, 5.1f, 7.9f, 11.2f)
-                    for ((k, bf) in bellF.withIndex()) mode(bf * (1f + 0.04f * Rng(seed + 900 + k).bi()), (0.15f + 1.6f * bellW) / (1f + k * 0.5f), 0.9f)
-                    low = max(2, n / 4)
+                    for ((k, bf) in bellF.withIndex()) mode(bf * (1f + 0.04f * Rng(seed + 900 + k).bi()), (0.2f + 2.5f * bellW) / (1f + k * 0.5f), 0.9f)
+                    modalMix = 0.35f + 0.6f * bellW
+                    low = 3
                     wash = sl.wash.value * (if (zone > 0.6f) 1.3f else 1f)
                     sizzle = sl.ch.value; sizz.set(7000f + bright * 5000f, 0.25f)
+                    cymWidth = width
                 }
                 7 -> {
                     val shellRats = floatArrayOf(1f, 1.43f, 1.86f)
@@ -586,7 +642,7 @@ class Hollows : Engine("hollows", "Hollows") {
             // each mode's loudness is its share (the resonator's gain at its pitch taken out), so models hit alike
             var sq = 0f; for (i in 0 until modes) sq += g[i] * g[i]
             val norm = MODEL_GAIN[model] / sqrt(max(sq, 1e-6f))
-            for (i in 0 until modes) { val w = TAU * min(f0 * ratio[i], SRF * 0.45f) / SRF; g[i] *= norm; sw[i] = sin(w) / 3f }
+            for (i in 0 until modes) { val w = TAU * min(f0 * ratio[i], SRF * 0.45f) / SRF; g[i] *= norm * modalMix; sw[i] = sin(w) / 3f }
             refEnv = 0.25f * MODEL_GAIN[model]
             coefficients()
         }
@@ -606,6 +662,8 @@ class Hollows : Engine("hollows", "Hollows") {
         /** A hit: the strike pushes whatever's ringing. */
         fun hit(s: Int, vel: Float, note: Float?, a: Boolean, ag: Long) {
             age = ag; held = false
+            // struck again while it was being choked: it starts fresh
+            if (choking) { choking = false; fade = 1f; for (i in 0 until MAXM) { y1[i] = 0f; y2[i] = 0f }; for (b in 0 until NB) bE[b] = 0f }
             configure(s, note, vel, a)
             val sl = slots[s]
             tA.trigger(sl.toneA, vel); tB.trigger(sl.toneB, vel)
@@ -631,6 +689,18 @@ class Hollows : Engine("hollows", "Hollows") {
                 6 -> for (k in 1..6) contact((SRF * 0.022f * k).toInt(), len, vel * (0.75f - k * 0.1f), 0)   // a buzz roll: the stick bouncing
             }
             if (model == 7) { washE = vel; evN = 0 }   // a shaker: the beads take it from here
+            if (cymbal) {
+                // the strike fills the bands: a hard stick or the edge rings the highs, a soft mallet the lows;
+                // on top of what's already ringing (energy adds)
+                val zone = slots[s].pos.value
+                val edge = if (altK == 3) 1f else zone
+                for (b in 0 until NB) {
+                    val fr = b / (NB - 1f)
+                    val tilt = (bF[b] / 3000f).pow(-0.5f + hard * 0.9f + (if (stick == 1) -0.5f else 0f))
+                    val e = vel * bW[b] * tilt * (0.55f + 0.45f * edge * (1.2f - fr))
+                    bE[b] = sqrt(bE[b] * bE[b] + e * e)
+                }
+            }
             t = t.coerceAtMost(Int.MAX_VALUE / 2)
         }
 
@@ -707,6 +777,35 @@ class Hollows : Engine("hollows", "Hollows") {
                     }
                     yl += sy * 0.8f; yr += sy * 0.8f
                 }
+                if (cymbal) {
+                    val nl = rng.bi(); val nr = rng.bi()
+                    var cl = 0f; var cr = 0f; var ce = 0f
+                    for (b in 0 until NB) {
+                        val e = bE[b]
+                        bL[b].process(nl); bR[b].process(nr)
+                        val gsh = e * (1f + shim[b])
+                        cl += bL[b].band * gsh; cr += bR[b].band * gsh
+                        bE[b] = e * bK[b]; ce += e
+                    }
+                    // a pair of microphones: how much the two sides differ
+                    val mid = (cl + cr) * 0.5f
+                    cl = mid + (cl - mid) * cymWidth; cr = mid + (cr - mid) * cymWidth
+                    yl += cl * CYM_GAIN; yr += cr * CYM_GAIN
+                    y += mid * CYM_GAIN
+                    if ((t and 15) == 0) {
+                        // wash: energy climbing from the low bands into the high ones; and each band's shimmer
+                        if (wash > 0f) {
+                            var lowE = 0f; for (b in 0 until NB / 3) lowE += bE[b]
+                            val dt = 16f / SRF
+                            for (b in NB / 3 until NB) bE[b] += wash * lowE * dt * 2.2f * (b / (NB - 1f)) * bW[b]
+                            for (b in 0 until NB / 3) bE[b] *= 1f - wash * 0.6f * dt
+                        }
+                        for (b in 0 until NB) {
+                            if (rng.next() < 0.03f) shimTo[b] = rng.bi() * (0.18f + 0.25f * slots[slot].cast.value)
+                            shim[b] += (shimTo[b] - shim[b]) * 0.02f
+                        }
+                    }
+                }
                 if (sizzle > 0f) {
                     // rivets and sizzle: chatter that comes with how hard the cymbal moves
                     val a = abs(y); follow = if (a > follow) a else follow * 0.9995f
@@ -719,7 +818,7 @@ class Hollows : Engine("hollows", "Hollows") {
                 if (bodyLvl < 0.999f) { yl *= bodyLvl; yr *= bodyLvl }
                 if (tv != 0f) { val d = tv * (1f - into * 0.7f); yl += d; yr += d }
                 // a hand or a grab on it
-                if (grabT > 0) { grabT--; if (grabT == 0) for (i in 0 until modes) { y1[i] *= 0.02f; y2[i] *= 0.02f } }
+                if (grabT > 0) { grabT--; if (grabT == 0) { for (i in 0 until modes) { y1[i] *= 0.02f; y2[i] *= 0.02f }; for (b in 0 until NB) bE[b] *= 0.02f } }
                 if (click != 0f) { yl += click * 0.06f; yr += click * 0.06f }
                 env += (abs(y0) - env) * 0.002f
                 if (drive > 0.001f) { val gg = 1f + drive * 6f; yl = yl * gg / (1f + abs(yl * gg)) * (1f + drive * 0.5f); yr = yr * gg / (1f + abs(yr * gg)) * (1f + drive * 0.5f) }
@@ -728,6 +827,7 @@ class Hollows : Engine("hollows", "Hollows") {
                     if (crushN <= 0) { crushL = (yl * crushQ).roundToInt() / crushQ; crushR = (yr * crushQ).roundToInt() / crushQ; crushN = 1 + (crush * crush * 24f).toInt() }
                     crushN--; yl = crushL; yr = crushR
                 }
+                if (choking) { fade *= chokeK; yl *= fade; yr *= fade; if (fade < 0.0005f) { active = false; choking = false } }
                 val lv = level * 0.5f
                 val ol = yl * lv * gL; val or = yr * lv * gR
                 // the close microphone, and what goes to the room
@@ -816,6 +916,7 @@ class Hollows : Engine("hollows", "Hollows") {
     }
     override fun loadExtra(o: JSONObject?) {
         val a = o?.optJSONArray("pattern")
+        if (a != null) { pattern.forEach { it.fill(0f) }; alt.forEach { it.fill(false) } }
         if (a != null) for (v in 0 until min(a.length(), SLOTS)) {
             val row = a.getJSONArray(v)
             for (s in 0 until min(row.length(), STEPS)) pattern[v][s] = row.getDouble(s).toFloat()

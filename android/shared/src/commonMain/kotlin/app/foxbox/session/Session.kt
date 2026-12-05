@@ -741,8 +741,9 @@ class Session(internal val host: SessionHost) : Transport.Listener {
     fun applyPreset(blockId: String, i: Int) {
         val pr = FactoryPresets.forBlock(blockId).getOrNull(i) ?: return
         val e = Core.engine(blockId)
-        e.p.all.values.filter { !it.id.startsWith("xy") && !it.id.startsWith("seq") && it.id != "padSeq" && it.id != "on" && it.id != "latch" && it.id != "padLatch" }.forEach { it.set(it.def) }
+        e.p.all.values.filter { !it.id.startsWith("xy") && !it.id.startsWith("seq") && it.id != "padSeq" && it.id != "on" && it.id != "latch" && it.id != "padLatch" && it.id != "steps" && it.id != "padSteps" }.forEach { it.set(it.def) }
         pr.values.forEach { (k, v) -> e.p.all[k]?.set(v.toFloat()) }
+        if (e is app.foxbox.engines.Hollows) app.foxbox.engines.Hollows.KITS.indexOfFirst { it.first == pr.name }.takeIf { it >= 0 }?.let { e.applyKit(it) }
         host.message("${e.title}: ${pr.name}"); save(); host.changed()
     }
 }

@@ -22,9 +22,8 @@ object FactoryPresets {
         Preset("pickup", "Dusty Grit", mapOf("quality" to 1.0, "rate" to 26040.0, "bits" to 12.0, "warmth" to 0.3)),
         Preset("pickup", "Warm 12-bit", mapOf("quality" to 1.0, "rate" to 40000.0, "bits" to 12.0, "warmth" to 0.15)),
         Preset("pickup", "Crunchy", mapOf("quality" to 1.0, "rate" to 12000.0, "bits" to 8.0, "warmth" to 0.5)),
-        Preset("hollows", "Tight Room", mapOf("kitDamp" to 0.6, "human" to 0.15)),
-        Preset("hollows", "Big Hall", mapOf("kitDamp" to 1.8, "reverb" to 0.45, "human" to 0.3)),
-        Preset("hollows", "Driven", mapOf("kitDrive" to 0.6, "kitDamp" to 0.8)),
     )
-    fun forBlock(id: String) = ALL.filter { it.block == id }
+    /** Hollows' factory sounds are its kits (all eight instruments each). */
+    private val HOLLOWS = app.foxbox.engines.Hollows.KITS.map { Preset("hollows", it.first, emptyMap()) }
+    fun forBlock(id: String) = if (id == "hollows") HOLLOWS else ALL.filter { it.block == id }
 }

@@ -29,7 +29,7 @@ cut & stitch and the game maker (with its script language and file format), and 
      let go. **Home** springs back to the home position, which you set by
      double-tapping the crosshair while in stay mode.
    - the **note selector** (chords, key, scale, octave, 7th). At its foot,
-     **Seq ON/OFF** starts the block's **16-step sequencer** and
+     **Seq ON/OFF** starts the block's **step sequencer** (1 to 64 steps, a bar of 16 on screen; ◀ ▶ under Bar turn the page, tapping its middle follows the playhead; tap the middle of Steps for 16/32/48/64; new bars start as a copy of the last; the first step of every bar has a band of the block's colour; in sequence mode the chord buttons step aside and a Chord stepper sets the chord it follows) and
      **Steps / Strum** swaps the right column between the sequencer and the
      strum pad. Steps are scale degrees that follow the chord you tap.
    - the **strum pad**. Hold a chord and swipe: the chord keeps ringing
@@ -155,6 +155,18 @@ drum synthesis; nothing is recorded):
   bar** (glockenspiel, vibes), **bell** (a bell's partials or a cowbell's
   clank), **cymbal** (hats, ride, crash, china, splash) and **shaker** (beads
   in a shell)
+- **cymbals** are built from a dozen bands of noise, each with its own
+  ring and shimmer, over a few low modes, so they sound like metal rather
+  than a bell with hiss under it (tuned by measuring spectra; a careful
+  listen and tweak with a spectrogram is still worthwhile)
+- **choke groups** (in Ring): instruments in the same group (1 to 4) cut
+  each other off, like an open hat closed by the pedal
+- **copy sound to…** copies every setting of one instrument onto another
+- kits: **Driftwood, Glasshouse, Scrapyard, Night Swamp, Circuit** (abstract
+  percussion: thumps, clanks, drips, fizz, ghost gongs…) and a **Studio kit**
+  (kick, snare, toms, hats, ride, crash)
+- the page is black, white and yellow, with a swamp XY pad (a bare tree,
+  ripples where each instrument lands, fireflies)
 - **every hit lands on what is still ringing.** Each instrument is a body that
   keeps vibrating, and a new strike pushes into that motion instead of
   starting fresh. Play a ride fast and its low ringing spreads into a roaring
@@ -202,7 +214,7 @@ drum synthesis; nothing is recorded):
   kicks, noise snare, laser and tube toms, metal hats, zap); **Kits…** loads
   all eight (Wooden kit, Jazz kit, Synth kit, Hand percussion, Mallets,
   Junkyard)
-- a 16-step grid (tap a step for soft, medium, loud, off), swing and **Human
+- a step grid of 1 to 64 steps, a bar at a time (tap a step for soft, medium, loud, off), swing and **Human
   feel** (a player's small timing, strength and position changes)
 - keys C2–G2 play the eight, any other key plays the chosen instrument at that
   pitch (marimba, bells and tabla are melodic)
@@ -223,7 +235,7 @@ drum synthesis; nothing is recorded):
   it, press **● Chop**, and after a 2-bar count-in tap pads in time to place
   chops; it ends when the sample does, when you press **■ Done**, or once
   all 16 pads hold a chop
-- a 16-step pattern per pad, plus a **Sequencer ON/OFF** switch and **Latch**
+- a pattern of 1 to 64 steps per pad, plus a **Sequencer ON/OFF** switch and **Latch**
 - its XY pad is a 1990s truck dashboard with the ignition key as the
   cursor
 

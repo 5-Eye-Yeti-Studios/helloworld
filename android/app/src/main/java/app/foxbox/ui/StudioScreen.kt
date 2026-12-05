@@ -207,8 +207,8 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
     }
 
     private fun buildPage(id: String): View = when (id) {
-        "minds" -> MindsPage(context).apply { setPadding(Px.dp(4), Px.dp(4), Px.dp(4), Px.dp(4)) }
-        "hollows" -> HollowsPage(context).apply { setPadding(Px.dp(4), Px.dp(4), Px.dp(4), Px.dp(4)) }
+        "minds" -> MindsPage(context, host).apply { setPadding(Px.dp(4), Px.dp(4), Px.dp(4), Px.dp(4)) }
+        "hollows" -> HollowsPage(context, host).apply { setPadding(Px.dp(4), Px.dp(4), Px.dp(4), Px.dp(4)) }
         "pickup" -> PickupPage(context, host)
         Studio.FLOWERS -> FlowersPage(context, host)
         else -> InstrumentPage(context, id, host)
