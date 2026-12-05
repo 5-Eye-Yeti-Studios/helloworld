@@ -122,38 +122,7 @@ object Presets {
         return Preset(name, blockId, params, JSONObject().put("keep", true), factory = true)
     }
 
-    fun factory(blockId: String): List<Preset> = when (blockId) {
-        "gusts" -> listOf(
-            f("gusts", "Breeze Pad", "wave1" to 0.0, "wave2" to 2.0, "oscMix" to 0.5, "detune" to 14.0, "cutoff" to 1400.0, "res" to 0.2, "attack" to 0.6, "decay" to 1.2, "sustain" to 0.8, "release" to 2.0, "envAmt" to 0.2, "lfoRate" to 0.3),
-            f("gusts", "Squall Lead", "wave1" to 1.0, "wave2" to 0.0, "detune" to 6.0, "cutoff" to 3200.0, "res" to 0.45, "envAmt" to 0.6, "decay" to 0.3, "sustain" to 0.5, "release" to 0.3, "glide" to 0.08),
-            f("gusts", "Chimney Bass", "sub" to 0.8, "cutoff" to 380.0, "res" to 0.4, "envAmt" to 0.7, "decay" to 0.25, "sustain" to 0.2, "release" to 0.15),
-        )
-        "reflections" -> listOf(
-            f("reflections", "Clear Water"),
-            f("reflections", "Slow Stretch", "stretch" to 1.0, "speed" to 0.5, "grain" to 0.12, "attack" to 0.3, "release" to 1.5),
-            f("reflections", "Muffled Keys", "cutoff" to 2500.0, "res" to 0.25, "release" to 0.8),
-        )
-        "leaves" -> listOf(
-            f("leaves", "Dew Cloud", "density" to 40.0, "size" to 0.2, "spray" to 0.3, "reverb" to 0.6),
-            f("leaves", "Seed Rain", "density" to 8.0, "size" to 0.05, "pitchSpray" to 7.0, "octave" to 0.3),
-            f("leaves", "Drone Moss", "drone" to 1.0, "density" to 30.0, "size" to 0.35, "attack" to 2.0, "release" to 4.0),
-        )
-        "minds" -> listOf(
-            f("minds", "Steady", "generative" to 0.0, "chaos" to 0.0, "glitch" to 0.0),
-            f("minds", "Restless", "generative" to 0.8, "chaos" to 0.5, "glitch" to 0.4, "mutate" to 0.5),
-            f("minds", "Crushed", "crush" to 0.5, "cutoff" to 6000.0),
-        )
-        "bumble" -> listOf(
-            f("bumble", "Acid Line", "ftype" to 4.0, "res" to 0.8, "envAmt" to 0.8, "cutoff" to 300.0, "decay" to 0.2, "accent" to 0.8, "overdrive" to 0.5),
-            f("bumble", "Sub Rumble", "w1" to 0.0, "l2" to 0.0, "sub" to 0.9, "subOct" to 1.0, "ftype" to 1.0, "cutoff" to 300.0, "res" to 0.1),
-            f("bumble", "Growl", "w1" to 2.0, "w2" to 3.0, "semi2" to -12.0, "ftype" to 1.0, "cutoff" to 700.0, "res" to 0.5, "dist" to 0.5, "lfo2Filter" to 0.3, "lfo2" to 3.0),
-        )
-        "pickup" -> listOf(
-            f("pickup", "Dusty Grit", "quality" to 1.0, "rate" to 26040.0, "bits" to 12.0, "warmth" to 0.3),
-            f("pickup", "Warm 12-bit", "quality" to 1.0, "rate" to 40000.0, "bits" to 12.0, "warmth" to 0.15),
-            f("pickup", "Crunchy", "quality" to 1.0, "rate" to 12000.0, "bits" to 8.0, "warmth" to 0.5),
-        )
-        "hollows" -> app.foxbox.engines.Hollows.KITS.map { f("hollows", it.first) }
-        else -> emptyList()
-    }
+    /** The factory sounds come from the shared list, so Android and iPhone have the same ones. */
+    fun factory(blockId: String): List<Preset> =
+        app.foxbox.session.FactoryPresets.forBlock(blockId).map { p -> f(blockId, p.name, *p.values.map { it.key to it.value }.toTypedArray()) }
 }
