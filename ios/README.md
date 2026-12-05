@@ -68,9 +68,12 @@ the behaviour match. Projects use the same `project.json` as Android.
   to Documents/Projects, which shows in the Files app.
 - **Blocks:** up to six in a session: Gusts, Reflections, Leaves, Minds, Bumble,
   Pickup and Hollows. Hold a block to move it or take it out.
-- **Pages:** laid out like the Android app's. A melodic block has the XY pad (tap an
-  axis name to choose what it plays), key, octave, scale and the chord buttons, and the
-  strum pad (a keyboard of the scale; hold a chord and it becomes that chord's strings).
+- **Pages:** laid out like the Android app's, on the same wood cabinet. A melodic block
+  has the XY pad (tap an axis name to choose what it plays; the tag shows its value),
+  each block with its own picture as on Android (sky, pond, tree, bee meadow, truck
+  dashboard, swamp), key, octave, scale and the chord buttons, and the strum pad (a
+  keyboard of the scale; hold a chord and it becomes that chord's strings; hold a
+  chord's strings tab, its left end, for the strings without sounding the chord).
   ♫ loads, saves and edits chord palettes, as on Android. Seq, Latch and Steps sit
   under the chords; Steps swaps the chords and strum pad for the step sequencer (16, 32,
   48 or 64 steps, a bar on screen; the chord it's built on, octave, gate, accents and
@@ -79,9 +82,12 @@ the behaviour match. Projects use the same `project.json` as Android.
   volume, swing and human feel, and the chosen instrument: play it, Sound design…
   (its groups explained, Instrument ▾, Is a…, Make it a…), Copy to… and Rename….
   Minds: the grid, the sequencer, Latch, the generative layer, volume and swing, and
-  each drum's Sound design…. Pads for Pickup.
+  each drum's Sound design…. Pickup: the 16 pads and, beside them, Sequencer and
+  Latch, Sound / Pattern, Clean / Vintage, and the chosen pad's sound (Load, ● Rec,
+  Chop…, Banks… and its knobs) or its pattern (16 steps a bar: off, hit, accent).
   MIDI keyboards over USB, Bluetooth or network play the block in front.
-- **SOUND:** the block's settings section by section, and its factory presets. For
+- **SOUND:** the block's settings section by section as knobs, and its factory
+  presets (the same list as Android's: over 20 for each melodic block). For
   Minds and Hollows: the whole kit's settings and the effects.
 - **Clip bar:** Jam loops or Clips, the loop length, and ● to record. Each clip can
   be played, sent to the Clip Launcher, set to a length, renamed or deleted.
@@ -106,7 +112,7 @@ the behaviour match. Projects use the same `project.json` as Android.
 Also on iPhone: the Fire Escape arrangement (ARRANGE), the tuner (TUNER), the
 radio (RADIO: stations, search, REC off the air into a sampler), Noodler and
 Noodle Forge (NOODLE: sing an idea into a clip, or set tempo and scale from it), and
-Pickup's banks (BANKS above the pads: save, load, import and share .foxbank
+Pickup's banks (Banks… beside the pads: save, load, import and share .foxbank
 files, which are the same files the Android app makes).
 
 Amp models on the tracks (AMP on each track in the mixer): the same Neural Amp
