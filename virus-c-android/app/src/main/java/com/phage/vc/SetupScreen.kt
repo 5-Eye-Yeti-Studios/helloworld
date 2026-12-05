@@ -207,9 +207,9 @@ class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx
         val ctx = context
         val a = Engine.audio
         audioBox.addView(Ui.text(ctx, "QUALITY & LATENCY", 13f, Ui.ORANGE, true).apply { setPadding(0, Ui.dpi(ctx, 12f), 0, Ui.dpi(ctx, 2f)) })
-        audioBox.addView(Ui.text(ctx, "Smaller buffers = less delay between your finger and the sound, but more risk of crackles. The Virus itself runs at its own internal rate and is resampled, so higher output rates mainly cost CPU. Start from a preset, play a big pad for a minute and watch DSP load and glitches.", 11.5f, Ui.DIM))
+        audioBox.addView(Ui.text(ctx, "The emulated Virus works a little ahead of the sound you hear (headroom), so a busy moment on the phone doesn't become a crackle. More headroom and buffer = steadier but a few ms more delay. The Virus makes its sound at its own rate (about 46.9 kHz), so a higher output rate adds no detail, only CPU work: leave Rate on Auto. If DSP stays near 100%, lower DSP speed. Crackling? Tap Safest.", 11.5f, Ui.DIM))
         val pr = Ui.row(ctx)
-        for ((name, col) in listOf("Lowest latency" to Ui.CYAN, "Balanced" to Ui.LIME, "Best quality" to Ui.MAGENTA))
+        for ((name, col) in listOf("Lowest latency" to Ui.CYAN, "Balanced" to Ui.LIME, "Best quality" to Ui.MAGENTA, "Safest" to Ui.YELLOW))
             pr.addView(Ui.button(ctx, name, col) { a.preset(name); buildAudio() }, lp())
         audioBox.addView(pr)
 
@@ -257,6 +257,18 @@ class SetupScreen(ctx: Context, private val host: MainActivity) : ScrollView(ctx
         Ui.style(grow, Ui.ORANGE, a.autoGrow); q2.addView(grow, lp())
         val dith = Ui.button(ctx, "16-bit dither: ${if (a.dither) "ON" else "OFF"}", Ui.ORANGE) { a.dither = !a.dither; buildAudio() }
         Ui.style(dith, Ui.ORANGE, a.dither); q2.addView(dith, lp())
+        q2.addView(Ui.button(ctx, "Headroom: ${a.headroom}", Ui.ORANGE) {
+            val h = listOf(0, 1, 2, 3, 4, 6, 8)
+            val blk = (if (a.blockFrames > 0) a.blockFrames else a.nativeBlock)
+            val r = if (a.sampleRate == 0) a.nativeRate else a.sampleRate
+            Ui.pick(ctx, "DSP headroom (blocks the emulation works ahead)", h.map { "$it  ≈ ${"%.1f".format(it * blk * 1000f / r)} ms" + when (it) { 0 -> "  (no safety: old behaviour)"; 2 -> "  (default)"; 6 -> "  (very steady)"; else -> "" } }) { i -> a.headroom = h[i]; buildAudio() }
+        }, lp())
+        q2.addView(Ui.button(ctx, "Resampler: ${a.resampler.label}", Ui.ORANGE) {
+            val m = SynthAudio.Resampler.values().toList()
+            Ui.pick(ctx, "Converter to the output rate", m.map { it.label + "  (" + it.note + ")" }) { i -> a.resampler = m[i]; buildAudio() }
+        }, lp())
+        val pin = Ui.button(ctx, "Fast cores: ${if (a.pinFastCores) "ON" else "OFF"}", Ui.ORANGE) { a.pinFastCores = !a.pinFastCores; buildAudio() }
+        Ui.style(pin, Ui.ORANGE, a.pinFastCores); q2.addView(pin, lp())
         q2.addView(Ui.button(ctx, "DSP speed: ${a.dspClock}%", Ui.ORANGE) {
             val c = listOf(50, 75, 100, 125, 150, 200)
             Ui.pick(ctx, "Emulated DSP speed", c.map { "$it%" + when (it) { 50 -> "  (half the CPU, fewer voices)"; 100 -> "  (like the hardware)"; 200 -> "  (more voices, needs a fast phone)"; else -> "" } }) { i -> a.dspClock = c[i]; buildAudio() }

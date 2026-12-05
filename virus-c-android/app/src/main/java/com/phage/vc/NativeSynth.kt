@@ -31,7 +31,10 @@ object NativeSynth {
     @JvmStatic private external fun nInit(romPath: String): String
     @JvmStatic private external fun nModel(): String
     @JvmStatic private external fun nOsVersion(): String
-    @JvmStatic external fun nStartAudio(rate: Int, bursts: Int, frames: Int, perf: Int, format: Int, deviceId: Int, exclusive: Boolean, dither: Boolean): Boolean
+    @JvmStatic external fun nStartAudio(rate: Int, bursts: Int, frames: Int, perf: Int, format: Int, deviceId: Int, exclusive: Boolean, dither: Boolean,
+        headroom: Int, resampler: Int, pinFastCores: Boolean): Boolean
+    /** Fast cores, raised priority and ADPF hints for the emulator's threads; returns what took (bits 1, 2, 4). */
+    @JvmStatic external fun nBoost(): Int
     @JvmStatic external fun nStopAudio()
     @JvmStatic external fun nSetBufferBursts(bursts: Int): Int
     @JvmStatic private external fun nMidi(msg: ByteArray)

@@ -161,7 +161,11 @@ class AppTest {
         // audio quality presets and the quality controls
         val au = Engine.audio
         au.preset("Best quality")
-        assertEquals(96000, au.sampleRate); assertEquals(SynthAudio.BitDepth.PCM24, au.bitDepth); assertEquals(4, au.bufferMult)
+        // best quality = the device's own rate and callback, the clean converter, more headroom (no 96 kHz, no odd block sizes)
+        assertEquals(0, au.sampleRate); assertEquals(0, au.blockFrames); assertEquals(SynthAudio.BitDepth.FLOAT, au.bitDepth)
+        assertEquals(SynthAudio.Resampler.HQ, au.resampler); assertEquals(3, au.headroom)
+        au.preset("Safest")
+        assertEquals(6, au.headroom); assertEquals(4, au.bufferMult); assertEquals(false, au.exclusive)
         au.preset("Lowest latency")
         assertEquals(0, au.sampleRate); assertEquals(0, au.blockFrames); assertEquals(1, au.bufferMult)
         au.preset("Balanced")
