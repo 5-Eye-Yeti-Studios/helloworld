@@ -44,6 +44,8 @@ class Project(val dir: File) {
     var root = 0
     var scale = 1
     var seventh = false
+    /** The 7 chord buttons: a chord palette (built from the key; see app.foxbox.seq.Chords). */
+    var palette: app.foxbox.seq.Chords.Palette = app.foxbox.seq.Chords.BUILT_IN[0].copy()
     var octave = 0
     var loopBars = 4
     var metronome = true
@@ -76,6 +78,7 @@ class Project(val dir: File) {
     fun toJson() = JSONObject().apply {
         put("name", name); put("forged", forged); put("bpm", bpm.toDouble()); put("root", root); put("scale", scale)
         put("seventh", seventh); put("octave", octave); put("loopBars", loopBars)
+        put("palette", palette.toJson())
         put("metronome", metronome); put("modified", modified)
         put("blocks", JSONArray(blocks))
         put("clips", JSONArray().apply { clips.forEach { put(it.toJson()) } })
@@ -100,6 +103,7 @@ class Project(val dir: File) {
         name = o.optString("name", name); forged = o.optBoolean("forged"); bpm = o.optDouble("bpm", 110.0).toFloat()
         root = o.optInt("root"); scale = o.optInt("scale", 1); seventh = o.optBoolean("seventh")
         octave = o.optInt("octave"); loopBars = o.optInt("loopBars", 4)
+        palette = o.optJSONObject("palette")?.let { runCatching { app.foxbox.seq.Chords.Palette.from(it) }.getOrNull() } ?: app.foxbox.seq.Chords.BUILT_IN[0].copy()
         metronome = o.optBoolean("metronome", true)
         modified = o.optLong("modified", modified)
         blocks.clear()

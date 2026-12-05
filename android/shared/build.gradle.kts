@@ -36,6 +36,8 @@ kotlin {
         }
         // Android provides org.json at run time; the JVM build only compiles against it.
         jvmMain.dependencies { compileOnly("org.json:json:20240303") }
+        // the chord theory check runs on the computer (gradle :shared:jvmTest)
+        jvmTest.dependencies { implementation("junit:junit:4.13.2"); implementation("org.json:json:20240303") }
         // Everything that isn't the JVM (iOS, and the JS check) gets the small org.json stand-in.
         val nonJvmMain by creating { dependsOn(commonMain.get()) }
         iosMain.get().dependsOn(nonJvmMain)

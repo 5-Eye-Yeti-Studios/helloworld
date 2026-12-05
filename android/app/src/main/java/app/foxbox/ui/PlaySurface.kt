@@ -20,13 +20,17 @@ import kotlin.math.sin
 class ChordPanel(c: Context) : LinearLayout(c) {
     val chords = ChordButtons(c)
     private val sev = Btn(c, "7th", Pal.AQUA).apply { onClick = { Studio.setKey(seventh = !Studio.project.seventh) } }
+    /** The chord palette: load a genre or saved one, save, or edit the slots. */
+    private val pal = Btn(c, "♫", Pal.SUN).apply {
+        onClick = { ChordPaletteUi.menu(c as android.app.Activity, chords.editing) { chords.editing = it; this.on = it; text = if (it) "✓" else "♫"; requestLayout(); invalidate() } }
+    }
     private val foot = LinearLayout(c).apply { orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
 
     init {
         orientation = VERTICAL
         // Key, octave and scale share one slim row and the 7th sits in the footer,
         // so the chord buttons get most of the column.
-        val key = Stepper(c, "Key", 60, { Theory.NOTE_NAMES[Studio.project.root] }) { Studio.setKey(root = Studio.project.root + it) }
+        val key = Stepper(c, "Key", 60, { Studio.keyName() }) { Studio.setKey(root = Studio.project.root + it) }
         // the octave shows as the key's note in that octave (C3, D4…)
         val oct = Stepper(c, "Octave", 74, { Theory.noteNameOct(48 + Studio.project.octave * 12 + Studio.project.root) }) { Studio.setKey(octave = Studio.project.octave + it) }
         val scale = Stepper(c, "Scale", 100, { Studio.scale.name }) { Studio.setKey(scale = Studio.project.scale + it) }
@@ -35,6 +39,7 @@ class ChordPanel(c: Context) : LinearLayout(c) {
         }, lp(MATCH, WRAP))
         addView(chords, lp(MATCH, 0, 1f).apply { topMargin = Px.dp(2); bottomMargin = Px.dp(2) })
         foot.addView(sev, lp(Px.dp(56), Px.dp(ROW)))
+        foot.addView(pal, lp(Px.dp(44), Px.dp(ROW)))
         addView(foot, lp(MATCH, WRAP))
         onStudio { sev.on = Studio.project.seventh; key.invalidate(); oct.invalidate(); scale.invalidate(); chords.invalidate() }
     }
@@ -56,7 +61,10 @@ class ChordButtons(c: Context) : PixelView(c) {
     private val roman = Px.text(10f, headFont = true, align = Paint.Align.LEFT)
     private val name = Px.text(18f, align = Paint.Align.RIGHT)
 
-    private val count get() = Studio.scale.steps.size
+    /** Always the palette's 7 slots. */
+    private val count get() = 7
+    /** Editing the palette: a tap opens the slot instead of playing it. */
+    var editing = false; set(v) { field = v; invalidate() }
     private fun keyBase(d: Int) = 0x10000000 + d * 8
 
     /** The strings tab at each button's left end: shows the strum pad for the chord, silently. */
@@ -76,7 +84,7 @@ class ChordButtons(c: Context) : PixelView(c) {
             c.fill(tl, tt, tr, tb, if (quiet) accent else Pal.alpha(Pal.BROWN_D, 0.14f))
             c.fill(tr, tt, tr + u, tb, Pal.alpha(Pal.BROWN_D, 0.35f))
             for (k in 0 until 3) { val sx = tl + (tr - tl) * (k + 1) / 4f; c.fill(sx, tt + Px.dp(5f), sx + maxOf(1f, u * 0.5f), tb - Px.dp(5f), if (quiet) Pal.CREAM else Pal.BROWN) }
-            roman.color = if (on && !quiet) Pal.CREAM else Pal.BROWN; name.color = if (on && !quiet) Pal.CREAM else Pal.BROWN_D
+            roman.color = if (on && !quiet) Pal.CREAM else if (Studio.built(d).borrowed) Pal.HONEY else Pal.BROWN; name.color = if (on && !quiet) Pal.CREAM else Pal.BROWN_D
             c.drawText(ch.roman, tabW + Px.dp(8f), t + rh / 2 + Px.dp(4f), roman)
             c.drawText(ch.name, width - Px.dp(12f), t + rh / 2 + Px.dp(6f), name)
         }
@@ -88,6 +96,7 @@ class ChordButtons(c: Context) : PixelView(c) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val d = (e.getY(i) / height * count).toInt().coerceIn(0, count - 1)
+                if (editing) { if (e.actionMasked == MotionEvent.ACTION_DOWN) ChordPaletteUi.editSlot(context as android.app.Activity, d); return true }
                 pressed[e.getPointerId(i)] = d
                 if (e.getX(i) < tabW) muted.add(d)   // the strings tab: strum pad up, chord silent
                 else { muted.remove(d); Studio.chordOn(d, keyBase(d), 0.55f + 0.4f * (e.getX(i) / width)) }

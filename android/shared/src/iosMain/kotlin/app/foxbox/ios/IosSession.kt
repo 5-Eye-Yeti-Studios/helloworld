@@ -85,6 +85,9 @@ object IosSession : SessionHost {
     var onAmpsChanged: (() -> Unit)? = null
     override fun ampsChanged() { onMain { onAmpsChanged?.invoke() } }
     override fun changed() { onMain { onChanged?.invoke() } }
+    override fun later(ms: Int, fn: () -> Unit) {
+        platform.darwin.dispatch_after(platform.darwin.dispatch_time(platform.darwin.DISPATCH_TIME_NOW, ms * 1_000_000L), dispatch_get_main_queue()) { fn() }
+    }
 
     private fun write(path: String, bytes: ByteArray) {
         if (bytes.isEmpty()) { NSData.create(bytes = null, length = 0u).writeToFile(path, true); return }

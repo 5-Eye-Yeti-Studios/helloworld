@@ -15,10 +15,12 @@ import app.foxbox.seq.AudioClip
 import app.foxbox.seq.Clip
 import app.foxbox.seq.NoteSeq
 import app.foxbox.seq.TakeInput
+import app.foxbox.seq.Chords
 import app.foxbox.seq.Theory
 import app.foxbox.seq.Ticks
 import app.foxbox.seq.Transport
 import kotlin.math.ceil
+import app.foxbox.audio.Math
 
 /** What the session needs from the phone it runs on. */
 interface SessionHost {
@@ -43,6 +45,8 @@ interface SessionHost {
     fun changed()
     /** The tracks' amp settings were loaded (a project opened): load the chosen captures and cabs. */
     fun ampsChanged() {}
+    /** Runs [fn] on the main thread after [ms] milliseconds (hearing a chord in the palette editor). */
+    fun later(ms: Int, fn: () -> Unit) { onMain(fn) }
 }
 
 /** An audio take being recorded: marks where it starts and ends, then hands over what each input heard. */
@@ -89,6 +93,8 @@ class Session(internal val host: SessionHost) : Transport.Listener {
     var scale = 1; private set
     var seventh = false; private set
     var octave = 0; private set
+    /** The 7 chord buttons: a chord palette, built from the key (see [Chords]). */
+    var palette: Chords.Palette = Chords.BUILT_IN[0].copy(); private set
     var metronome = true; private set
     val blocks = mutableListOf<String>()
     val clips = mutableListOf<Clip>()
@@ -104,6 +110,7 @@ class Session(internal val host: SessionHost) : Transport.Listener {
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("name", name); put("bpm", bpm.toDouble()); put("root", root); put("scale", scale); put("seventh", seventh); put("octave", octave)
+        put("palette", palette.toJson())
         put("metronome", metronome); put("blocks", JSONArray(blocks))
         put("clips", JSONArray().apply { clips.forEach { put(it.toJson()) } })
         put("audioClips", JSONArray().apply { audioClips.forEach { put(it.toJson()) } })
@@ -127,6 +134,7 @@ class Session(internal val host: SessionHost) : Transport.Listener {
         name = o?.optString("name", newName) ?: newName
         bpm = o?.optDouble("bpm", 110.0)?.toFloat() ?: 110f
         root = o?.optInt("root") ?: 0; scale = o?.optInt("scale", 1) ?: 1; seventh = o?.optBoolean("seventh") ?: false; octave = o?.optInt("octave") ?: 0
+        palette = o?.optJSONObject("palette")?.let { runCatching { Chords.Palette.from(it) }.getOrNull() } ?: Chords.BUILT_IN[0].copy()
         metronome = o?.optBoolean("metronome", true) ?: true
         blocks.clear()
         o?.optJSONArray("blocks")?.let { b -> for (i in 0 until b.length()) b.getString(i).let { if (Blocks.type(it) != null && it !in blocks) blocks += it } }
@@ -240,10 +248,66 @@ class Session(internal val host: SessionHost) : Transport.Listener {
         NoteSeq.scale = scaleObj; NoteSeq.root = root
         mx.scaleMask = scaleObj.steps.fold(0) { m, st -> m or (1 shl ((root + st) % 12)) }
     }
-    fun chordCount() = scaleObj.steps.size
-    fun chordName(d: Int) = Theory.chord(scaleObj, root, base, d, seventh).name
-    fun chordRoman(d: Int) = Theory.chord(scaleObj, root, base, d, seventh).roman
-    fun keyName() = Theory.noteName(root) + " " + scaleObj.name
+    fun chordCount() = Chords.SLOTS
+    fun built(d: Int, slot: Chords.Slot = palette.slots[d.coerceIn(0, 6)]) = Chords.build(slot, root, base, scaleObj, seventh)
+    fun chordName(d: Int) = built(d).name
+    fun chordRoman(d: Int) = built(d).roman
+    /** The palette slot is borrowed from another scale (its numeral shows in yellow). */
+    fun chordBorrowed(d: Int) = built(d).borrowed
+    fun keyName() = Chords.keyName(root, scaleObj) + " " + scaleObj.name
+    /** The key's note, spelled the way the scale writes it (D♭, C♯…). */
+    fun keyRootName() = Chords.keyName(root, scaleObj)
+
+    // ------------------------------------------------------------------ chord palettes
+    fun paletteName() = palette.name
+    fun builtInPaletteNames(): List<String> = Chords.BUILT_IN.map { it.name + (it.scale?.let { s -> "  ·  $s" } ?: "") }
+    /** Load a genre palette (a copy); it also sets the scale it was written for. */
+    fun useBuiltIn(i: Int) = usePalette(Chords.BUILT_IN[i.coerceIn(0, Chords.BUILT_IN.size - 1)])
+    /** Load a saved palette from its JSON text. */
+    fun usePaletteJson(text: String) { runCatching { Chords.Palette.from(host.parse(text)) }.getOrNull()?.let { usePalette(it) } }
+    fun usePalette(p: Chords.Palette) {
+        palette = p.copy()
+        val si = Chords.scaleIndexOf(p)
+        if (si >= 0) scale = si
+        applyKey(); save(); host.changed()
+    }
+    /** The current palette as JSON (for saving it under a name, with the scale it's in now). */
+    fun paletteJson(name: String): String {
+        val p = palette.copy(name.trim()); p.scale = scaleObj.name
+        palette = p; save(); host.changed()
+        return p.toJson().toString()
+    }
+    fun paletteNameOf(text: String): String = runCatching { host.parse(text).optString("name", "Palette") }.getOrDefault("Palette")
+    fun paletteScaleOf(text: String): String = runCatching { host.parse(text).optString("scale", "") }.getOrDefault("")
+
+    // ---- the slot editor: what a slot would be with one thing changed (to show on each choice)
+    fun slotDegree(i: Int) = palette.slots[i].degree
+    fun slotSource(i: Int) = palette.slots[i].source ?: ""
+    fun slotType(i: Int) = palette.slots[i].type
+    fun slotVoicing(i: Int) = palette.slots[i].voicing
+    fun setSlot(i: Int, degree: Int, source: String, type: String, voicing: Int) {
+        palette.slots[i] = Chords.Slot(degree.coerceIn(0, 6), source.ifEmpty { null }, type, voicing.coerceIn(0, 4)); save(); host.changed()
+    }
+    fun markEdited() { if (!palette.name.endsWith("(edited)")) { palette.name = palette.name + " (edited)"; save(); host.changed() } }
+    /** Name, roman numeral, notes (spelled), borrowed and outside-the-scale for a slot made of these choices. */
+    fun preview(degree: Int, source: String, type: String, voicing: Int, withSeventh: Boolean = true): List<String> {
+        val b = Chords.build(Chords.Slot(degree, source.ifEmpty { null }, type, voicing), root, base, scaleObj, withSeventh && seventh)
+        return listOf(b.name, b.roman, b.notes.joinToString("  ") { b.spell(it) + (Math.floorDiv(it, 12) - 1) }, if (b.borrowed) "1" else "", if (b.outside) "1" else "")
+    }
+    /** Hear a slot made of these choices (on the block the chords play). */
+    fun audition(degree: Int, source: String, type: String, voicing: Int) {
+        val b = Chords.build(Chords.Slot(degree, source.ifEmpty { null }, type, voicing), root, base, scaleObj, seventh)
+        val e = target; val k = 0x1F000000
+        b.notes.forEachIndexed { i, n -> noteOn(e, k + i, n, 0.75f) }
+        host.later(650) { b.notes.indices.forEach { noteOff(e, k + it) } }
+    }
+    fun homeScaleName() = Chords.parent(scaleObj).name
+    /** The scales a slot can borrow from (not the home one). */
+    fun sourceNames(): List<String> = Chords.SOURCES.filter { it !== Chords.parent(scaleObj) }.map { it.name }
+    fun inKeyTypes(): List<String> = Chords.IN_KEY.map { it.id }
+    fun colourTypes(): List<String> = Chords.COLOUR.map { it.id }
+    fun typeLabel(id: String) = Chords.type(id).label
+    fun voicingNames(): List<String> = Chords.VOICINGS
 
     // ------------------------------------------------------------------ playing
     /** The block the chords play (a melodic one). */
@@ -254,12 +318,12 @@ class Session(internal val host: SessionHost) : Transport.Listener {
     fun noteOffId(id: String, key: Int) = noteOff(Core.engine(id), key)
     fun chordOn(degree: Int, keyBase: Int, vel: Float = 0.8f) {
         val e = target; val seq = e.seq
-        if (seq != null && seq.enabled.on) { seq.chordDegree = degree; host.changed(); return }
-        val ch = Theory.chord(scaleObj, root, base, degree, seventh)
+        if (seq != null && seq.enabled.on) { seq.chordDegree = palette.slots[degree.coerceIn(0, 6)].degree; host.changed(); return }
+        val ch = built(degree)
         if (e === Core.bumble) { noteOn(e, keyBase, ch.notes.first(), vel); return }
         ch.notes.forEachIndexed { i, n -> noteOn(e, keyBase + i, n, vel) }
     }
-    fun chordOff(keyBase: Int) { val e = target; for (i in 0 until 4) noteOff(e, keyBase + i) }
+    fun chordOff(keyBase: Int) { val e = target; for (i in 0 until 8) noteOff(e, keyBase + i) }
     /** A note from a MIDI keyboard: plays the block in front (drums by their keys, melodic blocks by pitch). */
     fun midiOn(key: Int, note: Int, vel: Float) = noteOn(current, key, note, vel)
     fun midiOff(key: Int) = noteOff(current, key)

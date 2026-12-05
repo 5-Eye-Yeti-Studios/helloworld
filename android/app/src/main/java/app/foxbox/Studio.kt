@@ -27,6 +27,7 @@ import app.foxbox.midi.MidiMap
 import app.foxbox.seq.AudioClip
 import app.foxbox.seq.Clip
 import app.foxbox.seq.NoteSeq
+import app.foxbox.seq.Chords
 import app.foxbox.seq.Theory
 import app.foxbox.seq.Ticks
 import app.foxbox.seq.Transport
@@ -228,7 +229,38 @@ object Studio : Transport.Listener, MidiInput.Sink {
 
     val scale get() = Theory.SCALES[project.scale]
     private val base get() = 48 + project.octave * 12
-    fun chord(degree: Int) = Theory.chord(scale, project.root, base, degree, project.seventh)
+    fun chord(degree: Int) = Theory.chord(project.palette, degree, scale, project.root, base, project.seventh)
+    /** The chord in palette slot [d], with its spelling and whether it's borrowed. */
+    fun built(d: Int) = Chords.build(project.palette.slots[d.coerceIn(0, 6)], project.root, base, scale, project.seventh)
+    /** The key's name, spelled the way the scale writes it (D♭, C♯…). */
+    fun keyName() = Chords.keyName(project.root, scale)
+
+    // ------------------------------------------------------------------ chord palettes
+    /** Saved palettes (JSON), in the app's files: Chord Palettes. */
+    fun paletteDir(): java.io.File = java.io.File(app.getExternalFilesDir(null) ?: app.filesDir, "Chord Palettes").apply { mkdirs() }
+    fun userPalettes(): List<Chords.Palette> = paletteDir().listFiles()?.filter { it.name.endsWith(".json") }?.sortedBy { it.name.lowercase() }
+        ?.mapNotNull { f -> runCatching { Chords.Palette.from(org.json.JSONObject(f.readText())) }.getOrNull() } ?: emptyList()
+    /** Load a palette (a copy, so editing never changes the original); it also sets the scale it was written for. */
+    fun usePalette(p: Chords.Palette) {
+        project.palette = p.copy()
+        Chords.scaleIndexOf(p).takeIf { it >= 0 }?.let { project.scale = it }
+        applyKey(); save(); changed()
+    }
+    fun setSlot(i: Int, s: Chords.Slot) { project.palette.slots[i] = s; save(); changed() }
+    fun markPaletteEdited() { if (!project.palette.name.endsWith("(edited)")) { project.palette.name += " (edited)"; save(); changed() } }
+    fun savePaletteAs(name: String) {
+        val p = project.palette.copy(name.trim()); p.scale = scale.name
+        java.io.File(paletteDir(), Chords.safe(name) + ".json").writeText(p.toJson().toString(1))
+        project.palette = p; save(); changed()
+    }
+    fun deletePalette(name: String) { java.io.File(paletteDir(), Chords.safe(name) + ".json").delete() }
+    /** Hear a slot (in the palette editor). */
+    fun audition(s: Chords.Slot) {
+        val notes = Chords.build(s, project.root, base, scale, project.seventh).notes
+        val e = target; val k = 0x1F000000
+        notes.forEachIndexed { i, n -> noteOn(e, k + i, n, 0.75f) }
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ notes.indices.forEach { noteOff(e, k + it) } }, 650)
+    }
     fun scaleNote(i: Int) = Theory.degree(scale, project.root, base, i)
     fun isRoot(note: Int) = Math.floorMod(note - project.root, 12) == 0
 
@@ -257,12 +289,12 @@ object Studio : Transport.Listener, MidiInput.Sink {
         val seq = e.seq
         if (seq != null && seq.enabled.on) {
             // A running step sequence follows the chord you tap.
-            seq.chordDegree = degree; changed(); return
+            seq.chordDegree = project.palette.slots[degree.coerceIn(0, 6)].degree; changed(); return
         }
         if (e === Audio.bumble) { noteOn(e, keyBase, chord(degree).notes.first(), vel); return }
         chord(degree).notes.forEachIndexed { i, n -> noteOn(e, keyBase + i, n, vel) }
     }
-    fun chordOff(keyBase: Int) { val e = target; for (i in 0 until 4) noteOff(e, keyBase + i) }
+    fun chordOff(keyBase: Int) { val e = target; for (i in 0 until 8) noteOff(e, keyBase + i) }
 
     fun setXy(xy: XyState, x: Float, y: Float, touching: Boolean) {
         xy.x = x; xy.y = y

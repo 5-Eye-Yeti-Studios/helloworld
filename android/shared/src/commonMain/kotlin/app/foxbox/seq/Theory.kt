@@ -2,7 +2,7 @@ package app.foxbox.seq
 
 import app.foxbox.audio.Math
 
-/** Scales, scale notes and diatonic chords for the chord selector and strum pad. */
+/** Scales, scale notes and chords for the chord buttons, strum pad and sequencer (see [Chords] for palettes). */
 object Theory {
     val NOTE_NAMES = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 
@@ -18,6 +18,9 @@ object Theory {
         Scale("Harm. Minor", intArrayOf(0, 2, 3, 5, 7, 8, 11)),
         Scale("Pent. Major", intArrayOf(0, 2, 4, 7, 9)),
         Scale("Pent. Minor", intArrayOf(0, 3, 5, 7, 10)),
+        // added with the chord palettes (at the end, so saved projects keep their scale)
+        Scale("Melodic Minor", intArrayOf(0, 2, 3, 5, 7, 9, 11)),
+        Scale("Phrygian Dom.", intArrayOf(0, 1, 4, 5, 7, 8, 10)),
     )
 
     fun noteName(n: Int) = NOTE_NAMES[((n % 12) + 12) % 12]
@@ -32,27 +35,17 @@ object Theory {
 
     class Chord(val degree: Int, val notes: IntArray, val name: String, val roman: String)
 
-    /** Chord built by stacking scale thirds on each degree. */
+    /** Chord built by stacking scale thirds on a degree (named by the same rules as the chord palettes). */
     fun chord(scale: Scale, root: Int, base: Int, degree: Int, seventh: Boolean): Chord {
-        val tones = if (seventh) 4 else 3
-        val notes = IntArray(tones) { degree(scale, root, base, degree + it * 2) }
-        val third = notes[1] - notes[0]
-        val fifth = notes[2] - notes[0]
-        val quality = when {
-            third == 4 && fifth == 7 -> ""
-            third == 3 && fifth == 7 -> "m"
-            third == 3 && fifth == 6 -> "dim"
-            third == 4 && fifth == 8 -> "aug"
-            third == 5 -> "sus4"
-            third == 2 -> "sus2"
-            else -> ""
-        }
-        val sev = if (seventh) when (notes[3] - notes[0]) { 11 -> "maj7"; 10 -> "7"; 9 -> "6"; else -> "7" } else ""
-        val name = noteName(notes[0]) + (if (quality == "m" && sev == "maj7") "m" else quality) + sev
-        val numerals = listOf("I", "II", "III", "IV", "V", "VI", "VII")
-        var roman = numerals[degree % 7]
-        if (quality == "m" || quality == "dim") roman = roman.lowercase()
-        if (quality == "dim") roman += "°"
-        return Chord(degree, notes, name, roman)
+        val d = Math.floorMod(degree, 7)
+        val b = Chords.build(Chords.Slot(d), root, base + Math.floorDiv(degree, 7) * 12, scale, seventh)
+        return Chord(degree, b.notes, b.name, b.roman)
+    }
+
+    /** The chord in palette slot [slot] (0..6). */
+    fun chord(p: Chords.Palette, slot: Int, scale: Scale, root: Int, base: Int, seventh: Boolean): Chord {
+        val d = slot.coerceIn(0, 6)
+        val b = Chords.build(p.slots[d], root, base, scale, seventh)
+        return Chord(d, b.notes, b.name, b.roman)
     }
 }

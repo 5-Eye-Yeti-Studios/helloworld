@@ -185,23 +185,27 @@ struct XYPad: View {
 /// sequence follows the chord you hold instead).
 struct ChordColumn: View {
     @ObservedObject private var m = StudioModel.shared
+    @ObservedObject private var pe = PaletteEdit.shared
     private var s: Session { m.s }
     var body: some View {
         let _ = m.tick
         let names = s.scaleNames()
         VStack(spacing: 4) {
             HStack(spacing: 4) {
-                Stepper5(label: "Key", value: IosAudio.shared.noteName(n: s.root)) { d in s.setKey(root: s.root + Int32(d), scale: s.scale, seventh: s.seventh, octave: s.octave) }
+                Stepper5(label: "Key", value: s.keyRootName()) { d in s.setKey(root: s.root + Int32(d), scale: s.scale, seventh: s.seventh, octave: s.octave) }
                 Stepper5(label: "Octave", value: "\(s.octave >= 0 ? "+" : "")\(s.octave)") { d in s.setKey(root: s.root, scale: s.scale, seventh: s.seventh, octave: s.octave + Int32(d)) }
                 Stepper5(label: "Scale", value: names[Int(s.scale) % max(1, names.count)]) { d in s.setKey(root: s.root, scale: s.scale + Int32(d), seventh: s.seventh, octave: s.octave) }.frame(minWidth: 130)
             }
             ForEach(0..<Int(s.chordCount()), id: \.self) { d in ChordKey(degree: d) }
             HStack {
                 Key(title: "7th", color: Look.purple, on: s.seventh) { s.setKey(root: s.root, scale: s.scale, seventh: !s.seventh, octave: s.octave) }
+                Key(title: pe.editing ? "✓ DONE" : "♫", color: Look.yellow, on: pe.editing) { if pe.editing { pe.editing = false } else { pe.menu = true } }
+                    .sheet(isPresented: $pe.menu) { PaletteMenu() }
                 Spacer()
-                Text("Plays " + s.engineTitle(id: s.target.id)).font(Look.body(11)).foregroundColor(Look.hi)
+                Text(pe.editing ? "Tap a chord to change it" : "Plays " + s.engineTitle(id: s.target.id)).font(Look.body(11)).foregroundColor(Look.hi)
             }
         }
+        .sheet(item: $pe.slot) { e in SlotEditor(index: e.id) }
     }
 }
 
@@ -212,7 +216,7 @@ struct ChordKey: View {
     var body: some View {
         let d = Int32(degree)
         HStack {
-            Text(s.chordRoman(d: d)).font(Look.head(10)).foregroundColor(Look.accent(degree))
+            Text(s.chordRoman(d: d)).font(Look.head(10)).foregroundColor(s.chordBorrowed(d: d) ? Look.yellow : Look.accent(degree))
             Spacer()
             Text(s.chordName(d: d)).font(Look.body(18)).foregroundColor(held ? .white : Look.ink)
         }
@@ -220,8 +224,10 @@ struct ChordKey: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .plate(held ? Look.accent(degree) : Look.face)
         .gesture(DragGesture(minimumDistance: 0)
-            .onChanged { _ in if !held { held = true; s.chordOn(degree: d, keyBase: Int32(0x1000_0000) + d * 8, vel: 0.8) } }
-            .onEnded { _ in held = false; s.chordOff(keyBase: Int32(0x1000_0000) + d * 8) })
+            .onChanged { _ in
+                if PaletteEdit.shared.editing { if !held { held = true; PaletteEdit.shared.slot = SlotId(id: degree) }; return }
+                if !held { held = true; s.chordOn(degree: d, keyBase: Int32(0x1000_0000) + d * 8, vel: 0.8) } }
+            .onEnded { _ in held = false; if !PaletteEdit.shared.editing { s.chordOff(keyBase: Int32(0x1000_0000) + d * 8) } })
     }
 }
 
