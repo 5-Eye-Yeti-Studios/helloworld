@@ -49,6 +49,11 @@ struct Key: View {
     var color: Color = Look.purple
     var on = false
     var minWidth: CGFloat = 44
+    /** Stretch to the width it's given (several keys sharing a row). */
+    var wide = false
+    /** The key's face when off, and its text when lit (Hollows: white keys, black on yellow). */
+    var face: Color = Look.face
+    var litText: Color = .white
     let action: () -> Void
     @State private var pressed = false
 
@@ -56,10 +61,10 @@ struct Key: View {
         Text(title)
             .font(Look.body(15))
             .lineLimit(1).minimumScaleFactor(0.6)
-            .foregroundColor(on ? .white : Look.ink)
-            .padding(.horizontal, 10)
-            .frame(minWidth: minWidth, minHeight: 38)
-            .plate(pressed ? Look.hi : (on ? color : Look.face))
+            .foregroundColor(on ? litText : Look.ink)
+            .padding(.horizontal, wide ? 4 : 10)
+            .frame(minWidth: wide ? 0 : minWidth, maxWidth: wide ? .infinity : nil, minHeight: 38)
+            .plate(pressed ? Look.hi : (on ? color : face))
             .offset(y: pressed ? 1 : 0)
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { _ in pressed = true }
@@ -72,17 +77,20 @@ struct Stepper5: View {
     let label: String
     let value: String
     let step: (Int) -> Void
+    /** Tapping the middle (e.g. a list of the choices), as on Android. */
+    var middle: (() -> Void)? = nil
+    var face: Color = Look.face
     var body: some View {
         HStack(spacing: 0) {
             Text("◀\u{FE0E}").font(Look.body(15)).frame(width: 22).contentShape(Rectangle()).onTapGesture { step(-1) }
             VStack(spacing: 0) {
                 Text(label).font(Look.body(10)).foregroundColor(Look.deep).lineLimit(1).minimumScaleFactor(0.7)
                 Text(value).font(Look.body(15)).lineLimit(1).minimumScaleFactor(0.6)
-            }.frame(maxWidth: .infinity)
+            }.frame(maxWidth: .infinity).contentShape(Rectangle()).onTapGesture { middle?() }
             Text("▶\u{FE0E}").font(Look.body(15)).frame(width: 22).contentShape(Rectangle()).onTapGesture { step(1) }
         }
         .foregroundColor(Look.ink)
         .frame(minHeight: 38)
-        .plate()
+        .plate(face)
     }
 }

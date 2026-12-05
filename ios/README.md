@@ -68,14 +68,21 @@ the behaviour match. Projects use the same `project.json` as Android.
   to Documents/Projects, which shows in the Files app.
 - **Blocks:** up to six in a session: Gusts, Reflections, Leaves, Minds, Bumble,
   Pickup and Hollows. Hold a block to move it or take it out.
-- **Playing:** the XY pad, plus key, octave, scale and 7th with the chord buttons
-  (a running step sequence follows the chord). ♫ loads, saves and edits chord
-  palettes (genre palettes, borrowed chords, colour chords, voicings), as on Android. Pads for Pickup, Minds and Hollows.
+- **Pages:** laid out like the Android app's. A melodic block has the XY pad (tap an
+  axis name to choose what it plays), key, octave, scale and the chord buttons, and the
+  strum pad (a keyboard of the scale; hold a chord and it becomes that chord's strings).
+  ♫ loads, saves and edits chord palettes, as on Android. Seq, Latch and Steps sit
+  under the chords; Steps swaps the chords and strum pad for the step sequencer (16, 32,
+  48 or 64 steps, a bar on screen; the chord it's built on, octave, gate, accents and
+  slides). Hollows: the swamp XY pad with its ghost cursor, the grid or eight pads,
+  Latch, Clear, 2nd hit, ● Rec (four clicks of count-in when nothing is playing),
+  volume, swing and human feel, and the chosen instrument: play it, Sound design…
+  (its groups explained, Instrument ▾, Is a…, Make it a…), Copy to… and Rename….
+  Minds: the grid, the sequencer, Latch, the generative layer, volume and swing, and
+  each drum's Sound design…. Pads for Pickup.
   MIDI keyboards over USB, Bluetooth or network play the block in front.
-- **SOUND:** every setting of the block, section by section, and its factory
-  presets. Hollows adds its kits, instruments and "Make it a…".
-- **STEPS:** the drum grids for Minds (with its generative layer) and Hollows (soft,
-  medium, loud), and the melodic step sequencer.
+- **SOUND:** the block's settings section by section, and its factory presets. For
+  Minds and Hollows: the whole kit's settings and the effects.
 - **Clip bar:** Jam loops or Clips, the loop length, and ● to record. Each clip can
   be played, sent to the Clip Launcher, set to a length, renamed or deleted.
 - **LAUNCHER:** a column per block and per track. Tap to queue, then ▶ plays the

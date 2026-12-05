@@ -32,6 +32,13 @@ struct RootView: View {
                 ProjectStore.open("Demo")
                 let s = StudioModel.shared.s
                 if !s.blockIds().contains("hollows") { s.addBlock(id: "hollows") }
+                // `-page minds` (CI screenshots): that block in front
+                let args = ProcessInfo.processInfo.arguments
+                if let i = args.firstIndex(of: "-page"), i + 1 < args.count {
+                    let id = args[i + 1]
+                    if !s.blockIds().contains(id) { s.addBlock(id: id) }
+                    s.select(id: id)
+                }
                 screen = .studio("Demo")
             }
         }

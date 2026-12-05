@@ -74,6 +74,11 @@ jobs:
             xcrun simctl launch "$UDID" app.foxbox.fiveeyeyeti -studio; sleep 8
             xcrun simctl io "$UDID" screenshot "shots/$NAME-studio.png"
             xcrun simctl terminate "$UDID" app.foxbox.fiveeyeyeti
+            for B in hollows minds gusts; do
+              xcrun simctl launch "$UDID" app.foxbox.fiveeyeyeti -studio -page $B; sleep 6
+              xcrun simctl io "$UDID" screenshot "shots/$NAME-page-$B.png"
+              xcrun simctl terminate "$UDID" app.foxbox.fiveeyeyeti
+            done
             # Little Eye Yeti: its three pages
             xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/LittleEyeYeti.app
             for P in 0 1 2; do

@@ -6,6 +6,7 @@ import app.foxbox.audio.Param
 import app.foxbox.blocks.Blocks
 import app.foxbox.engines.Hollows
 import app.foxbox.engines.Minds
+import app.foxbox.seq.Theory
 
 /**
  * More of the studio for the iPhone: every block's sound (its parameters, section by section), the
@@ -119,4 +120,63 @@ object IosStudio {
     fun hollowsCharacter(slot: Int): String = Hollows.CHARACTER[Core.hollows.slots[slot].model.index]
     var hollowsChosen: Int get() = Core.hollows.chosen; set(v) { Core.hollows.chosen = v.coerceIn(0, Hollows.SLOTS - 1) }
 
+
+    /** Hollows: a new name for an instrument. */
+    fun hollowsRename(slot: Int, name: String) { if (name.isNotBlank()) Core.hollows.names[slot.coerceIn(0, Hollows.SLOTS - 1)] = name.trim().take(14) }
+    /** Hollows: what an instrument is (a drum skin, a bell…), and changing it. */
+    fun hollowsModels(): List<String> = Hollows.MODELS.mapIndexed { i, m -> "$m — " + Hollows.CHARACTER[i].substringBefore(":").lowercase() }
+    fun hollowsModel(slot: Int): Int = Core.hollows.slots[slot].model.index
+    fun hollowsModelName(slot: Int): String = Hollows.MODELS[Core.hollows.slots[slot].model.index]
+    fun hollowsSetModel(slot: Int, m: Int) { Core.hollows.slots[slot].model.set(m.toFloat()) }
+    /** Hollows: one instrument's settings in groups (Strike, Body, Ring, Tone A, Tone B, Mix, Heard). */
+    fun hollowsGroups(slot: Int): List<String> = Core.hollows.slots[slot].groups.map { it.first }
+    fun hollowsGroupParams(slot: Int, g: Int): List<String> = Core.hollows.slots[slot].groups.getOrNull(g)?.second?.map { it.id } ?: emptyList()
+    /** Hollows: with nothing playing, four clicks (a bar) and then play, so pads record from the top. True if it counted in. */
+    fun hollowsCountIn(): Boolean {
+        if (Core.transport.playing) return false
+        IosAudio.post { Core.transport.countIn() }
+        return true
+    }
+    /** The drum blocks' sequencer latch (keeps playing away from the Studio). */
+    fun latch(id: String): Boolean = when (id) { "hollows" -> Core.hollows.latch.on; "minds" -> Core.minds.latch.on; else -> e(id).seq?.latch?.on ?: false }
+    fun setLatch(id: String, on: Boolean) { val v = if (on) 1f else 0f; when (id) { "hollows" -> Core.hollows.latch.set(v); "minds" -> Core.minds.latch.set(v); else -> e(id).seq?.latch?.set(v) } }
+    /** The knobs on a drum block's page: Hollows volume, swing, human feel; Minds generative, then volume, swing. */
+    fun pageKnobs(id: String): List<String> = when (id) {
+        "hollows" -> listOf(Core.hollows.volume.id, Core.hollows.swing.id, Core.hollows.human.id)
+        "minds" -> listOf(Core.minds.generative.id, Core.minds.volume.id, Core.minds.swing.id)
+        else -> emptyList()
+    }
+    /** Minds: one drum's settings, or (d = 8) the whole kit's (envelope, filter, crush). */
+    fun mindsDrumParams(d: Int): List<String> = if (d < Minds.DRUMS.size) Core.minds.drumParams[d].all.map { it.id } else Core.minds.kitParams.map { it.id }
+    /**
+     * The Sound drawer's sections, as on Android: the drum blocks show only the whole kit's settings and the
+     * effects (each drum or instrument has its own Sound design window on the page); no XY Pad or pad sections.
+     */
+    fun drawerSections(id: String): List<String> = sections(id).filter { name ->
+        !(name == "XY Pad" || name.startsWith("Pad ") || (id == "minds" && name in Minds.DRUMS) || (id == "hollows" && name.startsWith("Instrument ")))
+    }
+
+    // ------------------------------------------------------------------ the strum pad and the step sequencer page
+    private val ss get() = IosSession.session
+    /** The notes of chord d (as the chord buttons play it). */
+    fun chordNotes(d: Int): List<Int> = ss.built(d).notes.toList()
+    /** The scale's notes for the keyboard tiles: how many a row, and the i-th from the bottom. */
+    fun scaleSize(): Int = ss.scaleObj.steps.size
+    fun scaleNote(i: Int): Int = Theory.degree(ss.scaleObj, ss.root, 48 + ss.octave * 12, i)
+    fun isRoot(n: Int): Boolean = ((n - ss.root) % 12 + 12) % 12 == 0
+    fun noteName(n: Int): String = Theory.noteName(n)
+    /** The block the chords and strum pad play. */
+    fun targetId(): String = ss.target.id
+    /** Samplers: the note that plays the recording at its own pitch (-1 for other blocks). */
+    fun originalNote(id: String): Int = (e(id) as? app.foxbox.engines.SampleEngine)?.rootNote ?: -1
+    fun isSampler(id: String): Boolean = e(id) is app.foxbox.engines.SampleEngine
+    /** A melodic step's slide, the sequencer's octave and gate, the chord it's built on, and a row's note name. */
+    fun noteSlide(id: String, s: Int): Boolean = e(id).seq?.steps?.getOrNull(s)?.slide ?: false
+    fun toggleSlide(id: String, s: Int) { e(id).seq?.steps?.getOrNull(s)?.let { it.slide = !it.slide } }
+    fun seqOctave(id: String): Int = e(id).seq?.octave?.value?.toInt() ?: 0
+    fun shiftSeqOctave(id: String, d: Int) { e(id).seq?.octave?.let { it.set(it.value + d) } }
+    fun seqGate(id: String): String = e(id).seq?.gate?.text() ?: ""
+    fun shiftSeqGate(id: String, d: Int) { e(id).seq?.gate?.let { it.set(it.value + d * 0.05f) } }
+    fun setSeqChord(id: String, slot: Int) { e(id).seq?.chordDegree = ss.palette.slots[((slot % 7) + 7) % 7].degree }
+    fun seqRowName(id: String, degree: Int): String = e(id).seq?.let { Theory.noteName(it.noteFor(degree)) } ?: ""
 }
