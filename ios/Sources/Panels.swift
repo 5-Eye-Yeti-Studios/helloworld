@@ -42,7 +42,7 @@ struct ClipBar: View {
         let title = s.nameOf(id: id) + (s.inLauncher(id: id) ? " ➜" : "")
         return Text(title).font(Look.body(13)).foregroundColor(playing ? Pal.cream : Pal.brownD).lineLimit(1)
             .padding(.horizontal, 10).frame(minHeight: 38)
-            .pixelBox(playing ? Pal.accent(block) : (s.isSelected(id: id) ? Pal.paper : Pal.cream))
+            .pixelBox(playing ? Pal.accent(s.page) : (s.isSelected(id: id) ? Pal.paper : Pal.cream))
             .onTapGesture { s.toggleClip(id: id); s.selectClipId(id: id) }
             .contextMenu {
                 if s.isJam(id: id) { Button("Keep it (into the Clip Launcher)") { s.keepLoop(id: id) } }
