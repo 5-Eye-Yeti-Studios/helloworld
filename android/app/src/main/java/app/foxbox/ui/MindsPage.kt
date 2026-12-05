@@ -13,7 +13,7 @@ import app.foxbox.seq.Loop
 import app.foxbox.ui.StepPages.Companion.barBand
 import kotlin.random.Random
 
-/** Minds page: hand-editable 8-row step grid (1 to 64 steps, a bar on screen at a time) plus the selected drum's sound. */
+/** Minds page: hand-editable 8-row step grid (16, 32, 48 or 64 steps, a bar on screen at a time) plus the selected drum's sound. */
 @SuppressLint("ViewConstructor")
 class MindsPage(c: Context, @Suppress("unused") private val host: Host? = null) : LinearLayout(c) {
     private val minds = Audio.minds

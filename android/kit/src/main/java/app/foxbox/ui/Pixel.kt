@@ -183,12 +183,21 @@ fun Canvas.textFit(s: String, x: Float, cy: Float, maxW: Float, p: Paint, minSp:
     p.textSize = orig
 }
 
-/** Shrinks `p` to fit `s` in `maxW` (not below `minSp`) and returns the text, shortened with "…" if needed. Leaves `p` resized. */
+/**
+ * Shrinks `p` to fit `s` in `maxW` and returns the text. Rather than cut a word off, it first shrinks a
+ * little, then tries an abbreviation or a symbol (Abbrev), then shrinks further (not below `minSp`),
+ * and only then shortens with "…". Leaves `p` resized.
+ */
 fun fitText(s: String, maxW: Float, p: Paint, minSp: Float = 8.5f): String {
     if (maxW <= 0f) return ""
     val min = Px.dp(minSp)
+    val soft = maxOf(min, p.textSize * 0.8f)
+    while (p.measureText(s) > maxW && p.textSize > soft) p.textSize = maxOf(soft, p.textSize - Px.dp(0.5f))
+    if (p.measureText(s) <= maxW) return s
+    Abbrev.shorten(s) { p.measureText(it) <= maxW }?.let { return it }
     while (p.measureText(s) > maxW && p.textSize > min) p.textSize = maxOf(min, p.textSize - Px.dp(0.5f))
     if (p.measureText(s) <= maxW) return s
+    Abbrev.shorten(s) { p.measureText(it) <= maxW }?.let { return it }
     TextCut.report(s, maxW)
     var t = s
     while (t.length > 1 && p.measureText("$t…") > maxW) t = t.dropLast(1)
@@ -196,6 +205,60 @@ fun fitText(s: String, maxW: Float, p: Paint, minSp: Float = 8.5f): String {
 }
 
 /** Text that had to be cut short is logged once each (the beta check on emulators lists them). */
+/**
+ * Short forms for labels that don't fit a small phone: whole phrases first (often a symbol), then word by
+ * word (Sequencer → Seq, Resonance → Res…), dropping little words, until the label fits.
+ */
+object Abbrev {
+    private val PHRASES = linkedMapOf(
+        "Shape the sound…" to "Sound…", "Sound design…" to "Sound…", "Copy sound to…" to "Copy to…", "Make it a…" to "Make…",
+        "Sequencer ON" to "Seq on", "Sequencer OFF" to "Seq off", "Sequencer" to "Seq", "New layer" to "+ Layer", "Clear pad" to "Clr pad",
+        "Clear" to "Clr", "Latch" to "Ltch", "Load" to "Ld", "Tuner" to "Tune", "Kits…" to "Kit…", "● Rec" to "●", "2nd hit" to "2nd",
+        "Strum" to "Strm", "Steps" to "Stps", "count-in…" to "1·2·3", "next bar…" to "bar…", "ending…" to "end…", "■ Stop" to "■",
+        "Presets" to "Pres", "Launcher" to "Launch", "→ Launcher" to "→ Lnch", "Record clip" to "Rec clip", "● Record clip" to "● Rec",
+        "Clip length" to "Clip len", "Instrument" to "Inst", "Sound" to "Snd", "Menu" to "≡", "☰ Menu" to "☰",
+    )
+    private val WORDS = mapOf(
+        "sequencer" to "Seq", "sequence" to "Seq", "resonance" to "Res", "feedback" to "Fb", "velocity" to "Vel", "release" to "Rel",
+        "attack" to "Atk", "decay" to "Dec", "sustain" to "Sus", "volume" to "Vol", "frequency" to "Freq", "cutoff" to "Cut",
+        "envelope" to "Env", "filter" to "Flt", "reverb" to "Rvb", "delay" to "Dly", "octave" to "Oct", "instrument" to "Inst",
+        "length" to "Len", "amount" to "Amt", "level" to "Lvl", "position" to "Pos", "brightness" to "Bright", "modulation" to "Mod",
+        "pattern" to "Pat", "repeats" to "Rpts", "generative" to "Gen", "variation" to "Var", "sympathy" to "Symp", "complexity" to "Cplx",
+        "thickness" to "Thick", "recording" to "Rec", "record" to "Rec", "settings" to "Set", "distortion" to "Dist", "compressor" to "Comp",
+        "crusher" to "Crush", "stereo" to "St", "width" to "Wd", "pitch" to "Ptch", "tempo" to "BPM", "metronome" to "Metro",
+        "bottom" to "Btm", "second" to "2nd", "number" to "No.", "sensitivity" to "Sens", "harmonics" to "Harm", "overtones" to "Ovt",
+        "temperature" to "Temp", "random" to "Rnd", "spread" to "Sprd", "density" to "Dens", "texture" to "Tex", "character" to "Char",
+        "shimmer" to "Shim", "muffle" to "Muff", "muffling" to "Muff", "drive" to "Drv", "swing" to "Swg", "human" to "Hum",
+        "feel" to "", "time" to "T", "mix" to "Mx", "gate" to "Gt", "steps" to "Stp", "chord" to "Chd", "chords" to "Chds",
+        "sound" to "Snd", "sounds" to "Snds", "voices" to "Vox", "voice" to "Vox", "glide" to "Gld", "portamento" to "Port",
+        "oscillator" to "Osc", "noise" to "Nz", "tune" to "Tn", "tuning" to "Tn", "speed" to "Spd", "depth" to "Dpth", "rate" to "Rt",
+        "room" to "Rm", "size" to "Sz", "start" to "St", "end" to "End", "loop" to "Lp", "reverse" to "Rev", "input" to "In", "output" to "Out",
+    )
+    private val SMALL = setOf("the", "a", "an", "of", "it", "to", "and", "into", "on", "in", "for", "with")
+
+    /** The longest short form of `s` that fits, or null if none does. */
+    fun shorten(s: String, fits: (String) -> Boolean): String? {
+        PHRASES[s.trim()]?.let { if (fits(it)) return it }
+        val words = s.split(' ').toMutableList()
+        fun join() = words.filter { it.isNotEmpty() }.joinToString(" ")
+        // the longest known words go short first
+        val order = words.indices.filter { WORDS.containsKey(key(words[it])) }.sortedByDescending { words[it].length }
+        for (i in order) {
+            val w = words[i]; val tail = w.dropWhile { it.isLetter() }.let { t -> if (w.firstOrNull()?.isLetter() == true) t else "" }
+            words[i] = (WORDS[key(w)] ?: w) + tail
+            val t = join(); if (t != s && t.isNotEmpty() && fits(t)) return t
+        }
+        for (i in words.indices) if (key(words[i]) in SMALL) { words[i] = ""; val t = join(); if (t.isNotEmpty() && fits(t)) return t }
+        // last resort before "…": vowels out of long words (Brightness → Brghtnss)
+        for (i in words.indices) if (words[i].length > 4) {
+            words[i] = words[i].first() + words[i].drop(1).filter { it.lowercaseChar() !in "aeiou" }
+            val t = join(); if (fits(t)) return t
+        }
+        return null
+    }
+    private fun key(w: String) = w.lowercase().takeWhile { it.isLetter() }
+}
+
 object TextCut {
     private val seen = HashSet<String>()
     fun report(s: String, w: Float) { if (s.length > 1 && synchronized(seen) { seen.add(s) }) android.util.Log.e("app.foxbox.textcut", "cut: \"$s\" in ${(w / Px.density).toInt()}dp") }

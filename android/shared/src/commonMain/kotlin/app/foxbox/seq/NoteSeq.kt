@@ -12,7 +12,7 @@ import app.foxbox.json.JSONArray
 import app.foxbox.json.JSONObject
 
 /**
- * A step note sequencer (1 to 64 steps) that any melodic block can carry. Steps are scale
+ * A step note sequencer (16, 32, 48 or 64 steps of 16th notes) that any melodic block can carry. Steps are scale
  * degrees relative to the chord you tap, so lines follow your chords.
  * Runs on the audio thread (onStep from the transport, advance per block).
  */
@@ -21,10 +21,10 @@ class NoteSeq(private val engine: Engine, p: Params, defaultOctave: Int = 0, def
     val enabled = p.toggle("seqOn", "Step Sequencer", defaultOn)
     /** Keep running when you leave the Studio for Clibbins. */
     val latch = p.toggle("seqLatch", "Seq Latch")
-    val length = p.num("seqSteps", "Steps", 1f, Loop.MAX.toFloat(), 16f, step = 1f)
+    val length = p.num("seqSteps", "Steps", Loop.BAR.toFloat(), Loop.MAX.toFloat(), 16f, step = Loop.BAR.toFloat())
     /** Changes the loop length; bars that come in empty start as a copy of the bar before. */
     fun setLength(n: Int) {
-        val old = length.value.toInt(); val nn = n.coerceIn(1, Loop.MAX)
+        val old = length.value.toInt(); val nn = Loop.snap(n)
         length.set(nn.toFloat())
         var b = (old + Loop.BAR - 1) / Loop.BAR * Loop.BAR
         while (b < nn && b + Loop.BAR <= Loop.MAX) {
@@ -32,7 +32,8 @@ class NoteSeq(private val engine: Engine, p: Params, defaultOctave: Int = 0, def
             b += Loop.BAR
         }
     }
-    val rate = p.choice("seqRate", "Rate", listOf("1/16", "1/8", "1/4"), 0)
+    /** Kept so old projects load; every step is a 16th note now. */
+    val rate = p.choice("seqRate", "Rate", listOf("1/16"), 0)
     val gate = p.num("seqGate", "Gate Length", 0.1f, 1f, 0.55f, Fmt.PCT)
     val octave = p.num("seqOct", "Seq Octave", -2f, 2f, defaultOctave.toFloat(), step = 1f)
 
@@ -50,7 +51,7 @@ class NoteSeq(private val engine: Engine, p: Params, defaultOctave: Int = 0, def
 
     fun onStep(step: Long) {
         if (!enabled.on) { playStep = -1; return }
-        val div = 1 shl rate.index
+        val div = 1   // every step is a 16th note
         if (step % div != 0L) return
         val len = length.value.toInt().coerceIn(1, Loop.MAX)
         val i = ((step / div) % len).toInt()

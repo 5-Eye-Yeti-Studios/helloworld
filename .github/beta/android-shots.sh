@@ -29,7 +29,7 @@ start() { adb shell am force-stop app.foxbox; adb shell am start -W -n $A "$@" >
 # 5 Eye Yeti
 start; shot 01-title 6
 start --es screen studio --es page gusts; shot 02-studio-gusts 6
-for pg in reflections leaves minds bumble pickup flowers; do start --es screen studio --es page $pg; shot 03-studio-$pg 5; done
+for pg in reflections leaves minds bumble pickup hollows flowers; do start --es screen studio --es page $pg; shot 03-studio-$pg 5; done
 start --es screen clibbins; shot 04-clibbins 6
 start --es screen fireescape; shot 04b-fireescape 7
 start --es screen notebook; shot 05-notebook 6
@@ -68,5 +68,8 @@ for pg in 0 1 2; do
 done
 
 adb logcat -d -b crash > "$OUT/crashes.txt"
+# every label that still didn't fit (after shrinking and abbreviating) and was cut with "…"
+adb logcat -d -s app.foxbox.textcut:E | grep -o 'cut: .*' | sort -u > "$OUT/textcut.txt" || true
+echo "cut labels: $(wc -l < "$OUT/textcut.txt")"
 adb logcat -d '*:E' | grep -E "app.foxbox|fiveiy|AndroidRuntime|FATAL" | tail -200 > "$OUT/errors.txt" || true
 echo "crash lines: $(wc -l < "$OUT/crashes.txt")"

@@ -161,8 +161,8 @@ class Hollows : Engine("hollows", "Hollows") {
     val swing = p.num("swing", "Swing", 0f, 0.6f, 0f, Fmt.PCT)
     /** A player's looseness: a little early or late, a little harder or softer, and never quite the same spot. */
     val human = p.num("human", "Human Feel", 0f, 1f, 0.25f, Fmt.PCT)
-    /** How many steps loop: 1 to 64 (16 a bar). */
-    val length = p.num("steps", "Steps", 1f, STEPS.toFloat(), 16f, step = 1f)
+    /** How many steps loop: 16, 32, 48 or 64 (16 a bar, every step a 16th note). */
+    val length = p.num("steps", "Steps", app.foxbox.seq.Loop.BAR.toFloat(), STEPS.toFloat(), 16f, step = app.foxbox.seq.Loop.BAR.toFloat())
 
     init { p.section("Kit") }
     val kitTune = p.num("kitTune", "Kit Tune", -12f, 12f, 0f, Fmt.ST, step = 1f)
@@ -262,8 +262,69 @@ class Hollows : Engine("hollows", "Hollows") {
     }
     /** The names shown for the eight (the recipe each started from, or renamed). */
     val names = Array(SLOTS) { KITS[0].second[it] }
+    // ------------------------------------------------------------------ effects (on the whole kit, for the XY pad)
+    init { p.section("Effects") }
+    /** Left of centre a low-pass closes down; right of centre a high-pass thins it out; centre is off. */
+    val fxFilter = p.num("fxFilter", "Filter", -1f, 1f, 0f)
+    val fxRes = p.num("fxRes", "Filter Resonance", 0f, 0.9f, 0.2f, Fmt.PCT)
+    /** A ping-pong echo in time with the song: 1/16, 1/8, dotted 1/8, 1/4, dotted 1/4. */
+    val fxEchoMix = p.num("fxEchoMix", "Echo", 0f, 1f, 0f, Fmt.PCT)
+    val fxEchoTime = p.num("fxEchoTime", "Echo Time", 0f, 1f, 0.3f)
+    val fxEchoFb = p.num("fxEchoFb", "Echo Repeats", 0f, 0.9f, 0.4f, Fmt.PCT)
+    /** Fewer samples and fewer bits: from a little grit to a broken toy. */
+    val fxCrush = p.num("fxCrush", "Crusher", 0f, 1f, 0f, Fmt.PCT)
+    private val fxL = Svf(); private val fxR = Svf()
+    private val echoL = FloatArray(1 shl 17); private val echoR = FloatArray(1 shl 17); private var echoW = 0
+    private var echoD = 0f
+    private var crushHold = 0f; private var crushL = 0f; private var crushR = 0f
+    private var filtMix = 0f
+
+    /** The kit's effects, after the room. */
+    private fun effects(l: FloatArray, r: FloatArray, from: FloatArray, fromR: FloatArray, n: Int) {
+        val f = v(fxFilter); val res = v(fxRes)
+        val target = if (abs(f) < 0.02f) 0f else 1f
+        if (abs(f) >= 0.02f) {
+            val fc = if (f < 0f) 18000f * 2f.pow(f * 7f) else 20f * 2f.pow(f * 8.2f)
+            fxL.set(fc, res); fxR.set(fc, res)
+        }
+        val em = v(fxEchoMix); val fb = v(fxEchoFb)
+        val divs = floatArrayOf(0.25f, 0.5f, 0.75f, 1f, 1.5f)
+        val beat = SRF * 60f / Core.transport.bpm.coerceIn(30f, 300f)
+        val want = (beat * divs[(v(fxEchoTime) * (divs.size - 0.001f)).toInt()]).coerceIn(16f, echoL.size - 4f)
+        val cr = v(fxCrush)
+        val hold = 1f + cr * cr * 24f; val levels = 2f.pow(16f - cr * 12.5f)
+        for (k in 0 until n) {
+            var a = from[k]; var b = fromR[k]
+            filtMix += (target - filtMix) * 0.002f
+            if (filtMix > 0.0005f) {
+                val lo = f < 0f
+                val fa = fxL.process(a).let { if (lo) it else fxL.high }; val fbb = fxR.process(b).let { if (lo) it else fxR.high }
+                a += (fa - a) * filtMix; b += (fbb - b) * filtMix
+            }
+            if (cr > 0.01f) {
+                crushHold += 1f
+                if (crushHold >= hold) { crushHold -= hold; crushL = (a * levels).roundToInt() / levels; crushR = (b * levels).roundToInt() / levels }
+                a += (crushL - a) * min(1f, cr * 3f); b += (crushR - b) * min(1f, cr * 3f)
+            }
+            echoD += (want - echoD) * 0.0005f
+            if (echoD < 16f) echoD = want
+            if (em > 0.001f) {
+                val mask = echoL.size - 1
+                val pos = echoW - echoD; val i0 = kotlin.math.floor(pos).toInt(); val fr = pos - i0
+                val dl = echoL[i0 and mask] * (1 - fr) + echoL[(i0 + 1) and mask] * fr
+                val dr = echoR[i0 and mask] * (1 - fr) + echoR[(i0 + 1) and mask] * fr
+                // ping-pong: each side feeds the other
+                echoL[echoW and mask] = (a + b) * 0.5f + dr * fb
+                echoR[echoW and mask] = dl * fb
+                echoW = (echoW + 1) and mask
+                a += dl * em; b += dr * em
+            }
+            l[k] += a; r[k] += b
+        }
+    }
+
     init {
-        finishParams("s0bright", "s0hard", 0.85f, 0.12f)
+        finishParams("fxFilter", "fxEchoMix", 0.85f, 0.12f)
         KITS[0].second.forEachIndexed { i, n -> applyRecipe(i, recipe(n)) }
     }
 
@@ -287,7 +348,7 @@ class Hollows : Engine("hollows", "Hollows") {
     }
     /** Changes the loop length; bars that come in empty start as a copy of the bar before. */
     fun setLength(n: Int) {
-        val old = length.value.toInt(); val nn = n.coerceIn(1, STEPS)
+        val old = length.value.toInt(); val nn = app.foxbox.seq.Loop.snap(n)
         length.set(nn.toFloat())
         app.foxbox.seq.Loop.extend(alt, pattern, old, nn); app.foxbox.seq.Loop.extend(pattern, old, nn)
     }
@@ -430,10 +491,11 @@ class Hollows : Engine("hollows", "Hollows") {
             }
             roomW = (roomW + 1) and 4095
             val ol = bufL[k] + el * rl; val or = bufR[k] + er * rl
-            l[k] += ol; r[k] += or
+            bufL[k] = ol; bufR[k] = or
             kitPrev[k] = (ol + or) * 0.5f
         }
         kitPrevN = m
+        effects(l, r, bufL, bufR, m)
     }
 
     /** Renders one hit (no sequencer, no XY): for tests and previews. */

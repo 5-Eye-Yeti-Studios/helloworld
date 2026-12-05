@@ -101,6 +101,9 @@ class Btn(c: Context, var text: String, var accent: Int = Pal.ORANGE, private va
         while (sp > 11f && !fits(text, sp)) sp -= 0.5f
         if (fits(text, sp)) { c.textCentered(text, cx, cy, textP); return }
         shortForm()?.let { s -> if (fits(s, 14f) || fits(s, 11f)) { c.textCentered(s, cx, cy, textP); return } }
+        // an abbreviation or symbol on one line reads better than two cramped lines
+        fits(text, 12f)
+        Abbrev.shorten(text) { textP.measureText(it) <= room }?.let { s -> c.textCentered(s, cx, cy, textP); return }
         // two lines, split at the space nearest the middle
         val spaces = text.indices.filter { text[it] == ' ' }
         if (spaces.isNotEmpty()) {

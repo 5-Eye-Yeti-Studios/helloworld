@@ -8,8 +8,8 @@ import app.foxbox.audio.Audio
 import app.foxbox.seq.Loop
 
 /**
- * Paging for every step sequencer: the loop is 1 to 64 steps; the grid shows one bar (16 steps) at a
- * time. While playing, the page follows the playhead unless you've turned to another bar yourself
+ * Paging for every step sequencer: the loop is 16, 32, 48 or 64 steps (one to four bars of 16th
+ * notes); the grid shows one bar a page, and each bar added is another page. While playing, the page follows the playhead unless you've turned to another bar yourself
  * (tap the middle of "Bar" to follow again).
  */
 class StepPages(private val len: () -> Int, private val playStep: () -> Int) {
@@ -23,9 +23,9 @@ class StepPages(private val len: () -> Int, private val playStep: () -> Int) {
         return page * Loop.BAR
     }
 
-    /** "Steps": ◀ ▶ one step at a time; the middle picks 16, 32, 48 or 64 (one to four bars). */
+    /** "Steps": ◀ ▶ take a bar (16 steps, one page) away or add one; the middle lists 16, 32, 48 and 64. */
     fun lengthStepper(c: Context, set: (Int) -> Unit, changed: () -> Unit): Stepper = Stepper(c, "Steps", 74, { len().toString() }) {
-        set((len() + it).coerceIn(1, Loop.MAX)); Studio.save(); changed()
+        set(Loop.snap(len() + it * Loop.BAR)); Studio.save(); changed()
     }.apply {
         onMiddle = {
             (c as? Activity)?.let { a ->

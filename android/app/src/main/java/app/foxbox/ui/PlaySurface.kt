@@ -86,7 +86,12 @@ class ChordButtons(c: Context) : PixelView(c) {
             for (k in 0 until 3) { val sx = tl + (tr - tl) * (k + 1) / 4f; c.fill(sx, tt + Px.dp(5f), sx + maxOf(1f, u * 0.5f), tb - Px.dp(5f), if (quiet) Pal.CREAM else Pal.BROWN) }
             roman.color = if (on && !quiet) Pal.CREAM else if (Studio.built(d).borrowed) Pal.HONEY else Pal.BROWN; name.color = if (on && !quiet) Pal.CREAM else Pal.BROWN_D
             c.drawText(ch.roman, tabW + Px.dp(8f), t + rh / 2 + Px.dp(4f), roman)
-            c.drawText(ch.name, width - Px.dp(12f), t + rh / 2 + Px.dp(6f), name)
+            // long palette chords (Dm7(♭5,♭9,add11)…) shrink to fit beside the numeral, never over it
+            val room = width - Px.dp(12f) - (tabW + Px.dp(8f) + roman.measureText(ch.roman) + Px.dp(8f))
+            name.textSize = Px.dp(18f)
+            while (name.measureText(ch.name) > room && name.textSize > Px.dp(8f)) name.textSize -= Px.dp(0.5f)
+            c.drawText(ch.name, width - Px.dp(12f), t + rh / 2 + name.textSize / 3f, name)
+            name.textSize = Px.dp(18f)
         }
     }
 
@@ -120,6 +125,9 @@ class ChordButtons(c: Context) : PixelView(c) {
  * turns into strings of that chord's notes that you strum by swiping.
  */
 @SuppressLint("ViewConstructor")
+/** The strum pad never has more than this many strings. */
+private const val MAX_STRINGS = 16
+
 class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
     var accent = Pal.ORANGE
     private val tileText = Px.text(15f)
@@ -132,8 +140,7 @@ class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
     // strum mode
     private val lastX = HashMap<Int, Float>()
     private val ringing = HashSet<Int>()
-    // one per string: a chord's notes in three octaves (palette chords can have up to 8 notes, so 24 strings or more)
-    private val plucked = FloatArray(64)
+    private val plucked = FloatArray(MAX_STRINGS)
     private var strumDegree: Int? = null
 
     init {
@@ -148,7 +155,10 @@ class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
     private fun strings(): IntArray {
         val d = strumDegree ?: return IntArray(0)
         val ch = Studio.chord(d).notes
-        return (listOf(-12, 0, 12).flatMap { o -> ch.map { it + o } }).toIntArray()
+        // never more than 16 strings, so each can be plucked on its own: big palette chords (six notes
+        // or more) get two octaves instead of three, and anything still over 16 drops its top strings
+        val octs = if (ch.size * 3 <= MAX_STRINGS) listOf(-12, 0, 12) else listOf(0, 12)
+        return octs.flatMap { o -> ch.map { it + o } }.sorted().distinct().take(MAX_STRINGS).toIntArray()
     }
     private fun releaseStrings() { val e = Studio.target; ringing.forEach { Studio.noteOff(e, 0x11000000 + it) }; ringing.clear() }
     // Strings use their own keys (0x11…), separate from the chord's (0x10…), so a strum never cuts the chord.

@@ -29,7 +29,7 @@ cut & stitch and the game maker (with its script language and file format), and 
      let go. **Home** springs back to the home position, which you set by
      double-tapping the crosshair while in stay mode.
    - the **note selector** (chords, key, scale, octave, 7th). At its foot,
-     **Seq ON/OFF** starts the block's **step sequencer** (1 to 64 steps, a bar of 16 on screen; ◀ ▶ under Bar turn the page, tapping its middle follows the playhead; tap the middle of Steps for 16/32/48/64; new bars start as a copy of the last; the first step of every bar has a band of the block's colour; in sequence mode the chord buttons step aside and a Chord stepper sets the chord it follows) and
+     **Seq ON/OFF** starts the block's **step sequencer** (16, 32, 48 or 64 steps, every step a 16th note, a bar of 16 on screen; ◀ ▶ under Steps take away or add a bar, which is another page; ◀ ▶ under Bar turn the page, tapping its middle follows the playhead; new bars start as a copy of the last; the first step of every bar has a band of the block's colour; in sequence mode the chord buttons step aside and a Chord stepper sets the chord it follows) and
      **Steps / Strum** swaps the right column between the sequencer and the
      strum pad. Steps are scale degrees that follow the chord you tap.
    - the **strum pad**. Hold a chord and swipe: the chord keeps ringing
@@ -187,6 +187,9 @@ drum synthesis; nothing is recorded):
     open one) and **sympathy** (it rings along with the rest of the kit: snare
     wires buzz when the kick plays)
   - **Heard**: level, pan, stereo width and **close mic to room**
+- **effects** on the whole kit, which the swamp XY pad plays by default: a
+  **filter** (low-pass left of centre, high-pass right), resonance, a
+  tempo-synced ping-pong **echo** (time, repeats, level) and a **crusher**
 - the whole kit: tuning, damping, drive, and a **room** (size and level of the
   early reflections)
 - **second hits**: rimshot, cross-stick, the **bell** of a ride, the **edge**
@@ -214,7 +217,7 @@ drum synthesis; nothing is recorded):
   kicks, noise snare, laser and tube toms, metal hats, zap); **Kits…** loads
   all eight (Wooden kit, Jazz kit, Synth kit, Hand percussion, Mallets,
   Junkyard)
-- a step grid of 1 to 64 steps, a bar at a time (tap a step for soft, medium, loud, off), swing and **Human
+- a step grid of 16, 32, 48 or 64 steps, a bar at a time (tap a step for soft, medium, loud, off), swing and **Human
   feel** (a player's small timing, strength and position changes)
 - keys C2–G2 play the eight, any other key plays the chosen instrument at that
   pitch (marimba, bells and tabla are melodic)
@@ -235,7 +238,7 @@ drum synthesis; nothing is recorded):
   it, press **● Chop**, and after a 2-bar count-in tap pads in time to place
   chops; it ends when the sample does, when you press **■ Done**, or once
   all 16 pads hold a chop
-- a pattern of 1 to 64 steps per pad, plus a **Sequencer ON/OFF** switch and **Latch**
+- a pattern of 16, 32, 48 or 64 steps per pad, plus a **Sequencer ON/OFF** switch and **Latch**
 - its XY pad is a 1990s truck dashboard with the ignition key as the
   cursor
 

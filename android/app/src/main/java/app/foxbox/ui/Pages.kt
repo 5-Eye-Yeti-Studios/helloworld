@@ -127,7 +127,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
 }
 
 /**
- * A melodic block's step sequencer (1 to 64 steps, one bar of 16 on screen at a time): scale-degree rows
+ * A melodic block's step sequencer (16, 32, 48 or 64 steps of 16th notes, one bar of 16 on screen at a time): scale-degree rows
  * (relative to the chord it's built on), accents and slides.
  */
 @SuppressLint("ViewConstructor")
@@ -146,11 +146,10 @@ class SeqPanel(c: Context, private val seq: NoteSeq, private val accent: Int) : 
             chordSlot = Math.floorMod(chordSlot + it, 7)
             seq.chordDegree = Studio.project.palette.slots[chordSlot].degree; Studio.save(); grid.invalidate()
         }
-        val rate = Stepper(c, "Rate", 80, { seq.rate.text() }) { seq.rate.set(Math.floorMod(seq.rate.index + it, 3).toFloat()); Studio.save() }
         val oct = Stepper(c, "Octave", 80, { seq.octave.value.toInt().toString() }) { seq.octave.set(seq.octave.value + it); Studio.save() }
         val gate = Stepper(c, "Gate", 80, { seq.gate.text() }) { seq.gate.set(seq.gate.value + it * 0.05f); Studio.save() }
         val clear = Btn(c, "Clear").apply { onClick = { seq.clear(); Studio.save(); grid.invalidate() } }
-        addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(row(c, lead, chord, lenStep, barStep, rate, oct, gate, clear)) }, lp(MATCH, Px.dp(44)))
+        addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(row(c, lead, chord, lenStep, barStep, oct, gate, clear)) }, lp(MATCH, Px.dp(44)))
         addView(grid, lp(MATCH, 0, 1f))
     }
 

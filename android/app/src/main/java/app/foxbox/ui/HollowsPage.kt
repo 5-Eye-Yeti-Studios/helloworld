@@ -186,6 +186,16 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
         val kit = Flow(context)
         listOf(h.kitTune, h.kitDamp, h.kitDrive, h.roomSize, h.roomLevel).forEachIndexed { k, p -> kit.addView(Knob(context, p, Snes.accent(k + 2))) }
         d.view(Panel(context, "The whole kit and the room", accent = Snes.GREEN).apply { addView(kit, lp(MATCH, WRAP)) })
+        val fx = Flow(context)
+        listOf(h.fxFilter, h.fxRes, h.fxEchoMix, h.fxEchoTime, h.fxEchoFb, h.fxCrush).forEachIndexed { k, p -> fx.addView(Knob(context, p, Snes.accent(k + 1))) }
+        d.view(Panel(context, "Effects (the XY pad plays these first)", accent = Snes.YELLOW).apply {
+            addView(android.widget.TextView(context).apply {
+                typeface = Px.body; setTextColor(Snes.INK); textSize = 13f; fontFeatureSettings = Px.NO_LIGATURES
+                setPadding(Px.dp(6), 0, Px.dp(6), Px.dp(4))
+                text = "Filter: left of centre closes a low-pass, right of centre a high-pass. Echo: a ping-pong in time with the song (time steps through 1/16, 1/8, dotted 1/8, 1/4, dotted 1/4). Crusher: fewer samples and bits."
+            }, lp(MATCH, WRAP))
+            addView(fx, lp(MATCH, WRAP))
+        })
         d.key("Instrument ▾", Snes.YELLOW) { chooseThenShape() }
         d.key("Hit it", Snes.YELLOW, close = false) { hit(selected) }
         d.key("Second hit", Snes.accent(4), close = false) { hit(selected, alt = true) }

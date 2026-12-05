@@ -1,12 +1,14 @@
 package app.foxbox.seq
 
 /**
- * Loop lengths shared by every step sequencer: 1 to 64 steps (four bars of sixteenths), shown
- * 16 at a time, one bar a page.
+ * Loop lengths shared by every step sequencer: 16, 32, 48 or 64 steps (one to four bars of
+ * sixteenth notes), shown a bar (16 steps) to a page.
  */
 object Loop {
     const val MAX = 64
     const val BAR = 16
+    /** A length rounded to whole bars: 16, 32, 48 or 64. */
+    fun snap(n: Int) = ((n + BAR / 2) / BAR * BAR).coerceIn(BAR, MAX)
     /** Bars that come into the loop when it's made longer start as a copy of the bar before them, if they're empty. */
     fun extend(rows: Array<FloatArray>, from: Int, to: Int) {
         if (to <= from) return

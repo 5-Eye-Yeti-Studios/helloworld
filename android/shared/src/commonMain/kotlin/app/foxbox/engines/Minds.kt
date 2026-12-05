@@ -39,11 +39,11 @@ class Minds : Engine("minds", "Minds") {
     val latch = p.toggle("latch", "Sequencer Latch")
     override val seqSwitch get() = enabled
     override val seqLatch get() = latch
-    /** How many steps loop: 1 to 64 (16 a bar). */
-    val length = p.num("steps", "Steps", 1f, STEPS.toFloat(), 16f, step = 1f)
+    /** How many steps loop: 16, 32, 48 or 64 (16 a bar, every step a 16th note). */
+    val length = p.num("steps", "Steps", app.foxbox.seq.Loop.BAR.toFloat(), STEPS.toFloat(), 16f, step = app.foxbox.seq.Loop.BAR.toFloat())
     /** Changes the loop length; new bars start as a copy of the one before. */
     fun setLength(n: Int) {
-        val old = length.value.toInt(); val nn = n.coerceIn(1, STEPS)
+        val old = length.value.toInt(); val nn = app.foxbox.seq.Loop.snap(n)
         length.set(nn.toFloat()); app.foxbox.seq.Loop.extend(pattern, old, nn); app.foxbox.seq.Loop.extend(generated, old, nn)
     }
     val generative = p.num("generative", "Generative", 0f, 1f, 0.5f, Fmt.PCT)

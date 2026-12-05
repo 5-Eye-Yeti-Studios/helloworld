@@ -64,7 +64,7 @@ jobs:
         if: always()
         run: |
           cat shots/device.txt shots/problems.txt 2>/dev/null || true
-          echo "=====CRASHES====="; cat shots/crashes.txt 2>/dev/null; echo "=====ERRORS====="; tail -60 shots/errors.txt 2>/dev/null
+          echo "=====TEXTCUT====="; cat shots/textcut.txt 2>/dev/null; echo "=====CRASHES====="; cat shots/crashes.txt 2>/dev/null; echo "=====ERRORS====="; tail -60 shots/errors.txt 2>/dev/null
           python3 -m pip install --quiet --user pillow 2>/dev/null || python3 -m pip install --quiet --user --break-system-packages pillow
           python3 - <<'PY'
           import glob, os, base64, io

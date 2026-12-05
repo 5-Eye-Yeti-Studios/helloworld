@@ -119,7 +119,7 @@ struct ParamRow: View {
     private func refresh() { v = st.paramNorm(id: block, pid: pid); shown = st.paramText(id: block, pid: pid) }
 }
 
-/// The drum grid (Minds, Hollows): a row per drum, 1 to 64 steps shown a bar (16) at a time. Minds: tap on/off. Hollows: tap for
+/// The drum grid (Minds, Hollows): a row per drum, 16, 32, 48 or 64 steps shown a bar (16) at a time. Minds: tap on/off. Hollows: tap for
 /// soft, medium, loud, off; drag a step up or down for its exact velocity; hold a step for the instrument's second hit (a dot marks it). The playhead shows while playing.
 struct DrumGrid: View {
     let block: String
@@ -145,7 +145,7 @@ struct DrumGrid: View {
     var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: 4) {
-                Stepper5(label: "Steps", value: "\(len)") { d in st.setLoopLength(id: block, n: Int32(min(64, max(1, len + d)))); tick += 1 }.frame(width: 110)
+                Stepper5(label: "Steps", value: "\(len)") { d in st.setLoopLength(id: block, n: Int32(min(64, max(16, len + d * 16)))); tick += 1 }.frame(width: 110)
                 Stepper5(label: "Bar", value: "\(first() / 16 + 1)/\(pages)" + (follow ? " ▸" : "")) { d in follow = false; page = ((first() / 16 + d) % pages + pages) % pages; tick += 1 }
                     .frame(width: 104).onTapGesture(count: 2) { follow = true; tick += 1 }
                 Key(title: st.seqOn(id: block) ? "SEQ ON" : "SEQ OFF", color: hollows ? DrumGrid.hYel : Look.green, on: st.seqOn(id: block)) { st.setSeqOn(id: block, on: !st.seqOn(id: block)); tick += 1 }
@@ -221,7 +221,7 @@ struct DrumGrid: View {
     }
 }
 
-/// A melodic block's step sequencer: 1 to 64 steps (a bar of 16 on screen), a row per note of the scale (the root at the bottom).
+/// A melodic block's step sequencer: 16, 32, 48 or 64 steps (a bar of 16 on screen), a row per note of the scale (the root at the bottom).
 /// Tap a step at a note to play that note there; tap it again to take it away. ACCENT, then a step, makes it louder.
 struct NoteGrid: View {
     let block: String
@@ -242,7 +242,7 @@ struct NoteGrid: View {
     var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: 4) {
-                Stepper5(label: "Steps", value: "\(len)") { d in st.setNoteSteps(id: block, n: Int32(min(64, max(1, len + d)))); tick += 1 }.frame(width: 100)
+                Stepper5(label: "Steps", value: "\(len)") { d in st.setNoteSteps(id: block, n: Int32(min(64, max(16, len + d * 16)))); tick += 1 }.frame(width: 100)
                 Stepper5(label: "Bar", value: "\(first() / 16 + 1)/\(pages)" + (follow ? " ▸" : "")) { d in follow = false; page = ((first() / 16 + d) % pages + pages) % pages; tick += 1 }
                     .frame(width: 100).onTapGesture(count: 2) { follow = true; tick += 1 }
                 Key(title: st.seqOn(id: block) ? "SEQ ON" : "SEQ OFF", color: Look.green, on: st.seqOn(id: block)) { st.setSeqOn(id: block, on: !st.seqOn(id: block)); tick += 1 }
