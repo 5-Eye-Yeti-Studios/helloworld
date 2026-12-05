@@ -178,7 +178,7 @@ class PresetsScreen(ctx: Context, private val host: MainActivity) : LinearLayout
         Ui.askText(context, "Save sound as (10 characters on the Virus)", Engine.patch.name, 10) { n ->
             if (n.isBlank()) return@askText
             if (n != Engine.patch.name) { Engine.patch.name = n; Xy.rename(n) }
-            PresetStore.save(Engine.patch, folder)
+            PresetStore.save(Xy.atRest(Engine.patch), folder)
             Engine.fireStatus()
             refresh()
             Ui.toast(context, "Saved \"$n\" in $folder")

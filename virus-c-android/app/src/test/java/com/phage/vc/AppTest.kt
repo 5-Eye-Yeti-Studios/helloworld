@@ -210,6 +210,44 @@ class AppTest {
         ctl.pause().stop().destroy()
     }
 
+    /** The pad is a fixed grid: the same spot always gives the same values, however long you play. */
+    @Test
+    fun xyMatrixNeverDrifts() {
+        val ctl = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        val names = listOf("Cutoff", "Filter1 Resonance", "Lfo1 Rate", "Osc2 Detune", "Amp Env Release")
+        val keys = names.map { Params.byName(it)!!.key }
+        Xy.config.mode = XyMode.QUAD_XY
+        for (q in 0 until 4) { Xy.assign(Xy.config.quads[q], keys[q]); Xy.config.quads[q].amount = 0.9f; Xy.config.quads[q].bleed = 0.5f }
+        Xy.assign(Xy.config.x, keys[4]); Xy.assign(Xy.config.y, keys[0]) // cutoff on a quadrant AND the Y axis
+        Xy.config.y.amount = 1f
+        fun snapshot() = keys.map { Engine.patch[it] }
+        Xy.move(0.5f, 0.5f)
+        val rest = snapshot()
+        Xy.move(0.83f, 0.12f)
+        val corner = snapshot()
+        val rnd = java.util.Random(5)
+        repeat(3000) {
+            Xy.move(rnd.nextFloat() * 1.4f - 0.2f, rnd.nextFloat() * 1.4f - 0.2f) // including past the edges
+            // the synth echoes everything back, sometimes late or off by one
+            for (k in keys) if (rnd.nextInt(3) == 0) Engine.setParam(k, Engine.patch[k] + rnd.nextInt(3) - 1, Source.VIRUS)
+        }
+        Xy.move(0.83f, 0.12f)
+        assertEquals(corner, snapshot())
+        Xy.move(0.5f, 0.5f)
+        assertEquals(rest, snapshot())
+        // neighbouring points never jump: a few steps at most, even where quadrants meet (the old edge was a 90-step cliff)
+        for (k in keys) for (i in 0 until Xy.GRID - 1) {
+            val f = i / (Xy.GRID - 1f); val g = (i + 1) / (Xy.GRID - 1f)
+            assertTrue(Math.abs(Xy.valueAt(k, f, 0.3f)!! - Xy.valueAt(k, g, 0.3f)!!) <= 5)
+            assertTrue(Math.abs(Xy.valueAt(k, 0.7f, f)!! - Xy.valueAt(k, 0.7f, g)!!) <= 5)
+        }
+        // a saved sound keeps the rest values, not wherever the pad happened to be
+        Xy.move(0.95f, 0.05f)
+        val saved = Xy.atRest(Engine.patch)
+        for ((i, k) in keys.withIndex()) assertEquals(names[i], rest[i], saved[k])
+        ctl.pause().stop().destroy()
+    }
+
     @Test
     fun chordPalettesStuckNotesAndXy() {
         val ctl = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
@@ -289,6 +327,7 @@ class AppTest {
         // XY: the synth echoing the pad's value must not move the rest point
         val key = Params.byName("Cutoff")!!.key
         Xy.config.mode = XyMode.SIMPLE
+        Xy.assign(Xy.config.y, -1)
         Xy.assign(Xy.config.x, key); Xy.config.x.amount = 0.5f; Xy.config.x.base = 20
         Xy.move(1f, 1f)
         val v1 = Engine.patch[key]

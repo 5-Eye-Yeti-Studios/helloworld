@@ -188,8 +188,9 @@ object Engine : MidiHub.Listener {
     fun saveLast() {
         DrumSeq.saveCurrent()
         try {
-            if (isVirus) lastFile().writeBytes(Patch.singleDump(patch, 0x10))
-            else lastFile().writeText(patch.toJson().toString())
+            val rest = Xy.atRest(patch) // saved without the XY pad's offsets
+            if (isVirus) lastFile().writeBytes(Patch.singleDump(rest, 0x10))
+            else lastFile().writeText(rest.toJson().toString())
         } catch (_: Exception) {}
     }
 

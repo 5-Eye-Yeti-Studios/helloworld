@@ -165,7 +165,7 @@ object Engine : MidiHub.Listener {
     private fun lastFile() = java.io.File(app.filesDir, "last_sound.syx")
 
     /** Keep the sound being edited across app restarts. */
-    fun saveLast() { try { lastFile().writeBytes(Patch.singleDump(patch, 0x10)) } catch (_: Exception) {} }
+    fun saveLast() { try { lastFile().writeBytes(Patch.singleDump(Xy.atRest(patch), 0x10)) } catch (_: Exception) {} } // without the XY pad's offsets
 
     private fun restoreLast(): Patch? = try {
         if (lastFile().exists()) Patch.parseSingleDump(lastFile().readBytes()) else null

@@ -51,7 +51,7 @@ object XyPresets {
         fun set(a: XyAssign, spec: XyA?) {
             val d = spec?.let { Params.byName(it.param) } ?: return
             a.key = d.key; a.amount = spec.amount; a.bleed = spec.bleed
-            a.base = spec.rest?.let { d.clamp(d.min + Math.round(it * (d.max - d.min))) } ?: Engine.patch[d.key]
+            a.base = spec.rest?.let { d.clamp(d.min + Math.round(it * (d.max - d.min))) } ?: Xy.restValue(d.key) ?: Engine.patch[d.key]
         }
         set(c.x, s.x); set(c.y, s.y)
         for (i in 0 until 4) set(c.quads[i], s.quads.getOrNull(i))
@@ -79,7 +79,7 @@ object XyPresets {
     fun applyUser(name: String) {
         val c = loadUser(name) ?: return
         for (a in c.quads + listOf(c.x, c.y)) if (a.key >= 0) {
-            if (Params.get(a.key) == null) a.key = -1 else a.base = Engine.patch[a.key]
+            if (Params.get(a.key) == null) a.key = -1 else a.base = Xy.restValue(a.key) ?: Engine.patch[a.key]
         }
         Xy.applyPreset(c)
     }

@@ -240,6 +240,17 @@ nearest one that works and tells you what it's using.
 | **SOUNDS** | Preset library, the generator, import/export, and getting sounds from and sending them to the Virus. |
 | **SETUP** | MIDI devices, the Virus channel and device ID, controller mappings and MIDI learn, audio interface. |
 
+### XY pad matrix
+**How the pad maps to sound:** the pad is a fixed grid of 129 × 129 points, with one exactly at the centre.
+Each point holds one value for every parameter on the pad, worked out from the parameter's rest value,
+amount and bleed. That is about MIDI's own resolution: next-door points are a step apart, a few at most
+where two quadrants meet. Quadrants always fade into each other over at least a quarter of the half-pad,
+even with Bleed at 0, so there is no cliff at their edges. Playing
+the pad only looks values up, so the same spot always gives the same sound. Values the synth echoes back
+never move the rest values, so a parameter can't creep, lock or get stuck at its maximum. Only turning that
+parameter's knob (on screen or a mapped controller knob) moves its rest value. Sounds are saved with their
+rest values, not with wherever the pad was left.
+
 ### XY presets
 **Presets** under the XY pad (and on the full-screen pad) lists setups made
 for the instrument in front, and only that instrument. Some examples:

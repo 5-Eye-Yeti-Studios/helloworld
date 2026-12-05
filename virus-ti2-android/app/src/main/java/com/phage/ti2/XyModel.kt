@@ -117,6 +117,7 @@ object Xy : Engine.ParamListener, Engine.PatchListener, Engine.XyAxisListener {
 
     fun resetPosition() {
         if (config.mode == XyMode.SIMPLE) { px = 0f; py = 1f } else { px = 0.5f; py = 0.5f }
+        cellX = -1; cellY = -1
     }
 
     /** Put a whole setup on the pad (an XY preset); parameters already in the folder stay there. */
@@ -141,9 +142,11 @@ object Xy : Engine.ParamListener, Engine.PatchListener, Engine.XyAxisListener {
     }
 
     fun assign(a: XyAssign, key: Int) {
+        // one rest value per parameter: share it with any other slot already driving it
+        val rest = if (key >= 0) restValue(key, a) ?: Engine.patch[key] else 0
         a.key = key
         if (key >= 0) {
-            a.base = Engine.patch[key]
+            a.base = rest
             if (!config.folder.contains(key)) config.folder.add(key)
         }
         changed()
@@ -151,35 +154,24 @@ object Xy : Engine.ParamListener, Engine.PatchListener, Engine.XyAxisListener {
 
     // ---- maths ----
 
-    /** How much quadrant [q] is active at (x, y): 0..1, softened into neighbours by [bleed]. */
+    /**
+     * How much quadrant [q] is active at (x, y): 0..1. It grows from 0 at the centre to 1 in the
+     * quadrant's corner and fades out across the quadrant's edges over the bleed width (never less
+     * than [MIN_BLEED]), so there is no cliff where one quadrant meets the next.
+     */
     fun quadWeight(q: Int, x: Float, y: Float, bleed: Float): Float {
-        val qx0 = if (q % 2 == 0) 0f else 0.5f
-        val qy0 = if (q < 2) 0f else 0.5f
-        val cx = qx0 + 0.25f; val cy = qy0 + 0.25f
-        // distance from the pad centre toward this quadrant's corner = intensity
-        val cornerX = if (q % 2 == 0) 0f else 1f
-        val cornerY = if (q < 2) 0f else 1f
-        val total = hypot(cornerX - 0.5f, cornerY - 0.5f)
-        val along = ((x - 0.5f) * (cornerX - 0.5f) + (y - 0.5f) * (cornerY - 0.5f)) / total
-        val intensity = (along / total).coerceIn(0f, 1f)
-        val radial = (hypot(x - 0.5f, y - 0.5f) / total).coerceIn(0f, 1f)
-        val dx = max(0f, max(qx0 - x, x - (qx0 + 0.5f)))
-        val dy = max(0f, max(qy0 - y, y - (qy0 + 0.5f)))
-        val outside = sqrt(dx * dx + dy * dy)
-        val membership = if (outside <= 0f) 1f else if (bleed <= 0.001f) 0f else max(0f, 1f - outside / (bleed * 0.5f))
-        // inside its own quadrant the effect grows with distance from the centre;
-        // when bleeding into a neighbour it uses the distance along this quadrant's diagonal
-        val strength = if (outside <= 0f) radial else max(intensity, radial * 0.6f)
-        if (cx < 0f || cy < 0f) return 0f
-        return (membership * strength).coerceIn(0f, 1f)
+        val sx = if (q % 2 == 0) -1f else 1f
+        val sy = if (q < 2) -1f else 1f
+        val u = (x - 0.5f) * 2f * sx // 0 at the centre line, 1 at this quadrant's outer edge
+        val v = (y - 0.5f) * 2f * sy
+        val b = max(bleed, MIN_BLEED)
+        fun ramp(t: Float) = if (t >= 0f) 1f else max(0f, 1f + t / b)
+        val radial = min(1f, hypot(u, v) / 1.4142135f)
+        return (radial * ramp(u) * ramp(v)).coerceIn(0f, 1f)
     }
 
-    /** Value a parameter takes at pad position (x, y). */
-    fun valueAt(key: Int, x: Float, y: Float): Int? {
-        val d = Params.get(key) ?: return null
-        val (base, delta) = offset(key, x, y) ?: return null
-        return d.clamp(Math.round(base + delta))
-    }
+    /** A hard edge would make a parameter jump between neighbouring points: a quarter of the pad's half-width is the least fade. */
+    const val MIN_BLEED = 0.25f
 
     /** The rest value and the pad's offset for [key] at (x, y), or null if the pad doesn't move it. */
     private fun offset(key: Int, x: Float, y: Float): Pair<Int, Float>? {
@@ -187,20 +179,20 @@ object Xy : Engine.ParamListener, Engine.PatchListener, Engine.XyAxisListener {
         val d = Params.get(key) ?: return null
         var delta = 0f
         var any = false
-        var base = Engine.patch[key]
+        var base = 0
         val range = (d.max - d.min).toFloat()
         when (c.mode) {
             XyMode.SIMPLE -> {
-                if (c.x.key == key) { delta += c.x.amount * x * range; base = c.x.base; any = true }
-                if (c.y.key == key) { delta += c.y.amount * (1f - y) * range; base = c.y.base; any = true }
+                if (c.x.key == key) { delta += c.x.amount * x * range; if (!any) base = c.x.base; any = true }
+                if (c.y.key == key) { delta += c.y.amount * (1f - y) * range; if (!any) base = c.y.base; any = true }
             }
             XyMode.QUAD, XyMode.QUAD_XY -> {
                 for ((q, a) in c.quads.withIndex()) if (a.key == key) {
-                    delta += a.amount * quadWeight(q, x, y, a.bleed) * range; base = a.base; any = true
+                    delta += a.amount * quadWeight(q, x, y, a.bleed) * range; if (!any) base = a.base; any = true
                 }
                 if (c.mode == XyMode.QUAD_XY) {
-                    if (c.x.key == key) { delta += c.x.amount * (x - 0.5f) * range; base = c.x.base; any = true }
-                    if (c.y.key == key) { delta += c.y.amount * (0.5f - y) * range; base = c.y.base; any = true }
+                    if (c.x.key == key) { delta += c.x.amount * (x - 0.5f) * range; if (!any) base = c.x.base; any = true }
+                    if (c.y.key == key) { delta += c.y.amount * (0.5f - y) * range; if (!any) base = c.y.base; any = true }
                 }
             }
         }
@@ -208,35 +200,108 @@ object Xy : Engine.ParamListener, Engine.PatchListener, Engine.XyAxisListener {
         return base to delta
     }
 
-    /** When the pad last sent each parameter (to recognise the synth echoing it back). */
-    private val lastSent = HashMap<Int, Long>()
+    // ---- the fixed matrix ----
+    //
+    // The pad is a grid of GRID x GRID cells. Each cell holds one fixed value for every parameter
+    // on the pad, worked out once from the rest values, amounts and bleeds. Moving the pad only
+    // looks values up: the same spot always gives the same sound, nothing is added to what the
+    // synth reports back, so parameters can't creep, stick or ratchet up to their maximum.
+    // 129 cells a side (MIDI resolution, plus an exact centre): next-door cells differ by about one step of a
+    // full-range parameter (no audible jumps), and a table is 16641 values (65 KB) per parameter.
+
+    const val GRID = 129 // odd, so the centre (the rest point of the quadrant modes) is exactly on a point
+    private val tables = HashMap<Int, IntArray>()
+    private var builtSig = ""
+    private var cellX = -1
+    private var cellY = -1
+    /** What the pad last sent each parameter (only changes are sent). */
+    private val sentValue = HashMap<Int, Int>()
+
+    fun cellOf(v: Float) = Math.round(v.coerceIn(0f, 1f) * (GRID - 1))
+    private fun posOf(cell: Int) = cell / (GRID - 1f)
+
+    /** Everything the matrix is built from; a change rebuilds it. */
+    private fun signature(): String {
+        val c = config
+        val sb = StringBuilder(c.mode.name)
+        for (a in c.quads + listOf(c.x, c.y)) sb.append('|').append(a.key).append(',').append(a.amount).append(',').append(a.bleed).append(',').append(a.base)
+        return sb.toString()
+    }
+
+    private fun ensureMatrix() {
+        val sig = signature()
+        if (sig == builtSig) return
+        builtSig = sig
+        tables.clear()
+        sentValue.clear()
+        cellX = -1; cellY = -1
+        for (k in config.all().map { it.key }.distinct()) buildTable(k)
+    }
+
+    private fun buildTable(key: Int) {
+        val d = Params.get(key) ?: return
+        val t = IntArray(GRID * GRID)
+        for (cy in 0 until GRID) {
+            val y = posOf(cy)
+            for (cx in 0 until GRID) {
+                val (base, delta) = offset(key, posOf(cx), y) ?: return
+                t[cy * GRID + cx] = d.clamp(Math.round(base + delta))
+            }
+        }
+        tables[key] = t
+    }
+
+    /** Value a parameter takes at pad position (x, y): the matrix cell under it. */
+    fun valueAt(key: Int, x: Float, y: Float): Int? {
+        ensureMatrix()
+        val t = tables[key] ?: return null
+        return t[cellOf(y) * GRID + cellOf(x)]
+    }
+
+    /** The parameter's rest value if the pad drives it (what a saved sound should keep), else null. */
+    fun restValue(key: Int, except: XyAssign? = null): Int? = config.all().firstOrNull { it.key == key && it !== except }?.base
+
+    /** A copy of [p] with the pad's parameters at their rest values: sounds are saved without the pad's offsets. */
+    fun atRest(p: Patch): Patch {
+        val c = p.copy()
+        for (a in config.all()) if (Params.get(a.key) != null) c[a.key] = a.base
+        return c
+    }
 
     fun move(x: Float, y: Float) {
         px = x.coerceIn(0f, 1f); py = y.coerceIn(0f, 1f)
+        ensureMatrix()
+        val cx = cellOf(px); val cy = cellOf(py)
+        if (cx == cellX && cy == cellY) return
+        cellX = cx; cellY = cy
+        val i = cy * GRID + cx
         applying = true
-        for (k in config.all().map { it.key }.distinct()) {
-            val v = valueAt(k, px, py) ?: continue
-            lastSent[k] = android.os.SystemClock.uptimeMillis()
+        for ((k, t) in tables) {
+            val v = t[i]
+            if (sentValue[k] == v && Engine.patch[k] == v) continue
+            sentValue[k] = v
             Engine.setParam(k, v, Source.XY)
         }
         applying = false
     }
 
     /**
-     * When the user edits an assigned parameter directly (knob, controller, the synth's own
-     * panel), the rest value moves so the pad keeps the same reach around it.
-     * The synth echoing back what the pad just sent is ignored: taking that echo as the new
-     * rest value made every pad move add its offset again, walking the parameter out of its range.
+     * Only a real hand on a knob (on screen or a mapped controller knob) moves a rest value, by
+     * exactly what the knob moved: the pad keeps its reach around it. The synth echoing values
+     * back, sounds loading and the pad itself never touch the rest values.
      */
     override fun onParam(key: Int, value: Int, src: Source) {
-        if (applying || src == Source.XY) return
-        if (src == Source.VIRUS && android.os.SystemClock.uptimeMillis() - (lastSent[key] ?: 0L) < 1500) return
-        if (src == Source.UI || src == Source.VIRUS || src == Source.MIDI_CONTROLLER) {
-            val d = Params.get(key) ?: return
-            val off = offset(key, px, py)?.second ?: 0f
-            val nb = d.clamp(Math.round(value - off))
-            for (a in config.quads + listOf(config.x, config.y)) if (a.key == key) a.base = nb
-        }
+        if (applying || (src != Source.UI && src != Source.MIDI_CONTROLLER)) return
+        val owners = (config.quads + listOf(config.x, config.y)).filter { it.key == key }
+        if (owners.isEmpty()) return
+        val d = Params.get(key) ?: return
+        ensureMatrix()
+        val off = offset(key, posOf(cellOf(px)), posOf(cellOf(py)))?.second ?: 0f
+        val nb = d.clamp(Math.round(value - off))
+        for (a in owners) a.base = nb
+        builtSig = signature()
+        buildTable(key)
+        sentValue[key] = value
     }
 
     override fun onPatchLoaded() { loadFor(Engine.patch.name) }
