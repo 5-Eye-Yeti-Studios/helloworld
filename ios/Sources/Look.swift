@@ -176,17 +176,20 @@ struct Stepper5: View {
     /** Tapping the middle (e.g. a list of the choices), as on Android. */
     var middle: (() -> Void)? = nil
     var face: Color = Pal.cream
+    /** Slimmer (narrow arrows, smaller text) for rows of three. */
+    var compact = false
     var body: some View {
+        let aw: CGFloat = compact ? 13 : 22
         HStack(spacing: 0) {
-            Text("◀\u{FE0E}").font(Look.body(15)).frame(width: 22).contentShape(Rectangle()).onTapGesture { step(-1) }
+            Text("◀\u{FE0E}").font(Look.body(compact ? 11 : 15)).frame(width: aw).contentShape(Rectangle()).onTapGesture { step(-1) }
             VStack(spacing: 0) {
-                Text(label).font(Look.body(10)).foregroundColor(Pal.brown).lineLimit(1).minimumScaleFactor(0.7)
-                Text(value).font(Look.body(15)).lineLimit(1).minimumScaleFactor(0.6)
+                Text(label).font(Look.body(compact ? 8 : 10)).foregroundColor(Pal.brown).lineLimit(1).minimumScaleFactor(0.7)
+                Text(value).font(Look.body(compact ? 13 : 15)).lineLimit(1).minimumScaleFactor(0.5)
             }.frame(maxWidth: .infinity).contentShape(Rectangle()).onTapGesture { middle?() }
-            Text("▶\u{FE0E}").font(Look.body(15)).frame(width: 22).contentShape(Rectangle()).onTapGesture { step(1) }
+            Text("▶\u{FE0E}").font(Look.body(compact ? 11 : 15)).frame(width: aw).contentShape(Rectangle()).onTapGesture { step(1) }
         }
         .foregroundColor(Pal.brownD)
-        .frame(minHeight: 38)
+        .frame(minHeight: compact ? 32 : 38)
         .pixelBox(face)
     }
 }

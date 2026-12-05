@@ -152,7 +152,7 @@ struct StudioView: View {
             if !(showSteps && !sampler) {
                 VStack(spacing: 4) {
                     if sampler { samplerKeys(block) }
-                    ChordColumn { if hasSeq && (!showSteps || sampler) { seqKeys(block, showSteps) } }
+                    ChordColumn { if hasSeq && (!showSteps || sampler) { seqKeys(block, showSteps, narrow: true) } }
                 }
                 .frame(width: min(226, max(190, UIScreen.main.bounds.width * 0.25)))
             }
@@ -163,13 +163,14 @@ struct StudioView: View {
 
     /// Seq (the step sequencer plays the chord you hold), Latch (keeps it going) and Steps / Strum (which
     /// one is in view): under the chords, or along the sequencer's top while it's in view.
-    @ViewBuilder private func seqKeys(_ block: String, _ showing: Bool) -> some View {
+    /// Seq, Latch and Steps; `narrow` for the chord column's footer, where they share one row with 7th and ♫ (as on Android).
+    @ViewBuilder private func seqKeys(_ block: String, _ showing: Bool, narrow: Bool = false) -> some View {
         let st = IosStudio.shared
-        Key(title: "Seq", color: Pal.accent(block), on: st.seqOn(id: block), minWidth: 50) {
+        Key(title: "Seq", color: Pal.accent(block), on: st.seqOn(id: block), minWidth: 50, wide: narrow) {
             let on = !st.seqOn(id: block); st.setSeqOn(id: block, on: on); if on { stepsFor[block] = true }; s.save(); m.refresh()
         }
-        Key(title: "Latch", color: Pal.sun, on: st.latch(id: block), minWidth: 56) { st.setLatch(id: block, on: !st.latch(id: block)); s.save(); m.refresh() }
-        Key(title: showing ? "Strum" : "Steps", color: Pal.aqua, minWidth: 60) { stepsFor[block] = !showing }
+        Key(title: narrow ? "Ltch" : "Latch", color: Pal.sun, on: st.latch(id: block), minWidth: 56, wide: narrow) { st.setLatch(id: block, on: !st.latch(id: block)); s.save(); m.refresh() }
+        Key(title: showing ? "Strum" : (narrow ? "Stp" : "Steps"), color: Pal.aqua, minWidth: 60, wide: narrow) { stepsFor[block] = !showing }
     }
 
     /// Reflections and Leaves: their sound from a file, or from the microphone.
@@ -445,18 +446,27 @@ struct ChordColumn<Extra: View>: View {
         let _ = m.tick
         let names = s.scaleNames()
         VStack(spacing: 4) {
-            HStack(spacing: 2) {
-                Stepper5(label: "Key", value: s.keyRootName()) { d in s.setKey(root: s.root + Int32(d), scale: s.scale, seventh: s.seventh, octave: s.octave) }
-                Stepper5(label: "Oct", value: "\(s.octave >= 0 ? "+" : "")\(s.octave)") { d in s.setKey(root: s.root, scale: s.scale, seventh: s.seventh, octave: s.octave + Int32(d)) }
+            // key, octave and scale share one slim row, as on Android, so the chords get the room
+            GeometryReader { g in
+                let w = g.size.width - 4
+                HStack(spacing: 2) {
+                    Stepper5(label: "Key", value: s.keyRootName(), step: { d in s.setKey(root: s.root + Int32(d), scale: s.scale, seventh: s.seventh, octave: s.octave) }, compact: true)
+                        .frame(width: w * 0.24)
+                    Stepper5(label: "Oct", value: "\(s.octave >= 0 ? "+" : "")\(s.octave)", step: { d in s.setKey(root: s.root, scale: s.scale, seventh: s.seventh, octave: s.octave + Int32(d)) }, compact: true)
+                        .frame(width: w * 0.29)
+                    Stepper5(label: "Scale", value: names[Int(s.scale) % max(1, names.count)], step: { d in s.setKey(root: s.root, scale: s.scale + Int32(d), seventh: s.seventh, octave: s.octave) }, compact: true)
+                        .frame(width: w * 0.47)
+                }
             }
-            Stepper5(label: "Scale", value: names[Int(s.scale) % max(1, names.count)]) { d in s.setKey(root: s.root, scale: s.scale + Int32(d), seventh: s.seventh, octave: s.octave) }
+            .frame(height: 34)
             ForEach(0..<Int(s.chordCount()), id: \.self) { d in ChordKey(degree: d) }
-            HStack(spacing: 4) {
+            // 7th, ♫ and the sequencer's keys share the footer
+            HStack(spacing: 3) {
                 Key(title: "7th", color: Pal.aqua, on: s.seventh, wide: true) { s.setKey(root: s.root, scale: s.scale, seventh: !s.seventh, octave: s.octave) }
-                Key(title: pe.editing ? "✓ Done" : "♫", color: Pal.sun, on: pe.editing, wide: true) { if pe.editing { pe.editing = false } else { pe.menu = true } }
+                Key(title: pe.editing ? "✓" : "♫", color: Pal.sun, on: pe.editing, wide: true) { if pe.editing { pe.editing = false } else { pe.menu = true } }
                     .sheet(isPresented: $pe.menu) { PaletteMenu() }
+                extra()
             }
-            HStack(spacing: 4) { extra() }
         }
         .sheet(item: $pe.slot) { e in SlotEditor(index: e.id) }
     }
