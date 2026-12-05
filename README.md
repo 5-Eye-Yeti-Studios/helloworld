@@ -34,7 +34,23 @@ cut & stitch and the game maker (with its script language and file format), and 
      strum pad. Steps are scale degrees that follow the chord you tap.
    - the **strum pad**. Hold a chord and swipe: the chord keeps ringing
      while you strum over it.
-4. **The top bar:**
+   - **chord palettes** (the same system as PHAGE). The 7 chord keys are a
+     palette that follows Key and Scale. **♫** loads one of 18 genre palettes
+     (each sets the scale it was written for) or one you saved, saves the
+     current one, or starts editing: tap a chord key to change that slot's
+     root degree, where it comes from (home, or borrowed from a parallel scale
+     such as Minor or Mixolydian), its chord type (in-key or colour shapes)
+     and its voicing. Every choice plays as you tap it. Borrowed chords show
+     their numeral in gold. Palettes are saved with the project and as JSON
+     files in *Chord Palettes*, the same format on Android and iPhone.
+4. **The notebook** (top right on every screen) has the same drawing board as
+   5IY Pocket, without rigs or 3D models: brushes, shapes, fill, colour picker,
+   lasso and magic select, move/turn/resize, layers, pictures from the phone,
+   canvas sizes and 4K presets, the measuring tool, frame-by-frame animation
+   with onion skin and playback, and export (MP4, GIF, PNG frames, sprite
+   sheet). From the memo-book menu: *Insert a picture on this page…* and
+   *New drawing board…*. Animations play on the page.
+5. **The top bar:**
    - the project name (back to your projects)
    - the MIDI transport: **▶ play, ■ stop, ● record**. Record captures the
      block in front for its **Next clip** length.
@@ -50,11 +66,11 @@ cut & stitch and the game maker (with its script language and file format), and 
      **troubleshooting wizard**
    - **MIDI:** controllers and roles, Bluetooth pairing, and **mapping with
      MIDI learn**
-5. **Presets:** every block has **Presets**: factory sounds, your own, and
+6. **Presets:** every block has **Presets**: factory sounds, your own, and
    import/share. Presets are `.foxpreset` files. Sampler presets
    (Reflections, Leaves, Pickup) include their samples, so a shared preset
    sounds the same on another phone.
-6. **Flowers** are effects you design:
+7. **Flowers** are effects you design:
    - **Pitch** shift
    - **Resonators:** three tuned combs playing a chord
    - **Modulation:** chorus/flanger, phaser, ring mod, decimator, tremolo,
@@ -68,7 +84,7 @@ cut & stitch and the game maker (with its script language and file format), and 
 
    **Audition** hears the flower on everything. **Plant in garden** puts it
    to work in the Clip Launcher.
-7. The **Clip Launcher** is where you perform (the button under Flowers on
+8. The **Clip Launcher** is where you perform (the button under Flowers on
    the rail):
    - Plain black boxes with white text over detailed, retro-game-style
      grass.

@@ -69,7 +69,8 @@ the behaviour match. Projects use the same `project.json` as Android.
 - **Blocks:** up to six in a session: Gusts, Reflections, Leaves, Minds, Bumble,
   Pickup and Hollows. Hold a block to move it or take it out.
 - **Playing:** the XY pad, plus key, octave, scale and 7th with the chord buttons
-  (a running step sequence follows the chord). Pads for Pickup, Minds and Hollows.
+  (a running step sequence follows the chord). ♫ loads, saves and edits chord
+  palettes (genre palettes, borrowed chords, colour chords, voicings), as on Android. Pads for Pickup, Minds and Hollows.
   MIDI keyboards over USB, Bluetooth or network play the block in front.
 - **SOUND:** every setting of the block, section by section, and its factory
   presets. Hollows adds its kits, instruments and "Make it a…".
@@ -109,7 +110,7 @@ own .nam and .wav files.
 Jamming over the internet (JAM): the same relay and the same AAC packets as
 Android, so an iPhone and an Android phone can jam together.
 
-The notebook (NOTES in the top bar) is the same pocket memo pad as on Android: write on a line with a finger or an Apple Pencil and it's set in a handwritten font (read on the phone by Apple's text recognition, nothing leaves it). Tap to place the cursor, TYPE for the keyboard, the eraser takes out whole words, a line through words crosses them out and a tick becomes a ✓. Draw a box over empty lines for a sketch window and tap it to draw (PencilKit). Swipe up or down in the margin, or with two fingers, to turn pages. Memo books, bookmarks, search across books, and export as PDF, Markdown or text. Books are kept in Files → 5 Eye Yeti → Notebooks.
+The notebook (NOTES in the top bar) is the same pocket memo pad as on Android: write on a line with a finger or an Apple Pencil and it's set in a handwritten font (read on the phone by Apple's text recognition, nothing leaves it). Tap to place the cursor, TYPE for the keyboard, the eraser takes out whole words, a line through words crosses them out and a tick becomes a ✓. Draw a box over empty lines for a sketch window, or use DRAW for a new drawing or a photo, and tap it to open the drawing board: PencilKit's pens, eraser, ruler and lasso (move, resize, turn, copy), a picture from Photos underneath, a still layer that shows on every frame, and frame-by-frame animation (add, copy and delete frames, onion skin, play at 4–30 fps). It exports as a GIF, an MP4, numbered PNG frames or a sprite sheet, and animations play on the page. Swipe up or down in the margin, or with two fingers, to turn pages. Memo books, bookmarks, search across books, and export as PDF, Markdown or text. Books are kept in Files → 5 Eye Yeti → Notebooks.
 
 Everything in the Android studio is now on iPhone too.
 
