@@ -95,8 +95,11 @@ object IosAudio {
     }
     fun xyX(id: String) = Core.engine(id).xy.let { if (it.touching) it.x else it.restX() }
     fun xyY(id: String) = Core.engine(id).xy.let { if (it.touching) it.y else it.yParam.norm }
+    fun xyTouching(id: String) = Core.engine(id).xy.touching
     fun xyXName(id: String) = Core.engine(id).xy.xParam.name
     fun xyYName(id: String) = Core.engine(id).xy.yParam.name
+    fun xyXText(id: String) = Core.engine(id).xy.xParam.text()
+    fun xyYText(id: String) = Core.engine(id).xy.yParam.text()
 
     // key and chords
     fun scaleNames(): List<String> = Theory.SCALES.map { it.name }

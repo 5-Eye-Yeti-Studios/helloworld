@@ -203,6 +203,7 @@ struct XYPad: View {
     var body: some View {
         let _ = m.tick
         let swamp = block == "hollows"
+        let scene = XyScene.forBlock(block)
         GeometryReader { geo in
             TimelineView(.animation) { tl in
                 let t = tl.date.timeIntervalSinceReferenceDate
@@ -211,13 +212,17 @@ struct XYPad: View {
                 let px = 4 + (w - 8) * x, py = 4 + (h - 8) * (1 - y)
                 ZStack(alignment: .topLeading) {
                     Canvas { ctx, size in
-                        if swamp { SwampScene.draw(ctx, size, t: t, x: x) } else { SkyScene.draw(ctx, size, t: t, x: x, y: y) }
+                        if swamp { SwampScene.draw(ctx, size, t: t, x: x) }
+                        else if let sc = scene { sc.draw(ctx, size, t: t, x: x, y: y, touching: audio.xyTouching(id: block)) }
+                        else { SkyScene.draw(ctx, size, t: t, x: x, y: y) }
                         // the crosshair through the cursor
                         var k: CGFloat = 0
                         while k < size.height { ctx.fill(Path(CGRect(x: px, y: k, width: 2, height: 2)), with: .color(Pal.cream.opacity(0.3))); k += 6 }
                         k = 0
                         while k < size.width { ctx.fill(Path(CGRect(x: k, y: py, width: 2, height: 2)), with: .color(Pal.cream.opacity(0.3))); k += 6 }
                         if swamp { ctx.fill(Path(ellipseIn: CGRect(x: px - 22, y: py - 22, width: 44, height: 44)), with: .color(HollowsLook.yel.opacity(0.16))) }
+                        // the pond's drop, the bee's spot, the truck key, or the tree's corner brackets
+                        if let sc = scene { sc.marker(ctx, px, py, t: t) }
                         // the tube: scanlines and dim corners
                         var yy: CGFloat = 0
                         while yy < size.height { ctx.fill(Path(CGRect(x: 0, y: yy, width: size.width, height: 1)), with: .color(Color.black.opacity(0.1))); yy += 3 }
@@ -226,17 +231,19 @@ struct XYPad: View {
                     }
                     // the cursor: a little cloud, or on Hollows the ghost, bobbing and turning now and then
                     let bob = swamp ? CGFloat(sin(t * 3.1)) * 3 : 0
+                    if scene == nil {
                     BlockIcon(id: swamp ? "hollows" : block).frame(width: swamp ? 30 : 26, height: swamp ? 30 : 26)
                         .scaleEffect(x: swamp && sin(t * 0.7) < 0 ? -1 : 1, y: 1)
                         .position(x: px, y: py + bob)
                         .allowsHitTesting(false)
+                    }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: min(w, h) * 0.06 + 4))
                 .padding(3)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Pal.bezel))
             }
-            .overlay(alignment: .bottomLeading) { axisMenu("xyX", "X ▾ " + audio.xyXName(id: block)).padding(8) }
-            .overlay(alignment: .topLeading) { axisMenu("xyY", "Y ▾ " + audio.xyYName(id: block)).padding(8) }
+            .overlay(alignment: .bottomLeading) { axisMenu("xyX") { "X ▾ " + audio.xyXName(id: block) + "  " + audio.xyXText(id: block) }.padding(8) }
+            .overlay(alignment: .topLeading) { axisMenu("xyY") { "Y ▾ " + audio.xyYName(id: block) + "  " + audio.xyYText(id: block) }.padding(8) }
             .overlay(alignment: .topTrailing) {
                 Text(st.xyStay(id: block) ? "STAY" : "HOME").font(Look.body(12)).foregroundColor(Pal.cream).padding(.horizontal, 6).frame(height: 20).background(Pal.osd).padding(8)
                     .onTapGesture {
@@ -245,18 +252,23 @@ struct XYPad: View {
                     }
             }
             .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { v in audio.setXy(id: block, x: Float(v.location.x / geo.size.width), y: Float(1 - v.location.y / geo.size.height), touching: true) }
+                .onChanged { v in scene?.touch(v.location.x, v.location.y, geo.size); audio.setXy(id: block, x: Float(v.location.x / geo.size.width), y: Float(1 - v.location.y / geo.size.height), touching: true) }
                 .onEnded { v in audio.setXy(id: block, x: Float(v.location.x / geo.size.width), y: Float(1 - v.location.y / geo.size.height), touching: false); m.s.save() })
         }
     }
 
     /// An axis' name on the screen's display: tap it to choose what it plays.
-    private func axisMenu(_ pid: String, _ text: String) -> some View {
+    /// The axis tag: what the axis moves and its value now (kept fresh while you drag).
+    private func axisMenu(_ pid: String, _ text: @escaping () -> String) -> some View {
         Menu {
             ForEach(Array(st.paramChoices(id: block, pid: pid).enumerated()), id: \.offset) { i, n in
                 Button(n) { st.setParamIndex(id: block, pid: pid, i: Int32(i)); m.s.save(); m.refresh() }
             }
-        } label: { Text(text).font(Look.body(12)).foregroundColor(Pal.cream).lineLimit(1).padding(.horizontal, 6).frame(height: 20).background(Pal.osd) }
+        } label: {
+            TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+                Text(text()).font(Look.body(12)).foregroundColor(Pal.cream).lineLimit(1).padding(.horizontal, 6).frame(height: 20).background(Pal.osd)
+            }
+        }
     }
 }
 
@@ -453,25 +465,58 @@ struct ChordKey: View {
     let degree: Int
     private var s: Session { StudioModel.shared.s }
     @State private var held = false
+    /// Held by the strings tab at the left end: the strum pad comes up for this chord, but it stays silent.
+    @State private var quiet = false
     var body: some View {
         let d = Int32(degree)
-        HStack(spacing: 4) {
-            Text(s.chordRoman(d: d)).font(Look.head(10)).foregroundColor(s.chordBorrowed(d: d) ? Pal.orange : (held ? Pal.cream : Pal.brown)).fixedSize()
-            Spacer(minLength: 2)
-            // long chord names shrink to fit rather than being cut short
-            Text(s.chordName(d: d)).font(Look.body(18)).lineLimit(1).minimumScaleFactor(0.3).foregroundColor(held ? Pal.textOn(Pal.accent(IosStudio.shared.targetId())) : Pal.brownD)
+        let accent = Pal.accent(IosStudio.shared.targetId())
+        let lit = held && !quiet
+        GeometryReader { g in
+            let tabW = max(38, g.size.width * 0.2)
+            HStack(spacing: 0) {
+                // the strings tab: three little strings on a darker panel (lit while it holds the strum pad)
+                ZStack {
+                    Rectangle().fill(quiet ? accent : Pal.brownD.opacity(0.14))
+                    HStack(spacing: 0) {
+                        ForEach(0..<3, id: \.self) { _ in
+                            Spacer(minLength: 0)
+                            Rectangle().fill(quiet ? Pal.cream : Pal.brown).frame(width: 1.5).padding(.vertical, 5)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+                .frame(width: tabW - 4)
+                .overlay(Rectangle().fill(Pal.brownD.opacity(0.35)).frame(width: 2), alignment: .trailing)
+                .padding(.vertical, 2).padding(.leading, 2)
+                HStack(spacing: 4) {
+                    Text(s.chordRoman(d: d)).font(Look.head(10)).foregroundColor(lit ? Pal.cream : (s.chordBorrowed(d: d) ? Pal.honey : Pal.brown)).fixedSize()
+                    Spacer(minLength: 2)
+                    // long chord names shrink to fit rather than being cut short
+                    Text(s.chordName(d: d)).font(Look.body(18)).lineLimit(1).minimumScaleFactor(0.3).foregroundColor(lit ? Pal.textOn(accent) : Pal.brownD)
+                }
+                .padding(.horizontal, 8)
+            }
+            .frame(width: g.size.width, height: g.size.height)
+            .pixelBox(lit ? accent : (degree % 2 == 0 ? Pal.cream : Pal.paper))
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { v in
+                    if PaletteEdit.shared.editing { if !held { held = true; PaletteEdit.shared.slot = SlotId(id: degree) }; return }
+                    if !held {
+                        held = true
+                        quiet = v.startLocation.x < tabW
+                        if !quiet { s.chordOn(degree: d, keyBase: Int32(0x1000_0000) + d * 8, vel: Float(0.55 + 0.4 * min(1, max(0, v.startLocation.x / g.size.width)))) }
+                        ChordHold.shared.degree = degree
+                    } }
+                .onEnded { _ in
+                    held = false
+                    if !PaletteEdit.shared.editing {
+                        if !quiet { s.chordOff(keyBase: Int32(0x1000_0000) + d * 8) }
+                        if ChordHold.shared.degree == degree { ChordHold.shared.degree = nil }
+                    }
+                    quiet = false
+                })
         }
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .pixelBox(held ? Pal.accent(IosStudio.shared.targetId()) : Pal.cream)
-        .gesture(DragGesture(minimumDistance: 0)
-            .onChanged { _ in
-                if PaletteEdit.shared.editing { if !held { held = true; PaletteEdit.shared.slot = SlotId(id: degree) }; return }
-                if !held { held = true; s.chordOn(degree: d, keyBase: Int32(0x1000_0000) + d * 8, vel: 0.8); ChordHold.shared.degree = degree } }
-            .onEnded { _ in
-                held = false
-                if !PaletteEdit.shared.editing { s.chordOff(keyBase: Int32(0x1000_0000) + d * 8); if ChordHold.shared.degree == degree { ChordHold.shared.degree = nil } }
-            })
     }
 }
 

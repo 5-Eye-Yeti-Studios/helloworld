@@ -181,6 +181,17 @@ object IosStudio {
     fun seqRowName(id: String, degree: Int): String = e(id).seq?.let { Theory.noteName(it.noteFor(degree)) } ?: ""
     /** A block's output level (peak after its volume, falling back slowly) for the VU meter. */
     fun meter(id: String): Float = runCatching { e(id).meter }.getOrDefault(0f)
+    // for the XY pad pictures: notes played, voices sounding, the last note, and Leaves' grains
+    fun noteCount(id: String): Int = runCatching { e(id).noteCount }.getOrDefault(0)
+    fun activeVoices(id: String): Int = runCatching { e(id).activeVoices }.getOrDefault(0)
+    fun lastNote(id: String): Int = runCatching { e(id).lastNote }.getOrDefault(60)
+    fun grainWritten(): Long = Core.leaves.grainEvents.written
+    /** Leaves' grain positions (0..1) from event [from] on, at most 16. */
+    fun grainsFrom(from: Long): List<Float> {
+        val r = Core.leaves.grainEvents; val w = r.written
+        val start = maxOf(from, w - r.a.size, w - 16)
+        return (start until w).map { r.a[(it % r.a.size).toInt()].coerceIn(0f, 1f) }
+    }
     /** The XY pad stays where you leave it (true) or springs back home. */
     fun xyStay(id: String): Boolean = e(id).xy.stay.on
     fun setXyStay(id: String, on: Boolean) { e(id).xy.stay.set(if (on) 1f else 0f) }
