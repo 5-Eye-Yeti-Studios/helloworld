@@ -43,6 +43,8 @@ object Chords {
         Type("M", "Major", semis = intArrayOf(0, 4, 7)),
         Type("m", "Minor", semis = intArrayOf(0, 3, 7)),
         Type("5", "Power 5", semis = intArrayOf(0, 7, 12)),
+        Type("csus2", "Sus2", semis = intArrayOf(0, 2, 7)),
+        Type("csus4", "Sus4", semis = intArrayOf(0, 5, 7)),
         Type("dom7", "Dom 7", semis = intArrayOf(0, 4, 7, 10)),
         Type("maj7", "Maj 7", semis = intArrayOf(0, 4, 7, 11)),
         Type("m7", "Min 7", semis = intArrayOf(0, 3, 7, 10)),
@@ -58,15 +60,15 @@ object Chords {
         Type("m9", "Min 9", semis = intArrayOf(0, 3, 7, 10, 14)),
         Type("m11", "Min 11", semis = intArrayOf(0, 3, 7, 10, 14, 17)),
         Type("dom13", "Dom 13", semis = intArrayOf(0, 4, 7, 10, 14, 21)),
-        Type("maj7s11", "Maj7♯11", semis = intArrayOf(0, 4, 7, 11, 14, 18)),
+        Type("maj7s11", "Maj9♯11", semis = intArrayOf(0, 4, 7, 11, 14, 18)),
         Type("7b9", "7♭9", semis = intArrayOf(0, 4, 7, 10, 13)),
         Type("7s9", "7♯9", semis = intArrayOf(0, 4, 7, 10, 15)),
-        Type("7s11", "7♯11", semis = intArrayOf(0, 4, 7, 10, 14, 18)),
+        Type("7s11", "9♯11", semis = intArrayOf(0, 4, 7, 10, 14, 18)),
         Type("9sus4", "9sus4", semis = intArrayOf(0, 5, 7, 10, 14)),
         Type("madd9", "m(add9)", semis = intArrayOf(0, 3, 7, 14)),
         Type("m6", "Min 6", semis = intArrayOf(0, 3, 7, 9)),
         Type("m69", "m6/9", semis = intArrayOf(0, 3, 7, 9, 14)),
-        Type("addb9", "add♭9", semis = intArrayOf(0, 3, 7, 13)),
+        Type("addb9", "m(add♭9)", semis = intArrayOf(0, 3, 7, 13)),
         Type("mu", "Mu (add2)", semis = intArrayOf(0, 2, 4, 7)),
     )
 
@@ -111,7 +113,17 @@ object Chords {
 
     // ---------------------------------------------------------------- building
 
-    class Built(val notes: IntArray, val name: String, val roman: String, val borrowed: Boolean, val outside: Boolean)
+    /**
+     * A chord ready to play. [notes] are voiced; [root] is the chord's root (MIDI, before voicing).
+     * [spelled] names every pitch class of the chord by its role (3rd, 5th, 7th...), so a C°7
+     * shows B♭♭ and an E major in F shows G♯, never A♭.
+     */
+    class Built(
+        val notes: IntArray, val name: String, val roman: String, val borrowed: Boolean, val outside: Boolean,
+        val root: Int = notes.firstOrNull() ?: 0, val spelled: Map<Int, String> = emptyMap(),
+    ) {
+        fun spell(n: Int) = spelled[Math.floorMod(n, 12)] ?: Chords.spell(n, false)
+    }
 
     /** Root note (MIDI) of [slot] in the current key, before voicing. */
     private fun sourceScale(slot: Slot, home: Theory.Scale): Theory.Scale =
@@ -124,34 +136,88 @@ object Chords {
         val rootNote = Theory.degree(src, root, base, slot.degree)
         val raw = t.steps?.map { Theory.degree(src, root, base, slot.degree + it) }?.toIntArray()
             ?: t.semis!!.map { rootNote + it }.toIntArray()
-        val iv = raw.map { it - rootNote }
-        // roman numeral: accidentals against the major scale (so minor keys read bIII, bVI, bVII)
+        val offs = t.steps?.toList() ?: t.semis!!.map { defaultLetter(it, t.id == "dim7") }
+        val shape = analyse(raw.map { it - rootNote }, offs)
+
+        // root letter: the key's tonic letter + the degree (so bVII in C is B♭, #IV is F♯)
         val homeParent = parent(home)
+        val tonic = tonicSpelling(root, homeParent)
+        var rootLetter = (tonic.first + slot.degree) % 7
+        var rootAcc = accidental(rootNote, rootLetter)
+        if (rootAcc !in -1..1) { // never a double-flat root: respell simply
+            val nm = spell(rootNote, rootAcc < 0)
+            rootLetter = LETTERS.indexOf(nm.substring(0, 1)); rootAcc = accidental(rootNote, rootLetter)
+        }
+        // a shape that would need triple sharps or flats on this root (E♯7♯9) is written on the other name of the root (F7♯9)
+        fun worst(l: Int) = shape.letters.maxOf { (pc, off) -> Math.abs(accidental(rootNote + pc, (l + off) % 7)) }
+        if (worst(rootLetter) > 2) (0 until 7).filter { Math.abs(accidental(rootNote, it)) <= 1 && it != rootLetter }
+            .minByOrNull { worst(it) }?.takeIf { worst(it) <= 2 }?.let { rootLetter = it }
+        val spelled = HashMap<Int, String>()
+        for ((pc, off) in shape.letters) spelled[Math.floorMod(rootNote + pc, 12)] = name(rootNote + pc, (rootLetter + off) % 7)
+        val name = spelled[Math.floorMod(rootNote, 12)]!! + shape.suffix
+
+        // roman numeral: accidental against the major scale on the same tonic (minor keys read bIII, bVI, bVII)
         val majorRoot = Theory.degree(Theory.SCALES[0], root, base, slot.degree)
         val acc = Math.floorMod(rootNote - majorRoot + 6, 12) - 6
-        val flats = acc < 0 || prefersFlats(root, homeParent)
-        val name = spell(rootNote, flats) + if (t.id == "quartal") " 4ths" else suffix(iv)
-        val pcs = raw.map { Math.floorMod(it - root, 12) }
-        val homePcs = homeParent.steps.toSet()
-        val outside = pcs.any { it !in homePcs }
         val numer = listOf("I", "II", "III", "IV", "V", "VI", "VII")[slot.degree]
-        val third = iv.firstOrNull { it % 12 == 3 || it % 12 == 4 }
-        val minor = third == 3
-        val dim = minor && iv.any { it % 12 == 6 } && iv.none { it % 12 == 7 }
-        var roman = (if (acc < 0) "♭".repeat(-acc) else "♯".repeat(acc)) + (if (minor) numer.lowercase() else numer)
-        if (dim) roman += if (iv.any { it % 12 == 10 }) "ø" else "°"
-        return Built(voice(raw, slot.voicing), name, roman, slot.source != null && src !== homeParent, outside)
+        var roman = (if (acc < 0) "♭".repeat(-acc) else "♯".repeat(acc)) + (if (shape.third == 3) numer.lowercase() else numer)
+        roman += when {
+            shape.third == 3 && shape.fifth == 6 && shape.sev == 10 -> "ø"
+            shape.third == 3 && shape.fifth == 6 && shape.sev != 11 -> "°"
+            shape.third == 4 && shape.fifth == 8 -> "+"
+            else -> ""
+        }
+        val homePcs = homeParent.steps.toSet()
+        val outside = raw.any { Math.floorMod(it - root, 12) !in homePcs }
+        return Built(voice(raw, slot.voicing), name, roman, slot.source != null && src !== homeParent, outside, rootNote, spelled)
     }
+
+    // ---------------------------------------------------------------- spelling
 
     private val SHARP = listOf("C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B")
     private val FLAT = listOf("C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B")
+    private val LETTERS = listOf("C", "D", "E", "F", "G", "A", "B")
+    private val NATURAL = intArrayOf(0, 2, 4, 5, 7, 9, 11)
+
+    /** Plain name of a pitch class, with sharps or flats. */
     fun spell(n: Int, flats: Boolean) = (if (flats) FLAT else SHARP)[Math.floorMod(n, 12)]
 
-    /** Keys written with flats: F, Bb, Eb, Ab, Db major and the minor-ish keys that share them. */
-    fun prefersFlats(root: Int, scale: Theory.Scale): Boolean {
-        val minorish = scale.steps.size > 2 && scale.steps[2] == 3
-        val rel = if (minorish) Math.floorMod(root + 3, 12) else root
-        return rel in setOf(5, 10, 3, 8, 1)
+    /** Semitones from the natural [letter] (0 = C .. 6 = B) to note [n]: -6..5. */
+    private fun accidental(n: Int, letter: Int) = Math.floorMod(n - NATURAL[letter] + 6, 12) - 6
+
+    /** [n] written on [letter]: E♭, F♯, B♭♭... (falls back to a plain name past a double accidental). */
+    private fun name(n: Int, letter: Int): String {
+        val a = accidental(n, letter)
+        if (a !in -2..2) return spell(n, a < 0)
+        return LETTERS[letter] + (if (a < 0) "♭".repeat(-a) else "♯".repeat(a))
+    }
+
+    /**
+     * How the tonic of [scale] on [root] is written: (letter, accidental). For a black key it is
+     * whichever of the two names writes the scale with fewer accidentals (D♭ major, C♯ minor,
+     * G♯ minor, E♭ minor, F♯ major), and each degree then takes the next letter.
+     */
+    fun tonicSpelling(root: Int, scale: Theory.Scale): Pair<Int, Int> {
+        val sc = parent(scale)
+        val pc = Math.floorMod(root, 12)
+        NATURAL.indexOf(pc).takeIf { it >= 0 }?.let { return it to 0 } // a white key is its own letter
+        val sharp = NATURAL.indexOf(pc - 1); val flat = NATURAL.indexOf(pc + 1)
+        fun score(l: Int) = (0 until 7).sumOf { i -> val x = Math.abs(accidental(root + sc.steps[i], (l + i) % 7)); if (x >= 2) 3 * x else x }
+        val s = score(sharp); val f = score(flat)
+        return if (s < f || (s == f && pc == 6)) sharp to 1 else flat to -1
+    }
+
+    /** Name of the key: "B♭", "C♯", "E♭"... */
+    fun keyName(root: Int, scale: Theory.Scale): String = name(root, tonicSpelling(root, scale).first)
+
+    /** A note written as it belongs to the key: scale notes take their degree's letter, others the key's flats or sharps. */
+    fun spellInKey(n: Int, root: Int, scale: Theory.Scale): String {
+        val sc = parent(scale)
+        val (tl, ta) = tonicSpelling(root, sc)
+        val i = sc.steps.indexOf(Math.floorMod(n - root, 12))
+        if (i >= 0) return name(n, (tl + i) % 7)
+        val flats = ta < 0 || (ta == 0 && (0 until 7).any { accidental(root + sc.steps[it], (tl + it) % 7) < 0 })
+        return spell(n, flats)
     }
 
     /** Re-voice root-position notes. */
@@ -166,63 +232,100 @@ object Chords {
         return a.sorted().map { it.coerceIn(0, 127) }.toIntArray()
     }
 
-    /** Chord symbol from intervals above the root (root position, extensions above the octave). */
-    fun suffix(iv: List<Int>): String {
-        val pcs = iv.map { Math.floorMod(it, 12) }.toSet()
-        val full = iv.toSet()
-        val third = when { 4 in pcs -> 4; 3 in pcs -> 3; else -> 0 }
-        val fifth = when { 7 in pcs -> 7; 6 in pcs && third == 3 -> 6; 8 in pcs && third == 4 && 9 !in pcs -> 8; 6 in pcs -> 6; else -> 0 }
-        val sev = when { 11 in pcs -> 11; 10 in pcs -> 10; else -> 0 }
-        val sixth = 9 in pcs
-        val sus = if (third == 0) when { 5 in pcs -> "sus4"; 2 in pcs -> "sus2"; else -> "" } else ""
-        // pure power chord / quartal stacks
-        if (third == 0 && sev == 0 && !sixth && pcs.all { it == 0 || it == 7 }) return "5"
-        if (third == 0 && sev == 0 && !sixth && pcs.all { it == 0 || it == 6 }) return "5(♭5)"
-        if (third == 3 && fifth == 6 && sev == 0 && sixth) return "°7"
-        if (third == 3 && fifth == 6 && sev == 10) return "m7♭5" + alts(full, pcs, true)
-        if (third == 3 && fifth == 6 && sev == 0) return "dim" + addTones(full, pcs)
-        if (sev == 0) {
-            val q = when { third == 3 -> "m"; third == 4 && fifth == 8 -> "aug"; else -> "" }
-            val f = if (third == 4 && fifth == 6) "(♭5)" else ""
-            val add9 = full.any { it in 13..15 } || (2 in pcs && third != 0)
-            val six = if (sixth) (if (add9 && full.contains(14)) "6/9" else "6") else ""
-            val rest = when {
-                six.isNotEmpty() -> six
-                add9 -> when { 13 in full -> "(add♭9)"; 15 in full && third == 4 -> "(add♯9)"; else -> "add9" }
-                else -> ""
-            }
-            val extra = if (sus.isNotEmpty() && (pcs.contains(2) && pcs.contains(5))) "sus2/4" else sus
-            val elev = if (18 in full || (6 in pcs && third == 0)) "(♯11)" else ""
-            return q + f + (if (q == "m" && rest == "add9") "(add9)" else rest) + extra + elev
-        }
-        // sevenths and extensions
-        val top = when {
-            21 in full || (sixth && sev != 0 && 14 in full) -> 13
-            17 in full -> 11
-            14 in full -> 9
-            else -> 7
-        }
-        val core = when {
-            third == 3 && sev == 11 -> "m(maj$top)"
-            third == 3 -> "m$top"
-            sev == 11 -> "maj$top"
-            else -> "$top"
-        }
-        val aug = if (third == 4 && fifth == 8) "♯5" else ""
-        return (if (aug.isNotEmpty() && sev == 10) "aug$top" else core + aug) + sus + alts(full, pcs, false)
+    // ---------------------------------------------------------------- naming
+
+    /**
+     * What a set of intervals is. [letters]: for each pitch class above the root (0..11), how
+     * many letters above the root it is written (3rd = 2, 5th = 4, 9th = 1...).
+     */
+    class Shape(val suffix: String, val third: Int, val fifth: Int, val sev: Int, val letters: Map<Int, Int>)
+
+    /** Chord symbol suffix from the intervals above the root (root position; 13+ = above the octave). */
+    fun suffix(iv: List<Int>) = analyse(iv).suffix
+
+    /** The usual role (letters above the root) of an interval in a chord shape; [dim7]: 9 semitones is the ♭♭7. */
+    fun defaultLetter(x: Int, dim7: Boolean = false): Int = when (x) {
+        0, 12, 24 -> 0
+        1, 2, 13, 14, 15 -> 1
+        3, 4 -> 2
+        5, 17, 18 -> 3
+        6, 7, 8 -> 4
+        9 -> if (dim7) 6 else 5
+        20, 21 -> 5
+        10, 11 -> 6
+        else -> Math.floorMod(x, 12).let { defaultLetter(it, dim7) }
     }
 
-    private fun alts(full: Set<Int>, pcs: Set<Int>, halfDim: Boolean): String {
-        val a = ArrayList<String>()
-        if (13 in full || (1 in pcs && 13 !in full && !halfDim)) a.add("♭9")
-        if (15 in full && 4 in pcs) a.add("♯9")
-        if (18 in full || (6 in pcs && 7 in pcs)) a.add("♯11")
-        if (20 in full) a.add("♭13")
-        if (halfDim && 14 in full) return "(9)"
-        return a.joinToString("")
-    }
+    /**
+     * Names a chord from its notes and their roles. [iv]: semitones above the root; [offs]: how
+     * many letters above the root each one is (a stack of scale thirds knows this exactly: the
+     * 3rd is 2 letters up, the 9th 1, the 11th 3...). Every note is accounted for in the name:
+     * third (or sus), fifth (perfect, ♭5, ♯5 or none), seventh (7, maj7, or the °7's ♭♭7),
+     * then tensions (♭9 9 ♯9 ♭11 11 ♯11 ♭13 13).
+     */
+    fun analyse(iv: List<Int>, offs: List<Int>? = null): Shape {
+        val o = offs ?: iv.map { defaultLetter(it, iv.contains(9) && iv.contains(6) && iv.contains(3) && !iv.contains(10) && !iv.contains(11)) }
+        // role -> (semitones mod 12, written above the octave?)
+        val role = HashMap<Int, Int>(); val high = HashMap<Int, Boolean>()
+        for ((k, x) in iv.withIndex()) { val l = o[k] % 7; if (l == 0) continue; role[l] = Math.floorMod(x, 12); high[l] = x >= 12 }
+        var third = role[2] ?: 0
+        var fifth = role[4] ?: 0
+        var sev = role[6] ?: 0
+        if (sev == 9 && !(third == 3 && fifth == 6)) { role.remove(6); role[5] = 9; high[5] = false; sev = 0 } // a ♭♭7 outside a °7 is a 6th
+        // no third: a suspension takes its place (4th first, else 2nd)
+        var sus = ""
+        if (third == 0) {
+            role[3]?.let { x -> sus = "sus" + when (x) { 5 -> "4"; 6 -> "♯4"; 4 -> "♭4"; else -> "4?" }; role.remove(3) }
+                ?: role[1]?.let { x -> sus = "sus" + when (x) { 2 -> "2"; 1 -> "♭2"; 3 -> "♯2"; else -> "2?" }; role.remove(1) }
+        }
+        val tens = role.keys.filter { it == 1 || it == 3 || it == 5 }.sorted()
+        val power = third == 0 && sus.isEmpty() && sev == 0 && tens.isEmpty()
+        val letters = HashMap<Int, Int>()
+        for ((k, x) in iv.withIndex()) letters[Math.floorMod(x, 12)] = o[k] % 7
+        if (sev == 0 && role[5] == 9) letters[9] = 5
 
-    private fun addTones(full: Set<Int>, pcs: Set<Int>) = when { 13 in full -> "(add♭9)"; 14 in full -> "(add9)"; else -> "" }
+        val tokens = ArrayList<String>()
+        val dimTriad = third == 3 && fifth == 6 && (sev == 0 || sev == 9)
+        val augTriad = third == 4 && fifth == 8 && sev != 11
+        when {
+            fifth == 6 && !dimTriad -> tokens.add("♭5")
+            fifth == 8 && !augTriad -> tokens.add("♯5")
+            fifth == 0 -> tokens.add("no5")
+            fifth != 7 && fifth != 6 && fifth != 8 -> tokens.add("5?")
+        }
+        if (third == 0 && sus.isEmpty() && !power) tokens.add("no3")
+        if (third != 0 && third != 3 && third != 4) tokens.add("3?")
+
+        val q = when { dimTriad && sev == 9 -> "°"; dimTriad -> "dim"; augTriad -> "aug"; third == 3 -> "m"; else -> "" }
+        val seventh = sev == 10 || sev == 11
+        val t9 = role[1]; val t11 = role[3]; val t13 = role[5]
+        val core: String
+        if (seventh) {
+            val has9 = t9 == 2; val has11 = t11 == 5; val has13 = t13 == 9
+            val top = when { has9 && has13 -> 13; has9 && has11 -> 11; has9 -> 9; else -> 7 }
+            core = when {
+                q == "m" && sev == 11 -> "m(maj$top)"
+                sev == 11 -> "maj$top"
+                else -> "$q$top"
+            } + sus
+            when (t9) { 1 -> tokens.add("♭9"); 3 -> tokens.add("♯9") }
+            when (t11) { 4 -> tokens.add("♭11"); 5 -> if (top != 11) tokens.add("add11"); 6 -> tokens.add("♯11") }
+            when (t13) { 8 -> tokens.add("♭13"); 9 -> if (top != 13) tokens.add("add13") }
+        } else {
+            val six = if (t13 == 9) (if (t9 == 2) "6/9" else "6") else ""
+            core = (if (power) "5" else q + if (sev == 9) "7" else "") + six + sus
+            when (t9) { 1 -> tokens.add("add♭9"); 2 -> if (six != "6/9") tokens.add(if (high[1] == true) "add9" else "add2"); 3 -> tokens.add("add♯9") }
+            when (t11) { 4 -> tokens.add("add♭11"); 5 -> tokens.add(if (high[3] == true) "add11" else "add4"); 6 -> tokens.add("add♯11") }
+            when (t13) { 8 -> tokens.add("add♭13") }
+        }
+        val tail = when {
+            tokens.isEmpty() -> ""
+            tokens.size == 1 && core.isEmpty() && tokens[0].startsWith("add") -> tokens[0] // Cadd9
+            tokens.size == 1 && seventh && !tokens[0].startsWith("add") && !tokens[0].startsWith("no") -> tokens[0] // C7♯9
+            else -> tokens.joinToString(",", "(", ")")
+        }
+        return Shape(core + tail, third, fifth, sev, letters)
+    }
 
     // ---------------------------------------------------------------- palettes
 
@@ -256,8 +359,8 @@ object Chords {
         // the epic minor set, the Neapolitan bII and a harmonic-minor V
         pal("Cinematic", "Minor", s(0, v = 4), s(5, v = 4), s(2, v = 4), s(6, v = 4), s(3, "add9", v = 4), s(4, src = "Harm. Minor", v = 4), s(1, src = "Phrygian", v = 4)),
         pal("Ambient", "Lydian", s(0, "9", v = 4), s(1, "add9", v = 4), s(4, "9", v = 4), s(5, "7", v = 4), s(2, "7", v = 4), s(0, "sus2", v = 4), s(5, "quartal", v = 4)),
-        // Andalusian cadence: i  bVII  bVI  V, with a major I and the bII
-        pal("Flamenco", "Phrygian Dom.", s(0), s(1), s(2, src = "Minor"), s(3), s(5), s(6, src = "Minor"), s(0, "m", "Phrygian")),
+        // Andalusian cadence on the major I: iv  bIII  bII  I (Fm  E♭  D♭  C in C), plus bVI, bVII and a minor i
+        pal("Flamenco", "Phrygian Dom.", s(0), s(1), s(2, src = "Minor"), s(3), s(5, src = "Phrygian"), s(6, src = "Minor"), s(0, "m", "Phrygian")),
     )
 
     // ---------------------------------------------------------------- the current palette & the user's library

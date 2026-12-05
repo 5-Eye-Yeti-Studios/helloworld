@@ -101,8 +101,8 @@ class ChordColumn(ctx: Context) : LinearLayout(ctx) {
     init {
         orientation = VERTICAL
         val h = Ui.dpi(ctx, 40f)
-        val key = Stepper(ctx, "Key", { Theory.NOTE_NAMES[Key.root] }) { Key.root = Key.root + it }
-        val oct = Stepper(ctx, "Octave", { Theory.noteNameOct(Key.base + Key.root) }) { Key.octave = Key.octave + it }
+        val key = Stepper(ctx, "Key", { Chords.keyName(Key.root, Key.scale) }) { Key.root = Key.root + it }
+        val oct = Stepper(ctx, "Octave", { Chords.keyName(Key.root, Key.scale) + (Math.floorDiv(Key.base + Key.root, 12) - 1) }) { Key.octave = Key.octave + it }
         val scale = Stepper(ctx, "Scale", { Key.scale.name }) { Key.scaleIndex = Key.scaleIndex + it }
         steppers = listOf(key, oct, scale)
         val top = Ui.row(ctx)
@@ -356,7 +356,7 @@ class StrumPad(ctx: Context, private val chords: ChordButtons) : View(ctx), Engi
             Hud.cut(c, r, 12 * d, p)
             txt.color = if (on) Ui.BG else Ui.TEXT
             txt.textSize = 16 * d
-            val nm = Chords.spell(note, Chords.prefersFlats(Key.root, Chords.parent(Key.scale)))
+            val nm = Chords.spellInKey(note, Key.root, Key.scale)
             val fit = tw * 0.8f / max(1f, txt.measureText(nm))
             if (fit < 1f) txt.textSize *= max(fit, 0.55f)
             c.drawText(nm, r.centerX(), r.centerY() - 1 * d, txt)
@@ -393,7 +393,7 @@ class StrumPad(ctx: Context, private val chords: ChordButtons) : View(ctx), Engi
             }
             if (amp > 0) c.drawCircle(x, h / 2, 6 * d, glow)
             txt.textSize = 10 * d; txt.color = col
-            c.drawText(Chords.spell(s[i], Chords.prefersFlats(Key.root, Chords.parent(Key.scale))), x, h - 8 * d, txt)
+            c.drawText(Key.built(strumDegree ?: 0).spell(s[i]), x, h - 8 * d, txt)
         }
     }
 
@@ -534,7 +534,7 @@ class SeqGrid(ctx: Context) : View(ctx) {
         lab.textSize = 11 * d
         for (row in 0 until rowsN) {
             val ty = 4 * d + row * rh
-            val name = when { row < 8 -> Theory.noteName(s.noteFor(7 - row)); row == 8 -> "Acc"; else -> "Slide" }
+            val name = when { row < 8 -> Chords.spellInKey(s.noteFor(7 - row), Key.root, Key.scale); row == 8 -> "Acc"; else -> "Slide" }
             lab.color = when { row < 8 -> noteColor(s.noteFor(7 - row)); row == 8 -> Ui.ORANGE; else -> Ui.CYAN }
             c.drawText(name, 8 * d, ty + rh / 2 + 4 * d, lab)
             for (k in 0 until 16) {

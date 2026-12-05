@@ -56,8 +56,13 @@ Palettes follow the key: change the Key or Scale and every chord moves with it.
 * **Saving:** use **💾 Save this palette as…**. Palettes are stored as JSON in `Chord Palettes` in the
   app's folder.
 * The **7th** switch still works: it turns triads into 7ths, sus4 into 7sus4 and add9 into 9.
+* **Names you can trust:** every chord is named from what each note *is* (3rd, 5th, 7th, 9th…), so the
+  name always spells exactly the notes that sound. An in-key "sus2" in Phrygian is C–D♭–G, so it reads
+  **Csus♭2**, not C. Notes are spelled the way the key writes them (E♭ major, not D♯; G♯ in E major;
+  B♭♭ in C°7). A test checks every chord the app can make, about 800,000 of them, against an independent
+  chord-symbol reader.
 
-The app runs full screen. Swipe in from the edge of the screen to bring back the Android bars for a moment.
+The app runs full screen and stays in landscape. Swipe in from the edge of the screen to bring back the Android bars for a moment.
 
 ## Audio quality and latency
 

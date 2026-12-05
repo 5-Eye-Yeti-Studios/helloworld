@@ -56,8 +56,7 @@ object ChordPaletteUi {
             val b = Chords.build(work, Key.root, Key.base, Key.scale, Key.seventh)
             val home = Chords.parent(Key.scale)
             col.addView(Ui.text(ctx, "Slot ${index + 1}   ${b.roman}   ${b.name}", 20f, Ui.TEXT, true))
-            val flats = b.name.contains('♭') || Chords.prefersFlats(Key.root, Chords.parent(Key.scale))
-            col.addView(Ui.text(ctx, b.notes.joinToString("  ") { Chords.spell(it, flats) + (Math.floorDiv(it, 12) - 1) } +
+            col.addView(Ui.text(ctx, b.notes.joinToString("  ") { b.spell(it) + (Math.floorDiv(it, 12) - 1) } +
                 (if (b.borrowed) "   ·  borrowed from ${work.source}" else "") + (if (b.outside && !b.borrowed) "   ·  colour notes outside the scale" else ""),
                 12f, if (b.borrowed) Ui.YELLOW else Ui.DIM))
 

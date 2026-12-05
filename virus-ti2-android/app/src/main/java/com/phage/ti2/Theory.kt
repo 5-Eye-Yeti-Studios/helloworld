@@ -33,28 +33,11 @@ object Theory {
 
     class Chord(val degree: Int, val notes: IntArray, val name: String, val roman: String)
 
-    /** Chord built by stacking scale thirds on a degree. */
+    /** Chord built by stacking scale thirds on a degree (named by the same rules as the chord palettes). */
     fun chord(scale: Scale, root: Int, base: Int, degree: Int, seventh: Boolean): Chord {
-        val tones = if (seventh) 4 else 3
-        val notes = IntArray(tones) { degree(scale, root, base, degree + it * 2) }
-        val third = notes[1] - notes[0]
-        val fifth = notes[2] - notes[0]
-        val quality = when {
-            third == 4 && fifth == 7 -> ""
-            third == 3 && fifth == 7 -> "m"
-            third == 3 && fifth == 6 -> "dim"
-            third == 4 && fifth == 8 -> "aug"
-            third == 5 -> "sus4"
-            third == 2 -> "sus2"
-            else -> ""
-        }
-        val sev = if (seventh) when (notes[3] - notes[0]) { 11 -> "maj7"; 10 -> "7"; 9 -> "6"; else -> "7" } else ""
-        val name = noteName(notes[0]) + (if (quality == "m" && sev == "maj7") "m" else quality) + sev
-        val numerals = listOf("I", "II", "III", "IV", "V", "VI", "VII")
-        var roman = numerals[degree % 7]
-        if (quality == "m" || quality == "dim") roman = roman.lowercase()
-        if (quality == "dim") roman += "°"
-        return Chord(degree, notes, name, roman)
+        val d = Math.floorMod(degree, 7)
+        val b = Chords.build(Chords.Slot(d), root, base + Math.floorDiv(degree, 7) * 12, scale, seventh)
+        return Chord(degree, b.notes, b.name, b.roman)
     }
 }
 
