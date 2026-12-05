@@ -78,6 +78,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         MidiMap.init(this)
         Studio.init(this)
         app.foxbox.notes.Notes.init(this)
+        app.foxbox.pocket.art.RigLibrary.init(filesDir)
+        app.foxbox.pocket.art.PropLibrary.init(filesDir)
         app.foxbox.radio.Radio.init(this)
         app.foxbox.kit.Export.init(this)
         app.foxbox.kit.Export.handler = { kind, name, mime, bytes -> ProjectStore.export(null, kind, name, mime, bytes) }
@@ -152,6 +154,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     override fun onStart() { super.onStart(); Audio.start(); immersive() }
     override fun onStop() {
         if (projectOpen) Studio.save(true)
+        // keep the drawing safe if the app is put away mid-drawing
+        sketchView?.let { v -> boardSketch?.let { savePicture(v, it) } }
         if (!Studio.taping && !Studio.audioRecording) Audio.stop()
         super.onStop()
     }
@@ -219,13 +223,14 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         if (restorePending && newConfig.orientation != android.content.res.Configuration.ORIENTATION_PORTRAIT) restoreViews()
     }
     private var orientationBefore = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-    private var sketchView: app.foxbox.notes.SketchEditor? = null
+    private var sketchView: app.foxbox.pocket.art.ArtBoard? = null
+    private var boardSketch: app.foxbox.notes.Notes.Sketch? = null
     private val content get() = findViewById<android.widget.FrameLayout>(android.R.id.content)
 
     /** The radio and notebook keys, in the top right corner of the screen just shown (setContentView took the last ones away). */
     private var topKeys: app.foxbox.ui.TopKeys? = null
     private fun addTopKeys() {
-        notebook = null; sketchView = null; hiddenViews = emptyList(); restorePending = false
+        notebook = null; sketchView = null; boardSketch = null; hiddenViews = emptyList(); restorePending = false
         val k = app.foxbox.ui.TopKeys(this, { app.foxbox.radio.RadioPanel.show(this, this) }) { if (notebook != null) closeNotebook() else openNotebook() }
         k.radioOn = app.foxbox.radio.Radio.playing; k.radioRec = app.foxbox.radio.Radio.recording
         app.foxbox.radio.Radio.onChange = { runOnUiThread { topKeys?.radioOn = app.foxbox.radio.Radio.playing; topKeys?.radioRec = app.foxbox.radio.Radio.recording } }
@@ -246,6 +251,11 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         if (notebook != null) return
         val nb = app.foxbox.notes.NotebookView(this, { closeNotebook() }) { s -> openSketch(s) }
         notebook = nb
+        // pictures and drawing boards, from the memo-book menu
+        nb.extraMenu = { d ->
+            d.item("Insert a picture on this page…", app.foxbox.ui.Snes.GREEN) { insertPicture() }
+            d.item("New drawing board…", app.foxbox.ui.Snes.YELLOW) { newBoard() }
+        }
         // the screen underneath steps aside (so it isn't laid out upright while the notebook is open)
         hiddenViews = (0 until content.childCount).map { content.getChildAt(it) }.filter { it.visibility == View.VISIBLE && it !== topKeys }
         hiddenViews.forEach { it.visibility = View.GONE }
@@ -256,25 +266,148 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         topKeys?.let { it.visibility = View.VISIBLE; it.bringToFront(); it.notebookOpen = true }
     }
 
-    private fun openSketch(s: app.foxbox.notes.Notes.Sketch) {
+    // ---- the drawing board (the same 2D board as 5IY Pocket: layers, pictures, selections, frames and
+    // onion skin, playback, export; rigs, 3D models, faces and voice-overs stay in Pocket)
+
+    private fun artDir(id: String) = java.io.File(filesDir, "art/$id")
+
+    private fun openSketch(s: app.foxbox.notes.Notes.Sketch, setup: ((app.foxbox.pocket.art.ArtDoc) -> Unit)? = null, then: ((app.foxbox.pocket.art.ArtBoard) -> Unit)? = null) {
         if (sketchView != null) return
-        val v = app.foxbox.notes.SketchEditor(this, s) {
-            sketchView?.let { content.removeView(it) }
-            sketchView = null
-            // back on the page (upright again), showing what was just drawn
-            if (notebook != null) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            notebook?.refresh()
+        val doc = app.foxbox.pocket.art.ArtDoc(artDir(s.id))
+        if (!doc.load()) {
+            // a sketch drawn on the notebook's first drawing board comes across with its strokes
+            app.foxbox.notes.Notes.sketchData(s.id)?.let { if (!it.optBoolean("art")) doc.importOldSketch(it) }
+            if (doc.layers.isEmpty()) { doc.w = if (s.tall) 1500 else if (s.square) 1600 else 2000; doc.h = if (s.tall) 2000 else if (s.square) 1600 else 1500 }
+            setup?.invoke(doc)
         }
-        sketchView = v
+        val v = app.foxbox.pocket.art.ArtBoard(this, doc, object : app.foxbox.pocket.art.ArtBoard.Host {
+            override fun pickImage(then: (android.graphics.Bitmap) -> Unit) = this@MainActivity.pickImage(then)
+            override fun closed() = closeBoard()
+            override val rigs: Boolean get() = false
+        })
+        sketchView = v; boardSketch = s
         // the drawing board turns with the phone, whichever way suits the picture
         requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
         addContentView(v, android.widget.FrameLayout.LayoutParams(-1, -1))
         topKeys?.bringToFront()
+        then?.invoke(v)
+    }
+
+    private fun closeBoard() {
+        val v = sketchView ?: return
+        val s = boardSketch ?: return
+        savePicture(v, s)
+        v.release()
+        content.removeView(v); sketchView = null; boardSketch = null
+        // back on the page (upright again), showing what was just drawn
+        if (notebook != null) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        notebook?.refresh()
+    }
+
+    /** Saves the drawing, and the picture the page shows (fitted into the window's shape); an animation plays on the page. */
+    private fun savePicture(v: app.foxbox.pocket.art.ArtBoard, s: app.foxbox.notes.Notes.Sketch) {
+        val pic = runCatching { v.saveNow() }.getOrNull() ?: return
+        val out = letterbox(pic, 1200, s)
+        pic.recycle()
+        app.foxbox.notes.Notes.saveSketch(s.id, org.json.JSONObject().put("art", true), out)
+        if (v.doc.frames < 2) { app.foxbox.notes.Notes.clearAnimation(s.id); return }
+        Thread {
+            runCatching {
+                // its own copy of the drawing (just saved), so it never shares paints with the open board
+                val doc = app.foxbox.pocket.art.ArtDoc(artDir(s.id)).takeIf { it.load() } ?: return@runCatching
+                val step = (doc.frames + 95) / 96
+                val pw = 360
+                val scale = minOf(1f, pw * 1.5f / maxOf(doc.w, doc.h))
+                val frames = (0 until doc.frames step step).map { f ->
+                    val b = app.foxbox.pocket.art.Exporter.frame(doc, f, scale, transparent = false)
+                    letterbox(b, pw, s).also { b.recycle() }
+                }
+                app.foxbox.notes.Notes.saveAnimation(s.id, frames, doc.fps / step.toFloat())
+                runOnUiThread { notebook?.invalidate() }
+            }
+        }.start()
+    }
+
+    private fun letterbox(pic: android.graphics.Bitmap, ww: Int, s: app.foxbox.notes.Notes.Sketch): android.graphics.Bitmap {
+        val wh = (ww * s.ratio).toInt()
+        val out = android.graphics.Bitmap.createBitmap(ww, wh, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(out); c.drawColor(android.graphics.Color.WHITE)
+        val k = minOf(ww / pic.width.toFloat(), wh / pic.height.toFloat())
+        val dw = pic.width * k; val dh = pic.height * k
+        c.drawBitmap(pic, null, android.graphics.RectF((ww - dw) / 2, (wh - dh) / 2, (ww + dw) / 2, (wh + dh) / 2), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
+
+    /** The window shape for a picture `w` × `h`: (square, tall). */
+    private fun shapeFor(w: Int, h: Int): Pair<Boolean, Boolean> {
+        val tall = h > w * 1.15f
+        return Pair(!tall && w < h * 1.15f, tall)
+    }
+
+    /** A picture from the phone, onto a new window on the page, ready to size and place. */
+    private fun insertPicture() = pickImage { bmp ->
+        val nb = notebook ?: return@pickImage
+        val (sq, tl) = shapeFor(bmp.width, bmp.height)
+        val s = nb.placeWindow(square = sq, tall = tl)
+        openSketch(s, setup = { doc ->
+            val k = minOf(1f, 2400f / maxOf(bmp.width, bmp.height))
+            doc.w = maxOf(16, (bmp.width * k).toInt()); doc.h = maxOf(16, (bmp.height * k).toInt()); doc.title = "Picture"
+        }) { it.beginPlace(bmp) }
+    }
+
+    private fun newBoard() {
+        val kinds = listOf("Sketch", "4K animation (3840 × 2160, frames)", "4K asset (see-through, sized for a 4K project)")
+        SnesDialog.choose(this, "New drawing board", kinds) { k ->
+            val presets: List<Pair<String, Pair<Int, Int>>> = when (k) {
+                0 -> listOf("Landscape 4:3 (2000 × 1500)" to (2000 to 1500), "Portrait 3:4 (1500 × 2000)" to (1500 to 2000), "Square (1600 × 1600)" to (1600 to 1600),
+                    "Wide 16:9 (1920 × 1080)" to (1920 to 1080), "Tall 9:16 (1080 × 1920)" to (1080 to 1920), "Photo 3:2 (2400 × 1600)" to (2400 to 1600))
+                1 -> listOf("4K frame (3840 × 2160)" to (3840 to 2160))
+                else -> listOf("Character, full height (1080 × 2160)" to (1080 to 2160), "Character, half height (540 × 1080)" to (540 to 1080),
+                    "Prop (1024 × 1024)" to (1024 to 1024), "Wide prop (2048 × 1024)" to (2048 to 1024), "Icon or UI piece (512 × 512)" to (512 to 512),
+                    "Full 4K background (3840 × 2160)" to (3840 to 2160))
+            }
+            fun make(i: Int) {
+                val (w, h) = presets[i].second
+                val nb = notebook ?: return
+                val (sq, tl) = shapeFor(w, h)
+                val s = nb.placeWindow(square = sq, tall = tl)
+                openSketch(s, setup = { doc ->
+                    doc.w = w; doc.h = h
+                    doc.kind = when (k) { 0 -> app.foxbox.pocket.art.ArtDoc.KIND_SKETCH; 1 -> app.foxbox.pocket.art.ArtDoc.KIND_4K_FRAME; else -> app.foxbox.pocket.art.ArtDoc.KIND_4K_ASSET }
+                    doc.bg = if (k == 2) 0 else android.graphics.Color.WHITE
+                    doc.title = when (k) { 0 -> "Sketch"; 1 -> "4K animation"; else -> "4K asset" }
+                })
+            }
+            if (presets.size == 1) make(0) else SnesDialog.choose(this, "Size", presets.map { it.first }) { make(it) }
+        }
+    }
+
+    // ---- choosing a picture from the phone (decoded upright, at most 4096 px across, plain 8-bit colour)
+    private var pickedImage: ((android.graphics.Bitmap) -> Unit)? = null
+    private fun pickImage(then: (android.graphics.Bitmap) -> Unit) { pickedImage = then; openDocument(REQ_IMAGE, "image/*") }
+    private fun imagePicked(uri: Uri) {
+        val then = pickedImage ?: return
+        pickedImage = null
+        Thread {
+            val bmp = runCatching {
+                val src = android.graphics.ImageDecoder.createSource(contentResolver, uri)
+                val b = android.graphics.ImageDecoder.decodeBitmap(src) { dec, info, _ ->
+                    dec.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    val w = info.size.width; val h = info.size.height
+                    val k = minOf(1f, 4096f / maxOf(w, h))
+                    if (k < 1f) dec.setTargetSize(maxOf(1, (w * k).toInt()), maxOf(1, (h * k).toInt()))
+                }
+                if (b.config == android.graphics.Bitmap.Config.ARGB_8888) b else b.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+            }.getOrNull()
+            runOnUiThread {
+                if (bmp == null) android.widget.Toast.makeText(this, "Couldn't open that picture", android.widget.Toast.LENGTH_SHORT).show() else then(bmp)
+            }
+        }.start()
     }
 
     /** Back (or Close): the sketch first, then the notebook. True if something closed. */
     private fun closeNotebook(): Boolean {
-        sketchView?.let { it.close(); return true }
+        sketchView?.let { it.back(); return true }
         val nb = notebook ?: return false
         (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(nb.windowToken, 0)
         content.removeView(nb)
@@ -997,6 +1130,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) return
         when (requestCode) {
+            REQ_IMAGE -> imagePicked(uri)
             REQ_FILE -> {
                 val target = pickFor ?: return
                 Studio.message("Loading…")
@@ -1112,5 +1246,6 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         private const val REQ_AMP = 30
         private const val REQ_CAB = 31
         private const val REQ_ANALYZE = 32
+        private const val REQ_IMAGE = 33
     }
 }

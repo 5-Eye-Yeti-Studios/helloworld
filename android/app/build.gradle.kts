@@ -69,6 +69,8 @@ dependencies {
     implementation(project(":shared"))
     // The interface kit, the radio and the notebook (shared with 5IY Pocket and the game).
     implementation(project(":kit"))
+    // the drawing board (pictures, lasso, layers, frame-by-frame animation) for the notebook's sketches
+    implementation(project(":board"))
     // Jamming over the internet: the WebSocket to the relay.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }

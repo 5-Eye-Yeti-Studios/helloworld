@@ -61,4 +61,6 @@ dependencies {
     implementation(project(":kit"))
     // 2D rigs (made from 3D models in 5IY Builder): the format, posing, keys and the mannequin
     implementation(project(":rig"))
+    // the drawing board (pictures, lasso, layers, frame-by-frame animation) for the notebook's sketches
+    implementation(project(":board"))
 }

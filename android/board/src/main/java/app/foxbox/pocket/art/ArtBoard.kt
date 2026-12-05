@@ -72,7 +72,12 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         fun askMic(then: (Boolean) -> Unit) { then(false) }
         /** Let the person choose any file (read in place, however big); `then` gets where it is and its name. */
         fun pickFile(then: (android.net.Uri, String) -> Unit) {}
+        /** Rigs, 3D models, faces and voice-overs (5IY Pocket). The music app's notebook leaves them out. */
+        val rigs: Boolean get() = true
     }
+
+    /** The tools on the rail (the rig tool only where rigs are offered). */
+    private val shownTools: List<Int> get() = Tool.NAMES.indices.filter { host.rigs || it != Tool.RIG }
 
     private val d = Px.dp(1f)
     private var frame = 0
@@ -209,9 +214,10 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             panel.set(w - 170 * d, topBar.bottom, w, h)
             board.set(rail.right, topBar.bottom, panel.left, h - tlH)
             tl.set(rail.right, h - tlH, panel.left, h)
-            val rows = (Tool.NAMES.size + 1) / 2
+            val rows = (shownTools.size + 1) / 2
             val th = (rail.height() - 8 * d) / rows
-            toolRects.forEachIndexed { i, r -> val col = i % 2; val row = i / 2; r.set(rail.left + 4 * d + col * 52 * d, rail.top + 4 * d + row * th, rail.left + 4 * d + col * 52 * d + 50 * d, rail.top + 4 * d + (row + 1) * th - 3 * d) }
+            toolRects.forEach { it.setEmpty() }
+            shownTools.forEachIndexed { i, ti -> val r = toolRects[ti]; val col = i % 2; val row = i / 2; r.set(rail.left + 4 * d + col * 52 * d, rail.top + 4 * d + row * th, rail.left + 4 * d + col * 52 * d + 50 * d, rail.top + 4 * d + (row + 1) * th - 3 * d) }
             var y = panel.top + 10 * d
             bColor.set(panel.left + 10 * d, y, panel.right - 10 * d, y + 40 * d); y += 50 * d
             val sw = (panel.width() - 20 * d) / 6
@@ -227,9 +233,10 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
             panel.set(0f, rail.top - ctrlH, w, rail.top)
             tl.set(0f, panel.top - tlH, w, panel.top)
             board.set(0f, topBar.bottom, w, tl.top)
-            val per = (Tool.NAMES.size + 1) / 2
+            val per = (shownTools.size + 1) / 2
             val tw = w / per
-            toolRects.forEachIndexed { i, r -> val row = i / per; val col = i % per; r.set(col * tw + 2 * d, rail.top + 4 * d + row * 46 * d, (col + 1) * tw - 2 * d, rail.top + 4 * d + row * 46 * d + 42 * d) }
+            toolRects.forEach { it.setEmpty() }
+            shownTools.forEachIndexed { i, ti -> val r = toolRects[ti]; val row = i / per; val col = i % per; r.set(col * tw + 2 * d, rail.top + 4 * d + row * 46 * d, (col + 1) * tw - 2 * d, rail.top + 4 * d + row * 46 * d + 42 * d) }
             bColor.set(panel.left + 10 * d, panel.top + 10 * d, panel.left + 70 * d, panel.top + 70 * d)
             val sw = (w * 0.45f) / 6
             swatchRects.forEachIndexed { i, r -> val cx = panel.left + 80 * d + (i % 6) * sw; val cy = panel.top + 8 * d + (i / 6) * sw; r.set(cx + 2 * d, cy + 2 * d, cx + sw - 2 * d, cy + sw - 2 * d) }
@@ -414,7 +421,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
         key(c, bZoom, if (abs(z - 1f) < 0.05f) "Fit" else "${if (z >= 10) z.toInt().toString() else "%.1f".format(z)}×")
         key(c, bLayers, "Layer ${active + 1}/${doc.layers.size}", true, Snes.PURPLE)
         key(c, bMore, "☰", false)
-        toolRects.forEachIndexed { i, r -> key(c, r, Tool.NAMES[i], i == tool, when (i) { Tool.ERASER -> Snes.RED; Tool.LASSO, Tool.MAGIC -> 0xFF2E86C1.toInt(); else -> Snes.PURPLE }) }
+        toolRects.forEachIndexed { i, r -> if (!r.isEmpty) key(c, r, Tool.NAMES[i], i == tool, when (i) { Tool.ERASER -> Snes.RED; Tool.LASSO, Tool.MAGIC -> 0xFF2E86C1.toInt(); else -> Snes.PURPLE }) }
         // colour (not while a rig's joint is picked: its sliders take the room)
         if (!jointPanel()) {
             p.color = Snes.INK; c.drawRoundRect(bColor, 6 * d, 6 * d, p)
@@ -1084,7 +1091,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     private fun moreMenu() {
         val dlg = SnesDialog(a, doc.title)
         dlg.item("Bring in a picture…", Snes.GREEN) { host.pickImage { beginPlace(it) } }
-        dlg.item("Bring in a rig (a character to pose)…", Snes.GREEN) { rigStart() }
+        if (host.rigs) dlg.item("Bring in a rig (a character to pose)…", Snes.GREEN) { rigStart() }
         dlg.item("Canvas size and shape…", Snes.YELLOW) { canvasMenu() }
         dlg.item("Paper: ${bgName()}", Snes.PURPLE) { bgMenu() }
         dlg.item(if (timeline) "Hide the animation timeline" else "Animate (frames, onion skin, playback)", Snes.accent(1)) { timeline = !timeline; arrange(width.toFloat(), height.toFloat()); invalidate() }
