@@ -91,6 +91,14 @@ class Transport {
         tick = 0.0; playing = true; changed()
     }
 
+    /** Clicks while counting in to a pad recording (see [countIn]). */
+    @Volatile private var padCount = false
+    /** Start from stopped with four clicks first (a bar), e.g. before recording pads into a pattern. Does nothing if playing. */
+    fun countIn() {
+        if (playing) return
+        tick = -Ticks.BAR.toDouble(); playing = true; padCount = true; changed()
+    }
+
     // ---------------------------------------------------------------- the Fire Escape (arrangement)
 
     /** The arrangement being played (the Fire Escape is open), or null. Set through the host's post. */
@@ -350,7 +358,8 @@ class Transport {
     private fun step(s: Long) {
         // the Studio's sequencers (step patterns, drum patterns) stay quiet while the Fire Escape plays the song
         if (s >= 0 && arrangement == null) for (i in engines.indices) engines[i].onStep(s)
-        val counting = audioRec == Rec.ARMED || rec == Rec.ARMED || (sampRec == Rec.ARMED && s < 0) || chopRec == Rec.ARMED
+        if (s >= 0) padCount = false
+        val counting = audioRec == Rec.ARMED || rec == Rec.ARMED || (sampRec == Rec.ARMED && s < 0) || chopRec == Rec.ARMED || (padCount && s < 0)
         if ((counting || (metronome && (rec != Rec.OFF || audioRec != Rec.OFF || clickAlways))) && Math.floorMod(s, 4L) == 0L) click(clickAccent && Math.floorMod(s, 16L) == 0L)
     }
 

@@ -323,7 +323,10 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         strip.addView(Btn(context, "Presets", accent).apply { onClick = { host.presetMenu(e.id) } }, lp(WRAP, Px.dp(44)).apply { rightMargin = Px.dp(6) })
         var k = 0
         e.p.sections.forEach { (name, params) ->
-            if (name == "XY Pad" || name.startsWith("Pad ") || (e === Audio.minds && name in app.foxbox.engines.Minds.DRUMS)) return@forEach
+            // the drum blocks show only the whole kit's settings and effects here; each drum or instrument
+            // has its own Sound design window on the page
+            if (name == "XY Pad" || name.startsWith("Pad ") || (e === Audio.minds && name in app.foxbox.engines.Minds.DRUMS) ||
+                (e.id == "hollows" && name.startsWith("Instrument "))) return@forEach
             val col = Snes.accent(k++)
             val panel = Panel(context, name, accent = col)
             val flow = Flow(context)

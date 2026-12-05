@@ -42,6 +42,7 @@ class MindsPage(c: Context, @Suppress("unused") private val host: Host? = null) 
         latchBtn.onClick = { minds.latch.set(if (minds.latch.on) 0f else 1f); Studio.save(); refresh() }
         side.addView(row(c, onBtn, latchBtn).apply { onBtn.layoutParams = lp(0, Px.dp(44), 1f); latchBtn.layoutParams = lp(Px.dp(76), Px.dp(44)) }, lp(MATCH, WRAP))
         side.addView(row(c, Knob(c, minds.generative, Pal.ORANGE, classic = true), btns).apply { btns.layoutParams = lp(0, WRAP, 1f) }, lp(MATCH, WRAP))
+        side.addView(row(c, Knob(c, minds.volume, Pal.ORANGE, classic = true), Knob(c, minds.swing, Pal.AQUA, classic = true)), lp(MATCH, WRAP))
         side.addView(drumPanel, lp(MATCH, 0, 1f))
         addView(side, lp(Px.dp(250), MATCH))
         onStudio { refresh() }
@@ -62,13 +63,7 @@ class MindsPage(c: Context, @Suppress("unused") private val host: Host? = null) 
         builtFor = selected
         drumPanel.removeAllViews()
         drumPanel.addView(Btn(context, "▶ " + Minds.DRUMS[selected], Pal.ORANGE).apply { on = true; onClick = { hit(selected) } }, lp(MATCH, Px.dp(40)))
-        drumPanel.addView(Btn(context, "Sound design…", Snes.PURPLE).apply { onClick = { chooseThenShape() } }, lp(MATCH, Px.dp(48)).apply { topMargin = Px.dp(6) })
-    }
-
-    /** Sound design asks which drum first (or the whole kit), so there's no scrolling along tabs to find it. */
-    private fun chooseThenShape() {
-        val a = context as? android.app.Activity ?: return
-        SnesDialog.choose(a, "Which drum?", Minds.DRUMS + "Whole kit (envelope, filter, crush)", selected) { k -> soundPopup(k) }
+        drumPanel.addView(Btn(context, "Sound design…", Snes.PURPLE).apply { onClick = { soundPopup(selected) } }, lp(MATCH, Px.dp(48)).apply { topMargin = Px.dp(6) })
     }
 
     /**

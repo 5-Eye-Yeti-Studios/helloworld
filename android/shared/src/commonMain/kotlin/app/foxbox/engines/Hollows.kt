@@ -273,6 +273,21 @@ class Hollows : Engine("hollows", "Hollows") {
     val fxEchoFb = p.num("fxEchoFb", "Echo Repeats", 0f, 0.9f, 0.4f, Fmt.PCT)
     /** Fewer samples and fewer bits: from a little grit to a broken toy. */
     val fxCrush = p.num("fxCrush", "Crusher", 0f, 1f, 0f, Fmt.PCT)
+    /** Grabs a slice of the beat and repeats it: further up, shorter slices (1/8 down to 1/64). */
+    val fxStutter = p.num("fxStutter", "Stutter", 0f, 1f, 0f, Fmt.PCT)
+    /** Ring modulation: a metallic, bell-like clang on everything. */
+    val fxRing = p.num("fxRing", "Ring Mod", 0f, 1f, 0f, Fmt.PCT)
+    val fxRingFreq = p.num("fxRingFreq", "Ring Mod Pitch", 30f, 3000f, 440f, Fmt.HZ, exp = true)
+    /** Volume and pan wobbling in time with the song (1/2 bar down to 1/16). */
+    val fxWobble = p.num("fxWobble", "Wobble", 0f, 1f, 0f, Fmt.PCT)
+    val fxWobbleRate = p.num("fxWobbleRate", "Wobble Rate", 0f, 1f, 0.5f)
+    /** Squashes the kit together: quiet tails come up, hits flatten out. */
+    val fxSquash = p.num("fxSquash", "Squash", 0f, 1f, 0f, Fmt.PCT)
+    /** Stereo width: 0 mono, 50% as it is, 100% extra wide. */
+    val fxWidth = p.num("fxWidth", "Width", 0f, 1f, 0.5f, Fmt.PCT)
+    private val stutL = FloatArray(1 shl 17); private val stutR = FloatArray(1 shl 17)
+    private var stutOn = false; private var stutFill = 0; private var stutPos = 0; private var stutLen = 0
+    private var ringPh = 0f; private var wobPh = 0.0; private var squashEnv = 0f
     private val fxL = Svf(); private val fxR = Svf()
     private val echoL = FloatArray(1 shl 17); private val echoR = FloatArray(1 shl 17); private var echoW = 0
     private var echoD = 0f
@@ -293,8 +308,27 @@ class Hollows : Engine("hollows", "Hollows") {
         val want = (beat * divs[(v(fxEchoTime) * (divs.size - 0.001f)).toInt()]).coerceIn(16f, echoL.size - 4f)
         val cr = v(fxCrush)
         val hold = 1f + cr * cr * 24f; val levels = 2f.pow(16f - cr * 12.5f)
+        val st = v(fxStutter)
+        val sliceBeats = floatArrayOf(0.5f, 0.25f, 0.125f, 0.0625f)
+        val sliceLen = (beat * sliceBeats[(st * 3.999f).toInt().coerceIn(0, 3)]).toInt().coerceIn(64, stutL.size - 1)
+        if (st < 0.02f) stutOn = false else if (!stutOn) { stutOn = true; stutFill = 0; stutPos = 0; stutLen = sliceLen } else stutLen = sliceLen
+        val rm = v(fxRing); val rInc = TAU * v(fxRingFreq) / SRF
+        val wob = v(fxWobble); val wDivs = doubleArrayOf(2.0, 1.0, 0.5, 0.25)
+        val wInc = 1.0 / (beat * wDivs[(v(fxWobbleRate) * 3.999f).toInt().coerceIn(0, 3)])
+        val sq = v(fxSquash); val width = v(fxWidth) * 2f
+        val atk = 0.01f; val rel = 1f - exp(-1f / (0.12f * SRF))
         for (k in 0 until n) {
             var a = from[k]; var b = fromR[k]
+            if (stutOn) {
+                if (stutFill < stutLen) { stutL[stutFill] = a; stutR[stutFill] = b; stutFill++ }
+                else {
+                    val i = stutPos % stutLen
+                    // a short fade at each end of the slice, so the repeats don't click
+                    val e = min(1f, min(i, stutLen - 1 - i) / 48f)
+                    a = stutL[i] * e; b = stutR[i] * e
+                    stutPos = (stutPos + 1) % stutLen
+                }
+            }
             filtMix += (target - filtMix) * 0.002f
             if (filtMix > 0.0005f) {
                 val lo = f < 0f
@@ -306,6 +340,18 @@ class Hollows : Engine("hollows", "Hollows") {
                 if (crushHold >= hold) { crushHold -= hold; crushL = (a * levels).roundToInt() / levels; crushR = (b * levels).roundToInt() / levels }
                 a += (crushL - a) * min(1f, cr * 3f); b += (crushR - b) * min(1f, cr * 3f)
             }
+            if (rm > 0.005f) { val m = sin(ringPh); ringPh += rInc; if (ringPh > TAU) ringPh -= TAU; a += (a * m - a) * rm; b += (b * m - b) * rm }
+            if (wob > 0.005f) {
+                val lfo = sin((wobPh * TAU).toFloat()); wobPh += wInc; if (wobPh >= 1.0) wobPh -= 1.0
+                a *= 1f - wob * (0.5f + 0.5f * lfo); b *= 1f - wob * (0.5f - 0.5f * lfo)
+            }
+            if (sq > 0.005f) {
+                val lvl = max(abs(a), abs(b))
+                squashEnv += (lvl - squashEnv) * (if (lvl > squashEnv) atk else rel)
+                val g = (1f + sq * 3f) / (1f + sq * 14f * squashEnv)
+                a *= g; b *= g
+            }
+            if (abs(width - 1f) > 0.01f) { val mid = (a + b) * 0.5f; val side = (a - b) * 0.5f * width; a = mid + side; b = mid - side }
             echoD += (want - echoD) * 0.0005f
             if (echoD < 16f) echoD = want
             if (em > 0.001f) {
@@ -324,7 +370,9 @@ class Hollows : Engine("hollows", "Hollows") {
     }
 
     init {
-        finishParams("fxFilter", "fxEchoMix", 0.85f, 0.12f)
+        // the XY pad offers the whole kit's settings and the effects, not each instrument's
+        val notForXy = setOf("on", "latch", "swing", "human", "steps")
+        finishParams("fxFilter", "fxEchoMix", 0.85f, 0.12f) { pr -> pr.id !in notForXy && !Regex("^s[0-9]").containsMatchIn(pr.id) }
         KITS[0].second.forEachIndexed { i, n -> applyRecipe(i, recipe(n)) }
     }
 
@@ -381,7 +429,9 @@ class Hollows : Engine("hollows", "Hollows") {
     fun recordPad(slot: Int, vel: Float, second: Boolean): Int {
         if (!padRec || !Core.transport.playing) return -1
         val len = length.value.toInt().coerceIn(1, STEPS)
-        val step = (((Core.transport.tick / Ticks.STEP) + 0.5).toLong() % len).toInt()
+        val t = Core.transport.tick
+        if (t < -Ticks.STEP * 0.5) return -1   // still counting in (a hit just before the downbeat lands on step 1)
+        val step = ((kotlin.math.floor(t / Ticks.STEP + 0.5).toLong() % len + len) % len).toInt()
         pattern[slot][step] = vel.coerceIn(0.05f, 1f); alt[slot][step] = second
         return step
     }

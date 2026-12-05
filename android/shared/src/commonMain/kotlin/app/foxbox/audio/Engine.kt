@@ -30,11 +30,11 @@ abstract class Engine(val id: String, val title: String) {
     lateinit var reverb: Param
 
     /** Adds the mix params and the XY pad (call at the end of the subclass's init). */
-    protected fun finishParams(xDefault: String, yDefault: String, vol: Float = 0.8f, rev: Float = 0.2f) {
+    protected fun finishParams(xDefault: String, yDefault: String, vol: Float = 0.8f, rev: Float = 0.2f, xyAllow: (Param) -> Boolean = { true }) {
         p.section("Mix")
         reverb = p.num("reverb", "Reverb Send", 0f, 1f, rev, Fmt.PCT)
         volume = p.num("volume", "Volume", 0f, 1f, vol, Fmt.PCT)
-        xy = XyState(p, xDefault, yDefault)
+        xy = XyState(p, xDefault, yDefault, xyAllow)
     }
 
     /** Pitch bend and vibrato params every melodic engine offers to its XY pad. */

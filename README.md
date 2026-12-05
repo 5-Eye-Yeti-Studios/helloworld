@@ -187,9 +187,17 @@ drum synthesis; nothing is recorded):
     open one) and **sympathy** (it rings along with the rest of the kit: snare
     wires buzz when the kick plays)
   - **Heard**: level, pan, stereo width and **close mic to room**
-- **effects** on the whole kit, which the swamp XY pad plays by default: a
-  **filter** (low-pass left of centre, high-pass right), resonance, a
-  tempo-synced ping-pong **echo** (time, repeats, level) and a **crusher**
+- **effects** on the whole kit: a **filter** (low-pass left of centre,
+  high-pass right) with resonance, a tempo-synced ping-pong **echo**, a
+  **crusher**, **stutter** (repeats a slice of the beat), **ring mod**,
+  **wobble** (volume and pan in time with the song), **squash** and stereo
+  **width**. The XY pad plays the filter and echo by default and offers only
+  the whole kit's settings and effects
+- the page: the grid, pads (● Rec counts in four clicks when nothing is
+  playing), Latch, Clear, volume, swing and human feel, and the chosen
+  instrument: play it, **Sound design…** (its own settings, with a drop-down
+  to switch instrument, and what it is / make it a…), **Copy to…** and
+  **Rename…**. The top bar's **Sound** holds the whole kit and the effects
 - the whole kit: tuning, damping, drive, and a **room** (size and level of the
   early reflections)
 - **second hits**: rimshot, cross-stick, the **bell** of a ride, the **edge**

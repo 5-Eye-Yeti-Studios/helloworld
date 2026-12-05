@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.view.MotionEvent
 import android.widget.LinearLayout
 import app.foxbox.Studio
+import app.foxbox.audio.Audio
 import app.foxbox.audio.Core
 import app.foxbox.engines.Hollows
 import app.foxbox.seq.Loop
@@ -54,7 +55,6 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
     private val secondBtn = Btn(c, "2nd hit", Y).white()
     private val recBtn = Btn(c, "● Rec", Y).white()
     private val panel = Panel(c, "Instrument", accent = Y)
-    private val onBtn = Btn(c, "Sequencer", Y, 120).white()
     private val latchBtn = Btn(c, "Latch", Y).white()
     private val pages = StepPages({ h.length.value.toInt() }, { h.currentStep })
     private val lenStep = pages.lengthStepper(c, { h.setLength(it) }) { refreshSteps() }.apply { face = HollowsLook.WHITE }
@@ -78,17 +78,21 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
         mid.addView(left, lp(MATCH, 0, 1f))
         addView(mid, lp(0, MATCH, 1f))
         val side = LinearLayout(c).apply { orientation = VERTICAL; setPadding(Px.dp(6), 0, 0, 0) }
-        onBtn.onClick = { h.enabled.set(if (h.enabled.on) 0f else 1f); Studio.save(); refresh() }
+        // the sequencer is always on (an empty pattern plays nothing); Latch keeps it going away from the Studio
+        if (!h.enabled.on) h.enabled.set(1f)
         latchBtn.onClick = { h.latch.set(if (h.latch.on) 0f else 1f); Studio.save(); refresh() }
-        side.addView(row(c, onBtn, latchBtn).apply { onBtn.layoutParams = lp(0, Px.dp(40), 1f); latchBtn.layoutParams = lp(Px.dp(70), Px.dp(40)) }, lp(MATCH, WRAP))
-        val kit = Btn(c, "Kits…", Y).white().apply { onClick = { kits() } }
         val clear = Btn(c, "Clear", Y).white().apply { onClick = { h.clear(); Studio.save(); grid.invalidate() } }
-        side.addView(row(c, kit, clear).apply { kit.layoutParams = lp(0, Px.dp(38), 1f); clear.layoutParams = lp(Px.dp(70), Px.dp(38)) }, lp(MATCH, WRAP))
+        side.addView(row(c, latchBtn, clear).apply { latchBtn.layoutParams = lp(0, Px.dp(38), 1f); clear.layoutParams = lp(0, Px.dp(38), 1f) }, lp(MATCH, WRAP))
         padsBtn.onClick = { showPads = !showPads; grid.visibility = if (showPads) GONE else VISIBLE; pads.visibility = if (showPads) VISIBLE else GONE; refresh() }
         secondBtn.onClick = { padSecond = !padSecond; refresh() }
-        recBtn.onClick = { h.padRec = !h.padRec; refresh() }
+        recBtn.onClick = {
+            h.padRec = !h.padRec
+            // nothing playing: four clicks (a bar) first, then the pads record into the pattern
+            if (h.padRec && !Core.transport.playing) { Audio.post { Core.transport.countIn() }; Studio.message("Count-in: 4 clicks, then play the pads") }
+            refresh()
+        }
         side.addView(row(c, padsBtn, secondBtn, recBtn).apply { for (b in listOf(padsBtn, secondBtn, recBtn)) b.layoutParams = lp(0, Px.dp(38), 1f) }, lp(MATCH, WRAP))
-        side.addView(row(c, Knob(c, h.swing, Y, classic = true), Knob(c, h.human, HollowsLook.WHITE, classic = true)), lp(MATCH, WRAP))
+        side.addView(row(c, Knob(c, h.volume, Y, classic = true), Knob(c, h.swing, HollowsLook.WHITE, classic = true), Knob(c, h.human, HollowsLook.WHITE, classic = true)), lp(MATCH, WRAP))
         val sc = android.widget.ScrollView(c).apply { isVerticalScrollBarEnabled = false; addView(panel, android.widget.FrameLayout.LayoutParams(MATCH, WRAP)) }
         side.addView(sc, lp(MATCH, 0, 1f))
         addView(side, lp(Px.dp(214), MATCH))
@@ -96,7 +100,6 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
     }
 
     private fun refresh() {
-        onBtn.on = h.enabled.on; onBtn.text = if (h.enabled.on) "Seq ON" else "Seq OFF"; onBtn.invalidate()
         latchBtn.on = h.latch.on; latchBtn.invalidate()
         padsBtn.on = showPads; padsBtn.text = if (showPads) "Grid" else "Pads"; padsBtn.invalidate()
         secondBtn.on = padSecond; secondBtn.invalidate()
@@ -110,15 +113,18 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
         builtFor = selected
         h.chosen = selected
         panel.removeAllViews()
-        val sl = h.slots[selected]
+        // like Minds: play it, shape its sound; plus copy it onto another and rename it
         fun b(text: String, height: Int, lit: Boolean = false, go: () -> Unit) =
             panel.addView(Btn(context, text, Y).white().apply { on = lit; onClick = go }, lp(MATCH, Px.dp(height)).apply { topMargin = Px.dp(4) })
-        b("▶ " + h.names[selected], 38, lit = true) { hit(selected) }
-        b("▶ " + Hollows.ALTS[sl.alt.index], 34) { hit(selected, alt = true) }
-        b("Is a: " + Hollows.MODELS[sl.model.index], 38) { pickModel() }
-        b("Make it a…", 38) { pickRecipe() }
-        b("Copy sound to…", 38) { copyTo() }
-        b("Shape the sound…", 42) { chooseThenShape() }
+        b("▶ " + h.names[selected], 42, lit = true) { hit(selected) }
+        b("Sound design…", 46) { soundPopup() }
+        b("Copy to…", 42) { copyTo() }
+        b("Rename…", 42) { rename() }
+    }
+
+    private fun rename() {
+        val a = act() ?: return
+        SnesDialog.text(a, "Name", h.names[selected]) { s -> if (s.isNotBlank()) { h.names[selected] = s.take(14); Studio.save(); builtFor = -1; refresh() } }
     }
 
     /** Copy every setting of the chosen instrument onto another one. */
@@ -133,39 +139,35 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
         }
     }
 
-    /** "Shape the sound" asks which instrument first, so there's no scrolling to find it. */
-    private fun chooseThenShape() {
+    /** Switch the sound-design window to another instrument. */
+    private fun chooseInstrument(then: () -> Unit) {
         val a = act() ?: return
         SnesDialog.choose(a, "Which instrument?", (0 until Hollows.SLOTS).map { "${it + 1}. ${h.names[it]} (${Hollows.MODELS[h.slots[it].model.index].lowercase()})" }, selected) { i ->
-            selected = i; builtFor = -1; refresh(); soundPopup()
+            selected = i; builtFor = -1; refresh(); then()
         }
     }
 
     private fun act() = context as? android.app.Activity
 
-    private fun kits() {
-        val a = act() ?: return
-        SnesDialog.choose(a, "Load a kit (all eight instruments)", Hollows.KITS.map { it.first + ": " + it.second.joinToString(", ") }) { k ->
-            h.applyKit(k); Studio.save(); builtFor = -1; refresh(); hit(selected)
-        }
-    }
-
     private fun pickModel() {
         val a = act() ?: return
         val sl = h.slots[selected]
         SnesDialog.choose(a, "What is ${h.names[selected]}?", Hollows.MODELS.mapIndexed { i, m -> "$m — " + Hollows.CHARACTER[i].substringBefore(":").lowercase() }, sl.model.index) { m ->
-            sl.model.set(m.toFloat()); Studio.save(); builtFor = -1; refresh(); hit(selected)
+            sl.model.set(m.toFloat()); Studio.save(); builtFor = -1; refresh(); hit(selected); soundPopup()
         }
     }
 
     private fun pickRecipe() {
         val a = act() ?: return
         SnesDialog.choose(a, "Make instrument ${selected + 1} a…", Hollows.RECIPES.map { "${it.name} (${Hollows.MODELS[it.model].lowercase()})" }) { i ->
-            h.applyRecipe(selected, Hollows.RECIPES[i]); Studio.save(); builtFor = -1; refresh(); hit(selected)
+            h.applyRecipe(selected, Hollows.RECIPES[i]); Studio.save(); builtFor = -1; refresh(); hit(selected); soundPopup()
         }
     }
 
-    /** The chosen instrument's settings in four groups (what strikes it, its body, how it rings, where it's heard), each explained, and the kit's own. */
+    /**
+     * The chosen instrument's settings in groups (what strikes it, its body, how it rings, its tones, the
+     * mix, where it's heard), each explained. The whole kit's settings and the effects are under Sound.
+     */
     private fun soundPopup() {
         val a = act() ?: return
         val d = SnesDialog(a, "Hollows · ${h.names[selected]}", wide = 0.94f)
@@ -183,24 +185,11 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
             box.addView(flow, lp(MATCH, WRAP))
             d.view(box)
         }
-        val kit = Flow(context)
-        listOf(h.kitTune, h.kitDamp, h.kitDrive, h.roomSize, h.roomLevel).forEachIndexed { k, p -> kit.addView(Knob(context, p, Snes.accent(k + 2))) }
-        d.view(Panel(context, "The whole kit and the room", accent = Snes.GREEN).apply { addView(kit, lp(MATCH, WRAP)) })
-        val fx = Flow(context)
-        listOf(h.fxFilter, h.fxRes, h.fxEchoMix, h.fxEchoTime, h.fxEchoFb, h.fxCrush).forEachIndexed { k, p -> fx.addView(Knob(context, p, Snes.accent(k + 1))) }
-        d.view(Panel(context, "Effects (the XY pad plays these first)", accent = Snes.YELLOW).apply {
-            addView(android.widget.TextView(context).apply {
-                typeface = Px.body; setTextColor(Snes.INK); textSize = 13f; fontFeatureSettings = Px.NO_LIGATURES
-                setPadding(Px.dp(6), 0, Px.dp(6), Px.dp(4))
-                text = "Filter: left of centre closes a low-pass, right of centre a high-pass. Echo: a ping-pong in time with the song (time steps through 1/16, 1/8, dotted 1/8, 1/4, dotted 1/4). Crusher: fewer samples and bits."
-            }, lp(MATCH, WRAP))
-            addView(fx, lp(MATCH, WRAP))
-        })
-        d.key("Instrument ▾", Snes.YELLOW) { chooseThenShape() }
+        d.key("Instrument ▾", Snes.YELLOW) { chooseInstrument { soundPopup() } }
         d.key("Hit it", Snes.YELLOW, close = false) { hit(selected) }
-        d.key("Second hit", Snes.accent(4), close = false) { hit(selected, alt = true) }
-        d.key("Rename…", Snes.accent(1), close = false) { SnesDialog.text(a, "Name", h.names[selected]) { s -> if (s.isNotBlank()) { h.names[selected] = s.take(14); Studio.save(); builtFor = -1; refresh() } } }
-        d.key("Copy to…", Snes.accent(2)) { copyTo() }
+        d.key("2nd hit", Snes.accent(4), close = false) { hit(selected, alt = true) }
+        d.key("Is a…", Snes.accent(3)) { pickModel() }
+        d.key("Make it a…", Snes.accent(2)) { pickRecipe() }
         d.key("Done", Snes.GREEN) { Studio.save(); builtFor = -1; refresh() }
         d.onDismiss { Studio.save(); builtFor = -1; refresh() }
         d.show()

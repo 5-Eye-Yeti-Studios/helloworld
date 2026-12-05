@@ -7,7 +7,7 @@ import kotlin.concurrent.Volatile
  * While a finger is on the pad (or a clip plays back XY automation) the
  * chosen parameters follow the pad; otherwise they keep their own values.
  */
-class XyState(private val params: Params, defaultX: String, defaultY: String) {
+class XyState(private val params: Params, defaultX: String, defaultY: String, allow: (Param) -> Boolean = { true }) {
     @Volatile var x = 0.5f
     @Volatile var y = 0.5f
     @Volatile var touching = false
@@ -15,7 +15,8 @@ class XyState(private val params: Params, defaultX: String, defaultY: String) {
     @Volatile var automated = false
     @Volatile private var live = false
 
-    val targets: List<Param> = params.all.values.filter { !it.isChoice }
+    /** What the pad can play: any setting that isn't a choice (or only those an engine allows). */
+    val targets: List<Param> = params.all.values.filter { !it.isChoice && allow(it) }
     private fun idx(id: String) = targets.indexOfFirst { it.id == id }.coerceAtLeast(0)
 
     val xTarget: Param
