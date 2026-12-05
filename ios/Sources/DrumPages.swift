@@ -433,7 +433,7 @@ struct MindsSoundDesign: View {
         let t = tab < 0 ? start : tab
         let name = t < 8 ? st.rowName(id: "minds", r: Int32(t)) : "Whole kit"
         ZStack {
-            Look.night.ignoresSafeArea()
+            Tv.wood.ignoresSafeArea()
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("MINDS · SOUND DESIGN").font(Look.head(12)).foregroundColor(.white)

@@ -36,7 +36,11 @@ struct RootView: View {
                 let args = ProcessInfo.processInfo.arguments
                 if let i = args.firstIndex(of: "-page"), i + 1 < args.count {
                     let id = args[i + 1]
-                    if !s.blockIds().contains(id) { s.addBlock(id: id) }
+                    if !s.blockIds().contains(id) {
+                        // a full session: make room (for the screenshot runs, which visit every block)
+                        if s.blockIds().count >= 6, let out = s.blockIds().first(where: { $0 != "gusts" && $0 != "minds" }) { s.removeBlock(id: out) }
+                        s.addBlock(id: id)
+                    }
                     s.select(id: id)
                 }
                 screen = .studio("Demo")

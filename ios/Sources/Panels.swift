@@ -68,7 +68,7 @@ struct LauncherView: View {
     var body: some View {
         let _ = m.tick
         ZStack {
-            Look.night.ignoresSafeArea()
+            Tv.wood.ignoresSafeArea()
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Key(title: "◀\u{FE0E} STUDIO", color: Look.purple) { close() }
@@ -92,13 +92,13 @@ struct LauncherView: View {
                             Button("Back to the Flowers page") { s.bury(id: fid) }
                         }
                     }
-                    if s.launcherFlowers.isEmpty { Text("Plant flowers from the Flowers page to colour clips here.").font(Look.body(12)).foregroundColor(Look.hi) }
+                    if s.launcherFlowers.isEmpty { Text("Plant flowers from the Flowers page to colour clips here.").font(Look.body(12)).foregroundColor(Pal.cream) }
                 }
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 8) {
                         ForEach(lanes, id: \.self) { lane in
                             VStack(spacing: 4) {
-                                Text(laneTitle(lane)).font(Look.head(9)).foregroundColor(.white).frame(width: 130, height: 22)
+                                Text(laneTitle(lane)).font(Look.head(9)).foregroundColor(Pal.cream).frame(width: 130, height: 22).background(Color.black.opacity(0.35))
                                 ForEach(items(lane), id: \.self) { id in cell(id) }
                             }
                         }
@@ -163,11 +163,11 @@ struct FlowersView: View {
         let _ = m.tick
         let fid = s.flowerId
         ZStack {
-            Look.night.ignoresSafeArea()
+            Tv.wood.ignoresSafeArea()
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Key(title: "◀\u{FE0E} STUDIO", color: Look.purple) { s.setAudition(on: false); close() }
-                    Text("FLOWERS").font(Look.head(12)).foregroundColor(.white)
+                    Text("FLOWERS").font(Look.head(12)).foregroundColor(Pal.cream)
                     Spacer()
                     Key(title: "+ NEW FLOWER", color: Look.green) { _ = s.addFlower() }
                 }
@@ -194,7 +194,7 @@ struct FlowersView: View {
                     }
                     .padding(8).plate(Look.faceD)
                     Text("A flower is a whole effects chain: pitch, resonator, chorus and flanger, phaser, ring mod, decimator, tremolo, auto-pan, delay, reverb with shimmer, stutter and gate, with LFOs to move them. Hold a flower to duplicate or delete it.")
-                        .font(Look.body(13)).foregroundColor(Look.hi)
+                        .font(Look.body(13)).foregroundColor(Pal.cream)
                 }
                 Spacer()
             }
@@ -216,11 +216,11 @@ struct MixerView: View {
     var body: some View {
         let _ = m.tick
         ZStack {
-            Look.night.ignoresSafeArea()
+            Tv.wood.ignoresSafeArea()
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Key(title: "◀\u{FE0E} STUDIO", color: Look.purple) { close() }
-                    Text("MIXER").font(Look.head(12)).foregroundColor(.white)
+                    Text("MIXER").font(Look.head(12)).foregroundColor(Pal.cream)
                     Key(title: s.audioRecording ? (s.audioCountingIn ? "● COUNT-IN" : "● RECORDING") : "● RECORD TRACKS", color: Look.red, on: s.audioRecording) {
                         if s.audioRecording { s.recordAudio() } else { MicIn.shared.ensure { ok in if ok { s.recordAudio() } } }
                     }

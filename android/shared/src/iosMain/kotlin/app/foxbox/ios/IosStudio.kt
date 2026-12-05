@@ -181,6 +181,21 @@ object IosStudio {
     fun seqRowName(id: String, degree: Int): String = e(id).seq?.let { Theory.noteName(it.noteFor(degree)) } ?: ""
     /** A block's output level (peak after its volume, falling back slowly) for the VU meter. */
     fun meter(id: String): Float = runCatching { e(id).meter }.getOrDefault(0f)
+    // ------------------------------------------------------------------ Pickup: a pad's pattern
+    /** A step of a pad's pattern: 0 off, about 0.8 a hit, 1 an accent. */
+    fun pickupStep(pad: Int, s: Int): Float = Core.pickup.pattern.getOrNull(pad)?.getOrNull(s) ?: 0f
+    /** Tap a step: off → hit → accent → off. */
+    fun pickupCycleStep(pad: Int, s: Int) {
+        val row = Core.pickup.pattern.getOrNull(pad) ?: return
+        if (s !in row.indices) return
+        row[s] = when { row[s] <= 0f -> 0.8f; row[s] < 0.95f -> 1f; else -> 0f }
+    }
+    fun pickupClearPad(pad: Int) { Core.pickup.pattern.getOrNull(pad)?.fill(0f) }
+    /** The step playing now, or -1. */
+    fun pickupPlayStep(): Int = if (Core.transport.playing && Core.pickup.seqOn.on) Core.pickup.currentStep else -1
+    /** The pad's knobs, as on Android: tune, level, decay, start, end, pan, reverse, hold. */
+    fun pickupPadKnobs(pad: Int): List<String> = listOf("p${pad}tune", "p${pad}level", "p${pad}decay", "p${pad}start", "p${pad}end", "p${pad}pan", "p${pad}rev", "p${pad}hold")
+
     // for the XY pad pictures: notes played, voices sounding, the last note, and Leaves' grains
     fun noteCount(id: String): Int = runCatching { e(id).noteCount }.getOrDefault(0)
     fun activeVoices(id: String): Int = runCatching { e(id).activeVoices }.getOrDefault(0)

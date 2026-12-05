@@ -74,7 +74,7 @@ jobs:
             xcrun simctl launch "$UDID" app.foxbox.fiveeyeyeti -studio; sleep 8
             xcrun simctl io "$UDID" screenshot "shots/$NAME-studio.png"
             xcrun simctl terminate "$UDID" app.foxbox.fiveeyeyeti
-            for B in hollows minds gusts; do
+            for B in hollows minds gusts reflections leaves bumble pickup; do
               xcrun simctl launch "$UDID" app.foxbox.fiveeyeyeti -studio -page $B; sleep 6
               xcrun simctl io "$UDID" screenshot "shots/$NAME-page-$B.png"
               xcrun simctl terminate "$UDID" app.foxbox.fiveeyeyeti

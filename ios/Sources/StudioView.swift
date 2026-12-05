@@ -141,7 +141,8 @@ struct StudioView: View {
         else if IosAudio.shared.isPads(id: block) {
             XYPad(block: block).aspectRatio(1, contentMode: .fit)
             VuMeter(block: block).frame(width: 30)
-            PadGrid(block: block) { pad in importing = ("pickup", pad) }
+            PadGrid(block: block) { pad in importing = ("pickup", pad) }.aspectRatio(1, contentMode: .fit)
+            if block == "pickup" { PickupSide { pad in importing = ("pickup", pad) } }
         } else {
             let hasSeq = st.hasNoteSeq(id: block)
             let showSteps = hasSeq && (stepsFor[block] ?? st.seqOn(id: block))
@@ -658,9 +659,8 @@ struct PadGrid: View {
             }
             if block == "pickup" {
                 HStack(spacing: 6) {
-                    Text("Hold a pad to load, record or chop").font(Look.body(12)).foregroundColor(Look.deep)
+                    Text("Tap a pad to choose it; hold for more").font(Look.body(12)).foregroundColor(Look.deep)
                     Spacer()
-                    Key(title: "BANKS", color: Look.purple) { banks = true }
                 }
             }
             ForEach((0..<(n / 4)).reversed(), id: \.self) { r in
@@ -680,6 +680,7 @@ struct Pad: View {
     @State private var size = CGSize(width: 1, height: 1)
     @State private var lastVel: CGFloat = 0
     @ObservedObject private var m = StudioModel.shared
+    @ObservedObject private var sel = PickupSel.shared
     @State private var down = false
     var body: some View {
         let _ = m.tick
@@ -696,6 +697,8 @@ struct Pad: View {
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .plate(down ? Look.accent(index / 4) : Look.face)
+        // the chosen Pickup pad (its knobs and pattern are beside the pads)
+        .overlay(alignment: .bottom) { if block == "pickup" && sel.pad == index { Rectangle().fill(Pal.orange).frame(height: 3).padding(.horizontal, 4) } }
         .overlay(alignment: .trailing) {
             // how hard the last hit was (drum blocks)
             if down && block != "pickup" { Rectangle().fill(Color.white).frame(width: 5, height: max(4, (size.height - 12) * lastVel)).frame(maxHeight: .infinity, alignment: .bottom).padding(6) }
@@ -710,6 +713,7 @@ struct Pad: View {
                 lastVel = CGFloat(vel)
                 let note = (block == "hollows" && second ? 44 : 36) + index
                 m.s.noteOnId(id: block, key: Int32(0x3200_0000 + index), note: Int32(note), vel: vel)
+                if block == "pickup" && PickupSel.shared.pad != index { PickupSel.shared.pad = index }
                 if block == "hollows" { _ = IosStudio.shared.hollowsRecordPad(slot: Int32(index), vel: vel, second: second) }
             }
             .onEnded { _ in down = false; m.s.noteOffId(id: block, key: Int32(0x3200_0000 + index)) })

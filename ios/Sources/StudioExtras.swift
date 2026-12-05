@@ -16,13 +16,13 @@ struct SoundDrawer: View {
     var body: some View {
         let sections = st.drawerSections(id: block)
         ZStack {
-            Look.night.ignoresSafeArea()
+            Tv.wood.ignoresSafeArea()
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text((title ?? IosAudio.shared.title(id: block) + " · sound").uppercased()).font(Look.head(12)).foregroundColor(.white)
+                    Text((title ?? IosAudio.shared.title(id: block) + " · sound").uppercased()).font(Look.head(12)).foregroundColor(Pal.cream)
                     Spacer()
                     if !IosStudio.shared.blockTypes().filter({ $0 == block }).isEmpty && !StudioModel.shared.s.presetNames(blockId: block).isEmpty { presetsBar }
-                    Key(title: "DONE", color: Look.green, on: true) { done() }
+                    Key(title: "Done", color: Pal.aqua, on: true) { done() }
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
@@ -33,9 +33,19 @@ struct SoundDrawer: View {
                 }
                 ScrollView {
                     let ids: [String] = sections.indices.contains(section) ? st.params(id: block, section: sections[section]) : []
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 8)], spacing: 8) {
-                        ForEach(ids, id: \.self) { pid in ParamRow(block: block, pid: pid, tick: tick) }
+                    // as on Android: the section on a grey plate with a coloured title bar, a knob per setting
+                    // (drag up or down; tap a choice to step through it; double-tap to put it back)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Rectangle().fill(Look.accent(section)).frame(width: 10, height: 10).overlay(Rectangle().stroke(Look.ink, lineWidth: 1.5))
+                            Text(sections.indices.contains(section) ? sections[section] : "").font(Look.head(11)).foregroundColor(Look.ink)
+                        }
+                        Rectangle().fill(Look.accent(section)).frame(height: 3)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 6)], spacing: 10) {
+                            ForEach(ids, id: \.self) { pid in ParamKnob(block: block, pid: pid, color: Look.accent(section), tick: tick) }
+                        }
                     }
+                    .padding(12).plate()
                 }
             }
             .padding(12)
@@ -46,7 +56,7 @@ struct SoundDrawer: View {
     private var presetsBar: some View {
         Menu {
             ForEach(Array(StudioModel.shared.s.presetNames(blockId: block).enumerated()), id: \.offset) { i, n in Button(n) { StudioModel.shared.s.applyPreset(blockId: block, i: Int32(i)); tick += 1 } }
-        } label: { Text("PRESETS…").font(Look.body(15)).foregroundColor(Look.ink).padding(.horizontal, 12).frame(minHeight: 38).plate() }
+        } label: { Text("Presets ▾").font(Look.body(15)).foregroundColor(Pal.brownD).padding(.horizontal, 12).frame(minHeight: 38).pixelBox(Pal.cream) }
     }
 }
 
@@ -251,7 +261,7 @@ struct BlockPicker: View {
     private let st = IosStudio.shared
     var body: some View {
         ZStack {
-            Look.night.ignoresSafeArea()
+            Tv.wood.ignoresSafeArea()
             VStack(alignment: .leading, spacing: 8) {
                 HStack { Text("ADD A BLOCK").font(Look.head(12)).foregroundColor(.white); Spacer(); Key(title: "CANCEL", color: Look.red) { cancel() } }
                 ScrollView {
