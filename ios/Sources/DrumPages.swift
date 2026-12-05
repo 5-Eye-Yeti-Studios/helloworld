@@ -17,6 +17,18 @@ enum HollowsLook {
                                 Color(red: 0.97, green: 0.90, blue: 0.54), grey, Color(red: 0.88, green: 0.75, blue: 0.13), Color(red: 0.82, green: 0.82, blue: 0.80)]
 }
 
+/// Minds' colours, the same as on Android: orange, aqua and cream on the TV cabinet's wood.
+enum MindsLook {
+    static func rgb(_ v: UInt32) -> Color { Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255) }
+    static let orange = rgb(0xE8742C), orangeL = rgb(0xF4A259), orangeD = rgb(0xB8521B)
+    static let aqua = rgb(0x3FB8AF), aquaL = rgb(0x8FD9D1), cream = rgb(0xF7EFDC), sun = rgb(0xF6C26B)
+    static let brownL = rgb(0xA8774C), brownD = rgb(0x3D2414)
+    static let wood = rgb(0x6A4128), woodL = rgb(0x775032), woodDD = rgb(0x3E2414), cloth = rgb(0x302A26), clothD = rgb(0x262120)
+    static let red = rgb(0xD8403C)
+    /** One colour per drum row. */
+    static let rows: [Color] = [orange, aqua, cream, aquaL, orangeL, brownL, rgb(0xD9A066), orangeD]
+}
+
 /// Plays a drum block's instrument once (to hear it while choosing or shaping it).
 func hitDrum(_ block: String, _ i: Int, vel: Float = 0.85, alt: Bool = false) {
     let base: Int32 = block == "hollows" ? 0x1400_0000 : 0x1300_0000
@@ -384,23 +396,23 @@ struct MindsPage: View {
         let knobs = st.pageKnobs(id: "minds")
         return VStack(spacing: 4) {
             HStack(spacing: 4) {
-                Key(title: on ? "Sequencer ON" : "Sequencer OFF", color: Look.red, on: on, wide: true) { st.setSeqOn(id: "minds", on: !on); m.s.save(); tick += 1 }
-                Key(title: "Latch", color: Look.yellow, on: st.latch(id: "minds"), minWidth: 70) { st.setLatch(id: "minds", on: !st.latch(id: "minds")); m.s.save(); tick += 1 }
+                Key(title: on ? "Sequencer ON" : "Sequencer OFF", color: MindsLook.orange, on: on, wide: true) { st.setSeqOn(id: "minds", on: !on); m.s.save(); tick += 1 }
+                Key(title: "Latch", color: MindsLook.sun, on: st.latch(id: "minds"), minWidth: 70) { st.setLatch(id: "minds", on: !st.latch(id: "minds")); m.s.save(); tick += 1 }
             }
             HStack(spacing: 4) {
-                if let g = knobs.first { ParamKnob(block: "minds", pid: g, color: Look.red, tick: tick, dark: true) }
+                if let g = knobs.first { ParamKnob(block: "minds", pid: g, color: MindsLook.orange, tick: tick, dark: true) }
                 VStack(spacing: 4) {
-                    Key(title: "New layer", color: Look.green, wide: true) { st.mindsNewLayer(); m.s.save(); tick += 1 }
+                    Key(title: "New layer", color: MindsLook.aqua, wide: true) { st.mindsNewLayer(); m.s.save(); tick += 1 }
                     HStack(spacing: 4) {
-                        Key(title: "Keep", color: Look.green, wide: true) { st.mindsKeep(); m.s.save(); tick += 1 }
+                        Key(title: "Keep", color: MindsLook.aqua, wide: true) { st.mindsKeep(); m.s.save(); tick += 1 }
                         Key(title: "Clear", wide: true) { st.clearGrid(id: "minds"); m.s.save(); tick += 1 }
                     }
                 }
             }
-            HStack(spacing: 4) { ForEach(Array(knobs.dropFirst().enumerated()), id: \.offset) { k, pid in ParamKnob(block: "minds", pid: pid, color: k == 0 ? Look.red : Look.green, tick: tick, dark: true) } }
+            HStack(spacing: 4) { ForEach(Array(knobs.dropFirst().enumerated()), id: \.offset) { k, pid in ParamKnob(block: "minds", pid: pid, color: k == 0 ? MindsLook.orange : MindsLook.aqua, tick: tick, dark: true) } }
             VStack(spacing: 6) {
-                Text("DRUM").font(Look.head(9)).foregroundColor(Look.red).frame(maxWidth: .infinity, alignment: .leading)
-                Key(title: "▶\u{FE0E} " + st.rowName(id: "minds", r: Int32(selected)), color: Look.red, on: true, wide: true) { hitDrum("minds", selected) }
+                Text("DRUM").font(Look.head(9)).foregroundColor(MindsLook.red).frame(maxWidth: .infinity, alignment: .leading)
+                Key(title: "▶\u{FE0E} " + st.rowName(id: "minds", r: Int32(selected)), color: MindsLook.orange, on: true, wide: true) { hitDrum("minds", selected) }
                 Key(title: "Sound design…", color: Look.purple, wide: true) { design = true }
                 Spacer(minLength: 0)
             }

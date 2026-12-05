@@ -98,7 +98,7 @@ struct DrumGrid: View {
     @State private var downAt: Date?
     @State private var dragV: Float = -1   // while dragging a step up/down: its velocity when the drag started
     private var hollows: Bool { block == "hollows" }
-    private func rowColor(_ r: Int) -> Color { hollows ? HollowsLook.rows[r % 8] : Look.accent(r) }
+    private func rowColor(_ r: Int) -> Color { hollows ? HollowsLook.rows[r % 8] : MindsLook.rows[r % 8] }
     private var len: Int { Int(st.loopLength(id: block)) }
     private func first() -> Int { paging.first(len: len, play: Int(st.playStep(id: block))) }
     var body: some View {
@@ -109,19 +109,19 @@ struct DrumGrid: View {
                     let rh = size.height / CGFloat(rows), cw = (size.width - label) / 16
                     let play = Int(st.playStep(id: block))
                     let f0 = first(), n = len
-                    let band = hollows ? HollowsLook.yel : Look.accent(0)
-                    ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(hollows ? .black : Look.ink))
+                    let band = hollows ? HollowsLook.yel : MindsLook.orange
+                    ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(hollows ? .black : MindsLook.clothD))
                     for r in 0..<rows {
                         let y = CGFloat(r) * rh
                         let sel = r == selected
-                        ctx.fill(Path(CGRect(x: 2, y: y + 2, width: label - 4, height: rh - 4)), with: .color(sel ? (hollows ? HollowsLook.yel : Look.hi) : rowColor(r).opacity(0.85)))
-                        if sel { ctx.stroke(Path(CGRect(x: 2, y: y + 2, width: label - 4, height: rh - 4)), with: .color(hollows ? .white : Look.yellow), lineWidth: 2) }
-                        ctx.draw(Text(st.rowName(id: block, r: Int32(r))).font(Look.body(12)).foregroundColor(hollows || sel ? .black : .white), at: CGPoint(x: label / 2, y: y + rh / 2))
+                        ctx.fill(Path(CGRect(x: 2, y: y + 2, width: label - 4, height: rh - 4)), with: .color(sel ? (hollows ? HollowsLook.yel : MindsLook.orange) : rowColor(r).opacity(0.85)))
+                        if sel { ctx.stroke(Path(CGRect(x: 2, y: y + 2, width: label - 4, height: rh - 4)), with: .color(hollows ? .white : MindsLook.cream), lineWidth: 2) }
+                        ctx.draw(Text(st.rowName(id: block, r: Int32(r))).font(Look.body(12)).foregroundColor(hollows ? .black : (sel ? MindsLook.cream : MindsLook.brownD)), at: CGPoint(x: label / 2, y: y + rh / 2))
                         for col in 0..<16 {
                             let s = f0 + col
                             let x = label + CGFloat(col) * cw
                             let cell = CGRect(x: x + 2, y: y + 2, width: cw - 4, height: rh - 4)
-                            ctx.fill(Path(cell), with: .color(hollows ? (col / 4 % 2 == 0 ? HollowsLook.cell : HollowsLook.cellL) : (col / 4 % 2 == 0 ? Look.deep : Look.shade)))
+                            ctx.fill(Path(cell), with: .color(hollows ? (col / 4 % 2 == 0 ? HollowsLook.cell : HollowsLook.cellL) : (col / 4 % 2 == 0 ? MindsLook.wood : MindsLook.woodL)))
                             // the first step of every bar wears a band of the block's colour
                             if s % 16 == 0 { ctx.fill(Path(cell), with: .color(band.opacity(0.22))); ctx.fill(Path(CGRect(x: cell.minX, y: cell.minY, width: cell.width, height: 2)), with: .color(band)) }
                             let v = CGFloat(st.step(id: block, r: Int32(r), s: Int32(s)))
@@ -129,12 +129,12 @@ struct DrumGrid: View {
                                 let hh = (rh - 4) * (0.35 + 0.65 * v)
                                 ctx.fill(Path(CGRect(x: cell.minX, y: cell.maxY - hh, width: cell.width, height: hh)), with: .color(rowColor(r).opacity(0.5 + 0.5 * Double(v))))
                             } else if block == "minds" && st.mindsGenerated(r: Int32(r), s: Int32(s)) {
-                                ctx.fill(Path(ellipseIn: CGRect(x: cell.midX - 3, y: cell.midY - 3, width: 6, height: 6)), with: .color(Look.hi.opacity(0.6)))
+                                ctx.fill(Path(ellipseIn: CGRect(x: cell.midX - 3, y: cell.midY - 3, width: 6, height: 6)), with: .color(MindsLook.cream.opacity(0.6)))
                             }
                             if st.stepAlt(id: block, r: Int32(r), s: Int32(s)) && v > 0 {
                                 ctx.fill(Path(CGRect(x: cell.minX + 2, y: cell.minY + 2, width: 6, height: 6)), with: .color(hollows ? .black : .white))
                             }
-                            if s == play { ctx.fill(Path(CGRect(x: cell.minX, y: cell.minY, width: cell.width, height: 3)), with: .color(hollows ? HollowsLook.white : Look.yellow)) }
+                            if s == play { ctx.fill(Path(CGRect(x: cell.minX, y: cell.minY, width: cell.width, height: 3)), with: .color(hollows ? HollowsLook.white : MindsLook.cream)) }
                             if s >= n { ctx.fill(Path(cell), with: .color(Color.black.opacity(0.7))) }
                         }
                     }
