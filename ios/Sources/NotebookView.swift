@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import Vision
 import PencilKit
+import PhotosUI
 
 // The notebook: the same memo books as the Android app. Write on a line with a finger or an Apple
 // Pencil and a moment later it's set in a handwritten font on that line. Tap to put the cursor
@@ -155,6 +156,7 @@ enum Notes {
     }
     static func deleteSketchFiles(_ id: String) {
         try? FileManager.default.removeItem(at: drawingURL(id)); try? FileManager.default.removeItem(at: pngURL(id)); thumbs[id] = nil
+        PageAnims.remove(id)
     }
 }
 
@@ -238,7 +240,7 @@ enum PageArt {
         for s in page.sketches {
             let r = g.sketchRect(s)
             c.setFillColor(UIColor.white.cgColor); c.fill(r)
-            if let img = Notes.thumb(s.id) { UIGraphicsPushContext(c); img.draw(in: r); UIGraphicsPopContext() }
+            if let img = PageAnims.frameNow(s.id) ?? Notes.thumb(s.id) { UIGraphicsPushContext(c); img.draw(in: r); UIGraphicsPopContext() }
             else {
                 let t = "tap to draw" as NSString
                 let a: [NSAttributedString.Key: Any] = [.font: f.withSize(f.pointSize * 0.6), .foregroundColor: rule]
@@ -338,6 +340,40 @@ final class NotePadView: UIView, UIKeyInput {
         backgroundColor = .clear
         contentMode = .redraw
         Notes.load()
+        // animated sketches play on the page
+        ticker = Timer.scheduledTimer(withTimeInterval: 1.0 / 24, repeats: true) { [weak self] _ in
+            guard let self = self, self.window != nil, self.page.sketches.contains(where: { PageAnims.get($0.id) != nil }) else { return }
+            for sk in self.page.sketches where PageAnims.get(sk.id) != nil { self.setNeedsDisplay(self.g.sketchRect(sk).insetBy(dx: -2, dy: -2)) }
+        }
+    }
+    private var ticker: Timer?
+    deinit { ticker?.invalidate() }
+
+    /// A new sketch window in the first empty lines with room for it (this page, else the next empty one), or nil.
+    func placeWindow(square: Bool, tall: Bool) -> NoteSketch? {
+        guard g.paper.width > 10 else { return nil }
+        flushPending()
+        let ratio: CGFloat = tall ? 4.0 / 3.0 : square ? 1 : 0.75
+        var wd = g.textW * (tall ? 0.55 : square ? 0.65 : 0.85)
+        var lines = max(3, Int(ceil(wd * ratio / g.lineH)))
+        if lines > Notes.lines - 1 { lines = Notes.lines - 1 }
+        wd = min(wd, (CGFloat(lines) * g.lineH - g.lineH * 0.24) / ratio)
+        func free(_ p: NotePage) -> Int? {
+            (0...(Notes.lines - lines)).first { l0 in
+                !(l0..<(l0 + lines)).contains { !p.lines[$0].trimmingCharacters(in: .whitespaces).isEmpty } &&
+                !p.sketches.contains { l0 < $0.line + $0.lines && $0.line < l0 + lines }
+            }
+        }
+        var idx = book.current
+        var l0 = free(page)
+        if l0 == nil, let e = book.pages.indices.first(where: { $0 > book.current && book.pages[$0].empty }) { idx = e; l0 = 0 }
+        guard let line0 = l0 else { say?("No room on this page: turn to an empty one"); return nil }
+        pushUndo()
+        let sk = NoteSketch(id: Notes.newId(), line: line0, x: 0, w: wd / g.textW, lines: lines, square: square, tall: tall)
+        book.pages[idx].sketches.append(sk)
+        if idx != book.current { goTo(book, idx) }
+        Notes.save(); setNeedsDisplay()
+        return sk
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -908,82 +944,33 @@ enum NoteExport {
     }
 }
 
-// MARK: - The sketch editor (PencilKit)
-
-final class SketchEditor: UIViewController, PKCanvasViewDelegate {
-    private let sketch: NoteSketch
-    private let done: () -> Void
-    private let canvas = PKCanvasView()
-    private let picker = PKToolPicker()
-    private let bar = UIStackView()
-
-    init(_ s: NoteSketch, done: @escaping () -> Void) {
-        sketch = s; self.done = done
-        super.init(nibName: nil, bundle: nil)
-        modalPresentationStyle = .fullScreen
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = UIColor(red: 0.16, green: 0.12, blue: 0.1, alpha: 1)
-        canvas.backgroundColor = .white
-        canvas.isOpaque = true
-        canvas.drawingPolicy = .anyInput
-        canvas.tool = PKInkingTool(.pen, color: PageArt.ink, width: 4)
-        if let d = try? Data(contentsOf: Notes.drawingURL(sketch.id)), let drawing = try? PKDrawing(data: d) { canvas.drawing = drawing }
-        view.addSubview(canvas)
-        bar.axis = .vertical; bar.spacing = 10
-        for (t, sel) in [("Done", #selector(finish)), ("Undo", #selector(undoIt)), ("Clear", #selector(clear))] {
-            let b = UIButton(type: .system)
-            b.setTitle(t, for: .normal); b.titleLabel?.font = .boldSystemFont(ofSize: 17); b.tintColor = .white
-            b.addTarget(self, action: sel, for: .touchUpInside)
-            bar.addArrangedSubview(b)
-        }
-        view.addSubview(bar)
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        picker.setVisible(true, forFirstResponder: canvas)
-        picker.addObserver(canvas)
-        canvas.becomeFirstResponder()
-    }
-
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        let safe = view.bounds.inset(by: view.safeAreaInsets).insetBy(dx: 8, dy: 8)
-        let barW: CGFloat = 70
-        let area = CGRect(x: safe.minX, y: safe.minY, width: safe.width - barW, height: safe.height)
-        // the window's shape: height = width × ratio
-        var w = area.width, h = w * sketch.ratio
-        if h > area.height { h = area.height; w = h / sketch.ratio }
-        let frame = CGRect(x: area.midX - w / 2, y: area.midY - h / 2, width: w, height: h)
-        if canvas.frame.size != frame.size && canvas.frame.width > 0 && !canvas.drawing.bounds.isEmpty {
-            // keep the drawing at the same place in the window when the window's size changes
-            let k = frame.width / canvas.frame.width
-            canvas.drawing = canvas.drawing.transformed(using: CGAffineTransform(scaleX: k, y: k))
-        }
-        canvas.frame = frame
-        bar.frame = CGRect(x: safe.maxX - barW, y: safe.minY, width: barW, height: 140)
-    }
-
-    @objc private func undoIt() { canvas.undoManager?.undo() }
-    @objc private func clear() { canvas.drawing = PKDrawing() }
-    @objc private func finish() {
-        let r = CGRect(origin: .zero, size: canvas.bounds.size)
-        let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 2
-        let img = UIGraphicsImageRenderer(size: r.size, format: fmt).image { ctx in
-            UIColor.white.setFill(); ctx.fill(r)
-            canvas.drawing.image(from: r, scale: 2).draw(in: r)
-        }
-        Notes.saveSketch(sketch.id, drawing: canvas.drawing, picture: img)
-        picker.setVisible(false, forFirstResponder: canvas)
-        dismiss(animated: true) { self.done() }
-    }
-}
+// The sketch editor (the drawing board, with layers and frames) is in SketchBoard.swift.
 
 // MARK: - The notebook screen
+
+/// Choosing one picture from Photos (no permission needed: the picker runs outside the app).
+final class PhotoPick: NSObject, PHPickerViewControllerDelegate {
+    private static var live: PhotoPick?
+    private let then: (UIImage) -> Void
+    private init(_ then: @escaping (UIImage) -> Void) { self.then = then }
+    static func choose(from pad: NotePadView, then: @escaping (UIImage) -> Void) {
+        var c = PHPickerConfiguration(); c.filter = .images; c.selectionLimit = 1
+        let p = PHPickerViewController(configuration: c)
+        let me = PhotoPick(then); live = me
+        p.delegate = me
+        pad.present(p)
+    }
+    func picker(_ p: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        p.dismiss(animated: true)
+        guard let item = results.first?.itemProvider, item.canLoadObject(ofClass: UIImage.self) else { PhotoPick.live = nil; return }
+        item.loadObject(ofClass: UIImage.self) { obj, _ in
+            DispatchQueue.main.async {
+                if let img = obj as? UIImage { self.then(img) }
+                PhotoPick.live = nil
+            }
+        }
+    }
+}
 
 private final class PadHolder: ObservableObject {
     let pad = NotePadView(frame: .zero)
@@ -1014,6 +1001,7 @@ struct NotebookView: View {
                 Key(title: pad.isBookmarked ? "MARKED" : "MARK", color: Look.red, on: pad.isBookmarked) { marksMenu() }
                 Key(title: "FIND", color: Look.yellow) { text = pad.highlight ?? ""; asking = .search }
                 Key(title: "EXPORT", color: Look.purple) { exportMenu() }
+                Key(title: "DRAW", color: Look.green) { drawMenu() }
                 Spacer()
                 Key(title: "CLOSE", color: Look.purple) { pad.flushPending(); pad.resignFirstResponder(); Notes.save(); close() }
             }
@@ -1073,6 +1061,23 @@ struct NotebookView: View {
         for (t, s, f) in items { a.addAction(UIAlertAction(title: t, style: s) { _ in f() }) }
         a.addAction(UIAlertAction(title: "Close", style: .cancel))
         pad.present(a)
+    }
+
+    /// New drawing boards and pictures, each in a sketch window on the page.
+    private func drawMenu() {
+        func board(_ sq: Bool, _ tl: Bool) { if let sk = pad.placeWindow(square: sq, tall: tl) { pad.present(SketchEditor(sk) { pad.refresh() }) } }
+        menu("Drawing board", [
+            ("New drawing: wide (4:3)", .default, { board(false, false) }),
+            ("New drawing: square", .default, { board(true, false) }),
+            ("New drawing: tall (3:4)", .default, { board(false, true) }),
+            ("Insert a picture from Photos…", .default, {
+                PhotoPick.choose(from: pad) { img in
+                    let w = img.size.width, h = img.size.height
+                    let tl = h > w * 1.15, sq = !tl && w < h * 1.15
+                    if let sk = pad.placeWindow(square: sq, tall: tl) { pad.present(SketchEditor(sk, picture: img) { pad.refresh() }) }
+                }
+            }),
+        ])
     }
 
     private func booksMenu() {
