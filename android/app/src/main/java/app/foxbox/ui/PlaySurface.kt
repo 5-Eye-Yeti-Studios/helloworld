@@ -44,8 +44,21 @@ class ChordPanel(c: Context) : LinearLayout(c) {
         onStudio { sev.on = Studio.project.seventh; key.invalidate(); oct.invalidate(); scale.invalidate(); chords.invalidate() }
     }
 
-    /** Extra buttons for the footer row, beside the 7th (e.g. the step-sequencer switches). */
-    fun footer(vararg views: android.view.View) = views.forEach { foot.addView(it, lp(0, Px.dp(ROW), 1f)) }
+    /** A second footer row, for narrow phones where five buttons can't share one. */
+    private var foot2: LinearLayout? = null
+
+    /**
+     * Extra buttons for the footer (e.g. the step-sequencer switches): beside the 7th, or on narrow
+     * screens (under 800dp wide) on a row of their own, so their names fit whole.
+     */
+    fun footer(vararg views: android.view.View) {
+        val narrow = resources.displayMetrics.widthPixels / Px.density < 800f
+        val row = if (!narrow) foot else foot2 ?: LinearLayout(context).apply {
+            orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+            this@ChordPanel.addView(this, lp(MATCH, WRAP).apply { topMargin = Px.dp(2) }); foot2 = this
+        }
+        views.forEach { row.addView(it, lp(0, Px.dp(ROW), 1f)) }
+    }
 
     companion object { const val ROW = 36 }
 }
