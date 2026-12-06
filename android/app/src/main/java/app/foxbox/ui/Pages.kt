@@ -22,11 +22,13 @@ import app.foxbox.ui.StepPages.Companion.barBand
 /** Keeps a child square, at most 42% of the screen width. */
 class SquareBox(c: Context, child: View, private val scale: Float = 1f) : FrameLayout(c) {
     init { addView(child, LayoutParams(MATCH, MATCH)) }
+    /** The page can make it smaller still (pixels), so what's beside it keeps room to play. */
+    var maxSize = Int.MAX_VALUE
     override fun onMeasure(w: Int, h: Int) {
         // a little smaller on narrow phones, leaving the strum pad room to play (scale shrinks it more, e.g. beside a drum grid)
         val wpx = resources.displayMetrics.widthPixels
         val share = (if (wpx / Px.density < 760f) 0.36f else 0.42f) * scale
-        val size = minOf(MeasureSpec.getSize(h), (wpx * share).toInt())
+        val size = minOf(MeasureSpec.getSize(h), (wpx * share).toInt(), maxSize)
         super.onMeasure(MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY))
     }
 }
@@ -47,6 +49,8 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
     private val latchBtn = Btn(c, "Latch", Pal.SUN)
     private val host = host
     private var chordCol: View? = null
+    private val xyBox = SquareBox(c, XyPad(c, id) { xy, isX -> host.chooseXyTarget(xy, isX) })
+    private val vu = VuMeter(c, id)
     /** Samplers (Reflections, Leaves): record and load right on the page, always in view. */
     private val micBtn: Btn? = if (engine is app.foxbox.engines.SampleEngine) Btn(c, "● Mic", Pal.ORANGE_D) else null
 
@@ -55,9 +59,9 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         setPadding(Px.dp(4), Px.dp(4), Px.dp(4), Px.dp(4))
         val accent = Pal.accent(id)
         chords.chords.accent = accent
-        addView(SquareBox(c, XyPad(c, id) { xy, isX -> host.chooseXyTarget(xy, isX) }), lp(WRAP, MATCH))
+        addView(xyBox, lp(WRAP, MATCH))
         // the block's level, on an old radio's edgewise meter
-        addView(VuMeter(c, id), lp(Px.dp(30), MATCH).apply { leftMargin = Px.dp(4) })
+        addView(vu, lp(Px.dp(30), MATCH).apply { leftMargin = Px.dp(4) })
         val col = LinearLayout(c).apply { orientation = VERTICAL }
         micBtn?.let { mb ->
             mb.onClick = { host.toggleMic(id) }
@@ -74,11 +78,8 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             latchBtn.onClick = { seq.latch.set(if (seq.latch.on) 0f else 1f); Studio.save(); refresh() }
             chords.footer(seqBtn, latchBtn, viewBtn)
         }
-        // the chord buttons scale with the screen (narrower on small phones) so the strum pad
-        // beside them always keeps a good, playable width
-        val screenDp = resources.displayMetrics.widthPixels / Px.density
-        val colW = (screenDp * 0.25f).coerceIn(190f, 226f)
-        addView(col, lp(Px.dp(colW).toInt(), MATCH).apply { leftMargin = Px.dp(6) })
+        // the chord column's width is worked out in onMeasure (it gives way on short, narrow screens)
+        addView(col, lp(Px.dp(210), MATCH).apply { leftMargin = Px.dp(6) })
         chordCol = col
         val right = FrameLayout(c)
         strum = StrumPad(c, chords.chords).apply { this.accent = accent }
@@ -90,6 +91,42 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
     }
 
     /**
+     * Shares the page's width so every note on the strum pad stays wide enough to play: the XY pad and
+     * the chord column take their usual room when there's plenty, and on short or narrow screens they
+     * give way (the XY pad first, down to a small square, then the chords, then the level meter) until
+     * each note tile is at least [MIN_TILE] wide.
+     */
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+        val w = MeasureSpec.getSize(wSpec); val h = MeasureSpec.getSize(hSpec)
+        if (w > 0 && h > 0) {
+            val dp = Px.density
+            val cols = Studio.scale.steps.size.coerceAtLeast(5)
+            val strumMin = cols * MIN_TILE * dp
+            val pad = paddingLeft + paddingRight + 18 * dp          // margins between the parts
+            val wpx = resources.displayMetrics.widthPixels
+            var xy = minOf(h - paddingTop - paddingBottom, (wpx * (if (wpx / dp < 760f) 0.36f else 0.42f)).toInt()).toFloat()
+            var chord = (w / dp * 0.25f).coerceIn(190f, 226f) * dp
+            var meter = 30 * dp
+            val chordsShown = chordCol?.visibility == VISIBLE
+            fun spare() = w - pad - xy - meter - (if (chordsShown) chord else 0f) - strumMin
+            if (spare() < 0) xy = maxOf(XY_MIN * dp, xy + spare())
+            if (spare() < 0 && chordsShown) chord = maxOf(CHORD_MIN * dp, chord + spare())
+            if (spare() < 0) meter = 0f
+            xyBox.maxSize = xy.toInt()
+            vu.visibility = if (meter > 0f) VISIBLE else GONE
+            chordCol?.layoutParams?.let { if (it.width != chord.toInt()) it.width = chord.toInt() }
+        }
+        super.onMeasure(wSpec, hSpec)
+    }
+
+    private companion object {
+        /** The narrowest a note on the strum pad gets (dp) before the rest of the page makes room. */
+        const val MIN_TILE = 48f
+        const val XY_MIN = 120f
+        const val CHORD_MIN = 156f
+    }
+
+    /**
      * In sequence mode the chord buttons step aside so the sequencer gets the room: the Seq / Latch /
      * Strum switches move into the sequencer's top row, beside a Chord stepper (the chord it's built on).
      */
@@ -98,6 +135,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         s.visibility = if (on) VISIBLE else GONE
         strum.visibility = if (on) GONE else VISIBLE
         chordCol?.visibility = if (on && micBtn == null) GONE else VISIBLE
+        requestLayout()
         val btns = listOf(seqBtn, latchBtn, viewBtn)
         btns.forEach { (it.parent as? android.view.ViewGroup)?.removeView(it) }
         if (on && micBtn == null) btns.forEach { s.lead.addView(it, lp(Px.dp(if (it === seqBtn) 58 else 66), Px.dp(40)).apply { rightMargin = Px.dp(3) }) }
@@ -105,7 +143,10 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         refresh()
     }
 
+    private var lastCols = 0
     private fun refresh() {
+        // a scale with more or fewer notes changes how much room the strum pad needs
+        Studio.scale.steps.size.let { if (it != lastCols) { lastCols = it; requestLayout() } }
         micBtn?.let { b ->
             val t = Audio.transport
             val on = host.micTarget() == engine.id

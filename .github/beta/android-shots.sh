@@ -29,6 +29,7 @@ start() { adb shell am force-stop app.foxbox; adb shell am start -W -n $A "$@" >
 # 5 Eye Yeti
 start; shot 01-title 6
 start --es screen studio --es page gusts; shot 02-studio-gusts 6
+start --es screen studio --es page gusts --es hold 0; shot 02b-studio-gusts-strum 6
 for pg in reflections leaves minds bumble pickup hollows flowers; do start --es screen studio --es page $pg; shot 03-studio-$pg 5; done
 start --es screen clibbins; shot 04-clibbins 6
 start --es screen fireescape; shot 04b-fireescape 7

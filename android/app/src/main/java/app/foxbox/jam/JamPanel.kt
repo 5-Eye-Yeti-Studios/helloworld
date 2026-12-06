@@ -14,6 +14,17 @@ import app.foxbox.ui.SnesDialog
 
 /** The jam panel: relay address, start or join with a code, lead / follow, the follower's two messages, leave. */
 object JamPanel {
+    /** The workaround until there's a shared relay: each jam pair runs its own free one. */
+    private const val STEPS = "SETTING UP A RELAY (once, about 10 minutes, free)\n" +
+        "Jams pass through a tiny relay server that you run yourself, so nobody else sees your music.\n" +
+        "1. On a computer, make a free Cloudflare account at dash.cloudflare.com.\n" +
+        "2. Install Node.js (nodejs.org), then download the relay folder from the 5 Eye Yeti support page.\n" +
+        "3. In that folder, run: npx wrangler login, then: npx wrangler deploy\n" +
+        "4. It prints an address like https://5iy-jam.yourname.workers.dev. Copy it.\n" +
+        "5. On both phones, tap Set relay address and paste it.\n" +
+        "6. One phone taps Start a jam and shares the code; the other taps Join with a code.\n" +
+        "Only share your relay address with people you jam with."
+
     fun show(a: Activity) {
         Jam.init(a)
         Jam.onNotice = { Toast.makeText(a, it, Toast.LENGTH_LONG).show() }
@@ -48,7 +59,7 @@ object JamPanel {
                 add(text(a, "One phone leads and its mix goes out like a private radio broadcast (a few seconds behind). " +
                     "The other listens, and can send \"Hey, wait!\" or \"My turn!\", which the leader's phone says aloud."))
                 val relay = Jam.relay
-                add(text(a, if (relay.isBlank()) "Relay: not set yet (see relay/README.md)" else "Relay: " + relay.removePrefix("https://"), 13f))
+                add(text(a, if (relay.isBlank()) "Relay: not set yet (see the setup steps below)" else "Relay: " + relay.removePrefix("https://"), 13f))
                 add(row(a, btn(a, if (relay.isBlank()) "Set relay address" else "Change relay", Snes.YELLOW) {
                     SnesDialog.text(a, "Relay address (https://…workers.dev)", relay.ifBlank { "https://" }) { Jam.relay = it; build(a, box) }
                 }))
@@ -56,6 +67,12 @@ object JamPanel {
                     btn(a, "Start a jam", Snes.GREEN, true) { Jam.start() },
                     btn(a, "Join with a code", Snes.PURPLE, true) { SnesDialog.text(a, "Your partner's jam code", "") { Jam.join(it) } }))
                 if (Jam.status.isNotBlank()) add(text(a, Jam.status, 13f))
+                val prefs = a.getSharedPreferences("jam", Activity.MODE_PRIVATE)
+                val hide = prefs.getBoolean("hideSteps", false)
+                if (!hide) add(text(a, STEPS, 13f))
+                add(row(a, btn(a, if (hide) "Show setup steps" else "Hide these steps", Snes.PURPLE) {
+                    prefs.edit().putBoolean("hideSteps", !hide).apply(); build(a, box)
+                }))
             }
             Jam.State.CREATING, Jam.State.CONNECTING -> add(text(a, Jam.status))
             Jam.State.WAITING -> {

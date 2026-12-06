@@ -85,14 +85,14 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         body.addView(rail, lp(Px.dp(62), MATCH))
 
         val main = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-        main.addView(topBar(c), lp(MATCH, Px.dp(48)))
+        main.addView(topBar(c), lp(MATCH, Px.dp(BAR)))
         content.addView(drawer, LayoutParams(MATCH, MATCH))
         drawer.visibility = GONE
         main.addView(content, lp(MATCH, 0, 1f))
         clipBar.orientation = LinearLayout.HORIZONTAL
         clipBar.background = Tv.GrilleDrawable()
         clipBar.gravity = android.view.Gravity.CENTER_VERTICAL
-        main.addView(clipBar, lp(MATCH, Px.dp(48)))
+        main.addView(clipBar, lp(MATCH, Px.dp(BAR)))
         body.addView(main, lp(0, MATCH, 1f))
         addView(body, LayoutParams(MATCH, MATCH))
         addView(drag, LayoutParams(MATCH, MATCH))
@@ -143,6 +143,11 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
     private lateinit var nameBtn: Btn
 
     /** A phone too narrow for the whole top bar: it goes compact so every button stays in view. */
+    /** Short screens (under 390dp tall) get slimmer top and clip bars, leaving the instruments more room. */
+    private val short: Boolean get() = resources.displayMetrics.heightPixels / Px.density < 390f
+    private val BAR get() = if (short) 40 else 48
+    private val KEY get() = if (short) 38 else 44
+
     private val narrow: Boolean get() {
         val dm = resources.displayMetrics
         return maxOf(dm.widthPixels, dm.heightPixels) / Px.density < 800f
@@ -159,14 +164,14 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         metroBtn = Btn(c, "Click", Pal.AQUA).apply { onClick = { Studio.setMetronome(!t.metronome) } }
         val left = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
         // (on narrow phones the metronome switch lives in the tempo's long-press menu, so everything fits)
-        (if (narrow) listOf(nameBtn, playBtn, stopBtn, Position(c), bpm) else listOf(nameBtn, playBtn, stopBtn, Position(c), bpm, metroBtn)).forEach { left.addView(it, lp(WRAP, Px.dp(44))) }
+        (if (narrow) listOf(nameBtn, playBtn, stopBtn, Position(c), bpm) else listOf(nameBtn, playBtn, stopBtn, Position(c), bpm, metroBtn)).forEach { left.addView(it, lp(WRAP, Px.dp(KEY))) }
         left.addView(View(c), lp(Px.dp(if (narrow) 4 else 10), 1))
-        left.addView(instr, lp(WRAP, Px.dp(44)))
+        left.addView(instr, lp(WRAP, Px.dp(KEY)))
         val menu = Btn(c, if (narrow) "☰" else "☰ Menu", Snes.PURPLE, if (narrow) 44 else 0).apply { onClick = { host.mainMenu() } }
         return LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
-            addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(left) }, lp(0, Px.dp(48), 1f))
-            addView(menu, lp(WRAP, Px.dp(44)))
+            addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(left) }, lp(0, Px.dp(BAR), 1f))
+            addView(menu, lp(WRAP, Px.dp(KEY)))
             // the corner where the radio and notebook keys live
             setPadding(0, 0, (TopKeys.WIDTH + NoodlerKey.WIDTH + Px.dp(4f)).toInt(), 0)
         }
@@ -176,7 +181,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
     private inner class Position(c: Context) : PixelView(c) {
         private val p = Px.text(13f, Pal.CREAM)
         init { animated = true }
-        override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(Px.dp(if (narrow) 64 else 80), Px.dp(44))
+        override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(Px.dp(if (narrow) 64 else 80), Px.dp(KEY))
         override fun paint(c: Canvas) {
             val t = Audio.transport
             val counting = (t.rec == Transport.Rec.ARMED && t.tick < t.recStart) || t.audioRec == Transport.Rec.ARMED || (t.sampRec == Transport.Rec.ARMED && t.tick < 0)
@@ -223,7 +228,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
     private var sendBtn: Btn? = null
     private var builtMode: Studio.Mode? = null
 
-    private fun bar(v: View) = clipBar.addView(v, lp(WRAP, Px.dp(44)))
+    private fun bar(v: View) = clipBar.addView(v, lp(WRAP, Px.dp(KEY)))
 
     private fun buildClipBar() {
         val c = context
@@ -239,7 +244,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         }
         val e = Studio.current
         // the block's own tools, up in the top bar
-        fun tool(v: View) = instr.addView(v, lp(WRAP, Px.dp(44)))
+        fun tool(v: View) = instr.addView(v, lp(WRAP, Px.dp(KEY)))
         soundBtn = Btn(c, "Sound", Pal.accent(e.id)).apply { onClick = { if (drawerOpen) closeDrawer() else openDrawer(e) } }.also { tool(it) }
         // (on narrow phones Presets lives in the Sound drawer, so the top bar fits)
         if (!narrow) tool(Btn(c, "Presets", Pal.accent(e.id)).apply { onClick = { host.presetMenu(e.id) } })
@@ -248,7 +253,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         procRec = Btn(c, "● Record clip", Snes.RED).apply { onClick = { Studio.recordMidi() } }.also { bar(it) }
         bar(Stepper(c, "Clip length", 104, { "${Studio.barsFor(e)} bar" + if (Studio.barsFor(e) > 1) "s" else "" }) { Studio.setBarsFor(e, Studio.barsFor(e) + it) })
         chips.orientation = LinearLayout.HORIZONTAL
-        clipBar.addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(chips) }, lp(0, Px.dp(44), 1f))
+        clipBar.addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(chips) }, lp(0, Px.dp(KEY), 1f))
         sendBtn = Btn(c, "➜ Launcher", Snes.YELLOW).apply {
             onClick = { Studio.selectedClip?.takeIf { it.engine == Studio.current.id }?.let { Studio.toggleInClibbins(it) } ?: Studio.message("Record a clip, or tap one, then send it") }
         }.also { bar(it) }
@@ -264,7 +269,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         if (sig == chipSig) return
         chipSig = sig
         chips.removeAllViews()
-        if (clips.isEmpty()) chips.addView(Btn(context, "No clips yet: ● Record clip", Pal.BROWN), lp(WRAP, Px.dp(44)))
+        if (clips.isEmpty()) chips.addView(Btn(context, "No clips yet: ● Record clip", Pal.BROWN), lp(WRAP, Px.dp(KEY)))
         clips.forEach { clip ->
             val playing = Studio.isPlaying(clip)
             val label = (if (playing) "▶ " else "") + clip.name + " · ${fmtBars(clip)}" + (if (clip.inClibbins) " ✓" else "") + (if (clip === sel) " ◀" else "")
@@ -273,7 +278,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
                 // tap previews it and picks it for ➜ Clibbins
                 onClick = { Studio.selectClip(clip); Studio.toggleClip(clip) }
                 onLong = { host.clipMenu(clip) }
-            }, lp(WRAP, Px.dp(44)))
+            }, lp(WRAP, Px.dp(KEY)))
         }
     }
     private fun fmtBars(c: Clip) = if (c.lengthTicks % Ticks.BAR == 0) "${c.lengthTicks / Ticks.BAR}b" else "%.1fb".format(c.bars)

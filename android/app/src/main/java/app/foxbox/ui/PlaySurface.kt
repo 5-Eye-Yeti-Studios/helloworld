@@ -60,6 +60,18 @@ class ChordPanel(c: Context) : LinearLayout(c) {
         views.forEach { row.addView(it, lp(0, Px.dp(ROW), 1f)) }
     }
 
+    /** On short screens the key/scale row and the footers slim down (to 30dp) so the chords keep their height. */
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+        val h = MeasureSpec.getSize(hSpec) / Px.density
+        val row = Px.dp(if (h in 1f..300f) 30 else ROW)
+        for (i in 0 until childCount) {
+            val v = getChildAt(i)
+            if (v === chords || v !is LinearLayout) continue
+            for (k in 0 until v.childCount) v.getChildAt(k).layoutParams?.let { if (it.height > 0 && it.height != row) it.height = row }
+        }
+        super.onMeasure(wSpec, hSpec)
+    }
+
     companion object { const val ROW = 36 }
 }
 

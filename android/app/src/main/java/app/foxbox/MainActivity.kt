@@ -99,6 +99,17 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
      * For automated screenshot runs (the beta check in CI): `am start ... --es screen studio|clibbins|notebook
      * [--es page gusts|minds|...]` opens that screen on a project called "Beta check". Nothing else uses it.
      */
+    /** Screenshot runs only: a finger down (and left there) on chord [d] of the visible page. */
+    private fun holdChord(v: android.view.View, d: Int): Boolean {
+        if (v is app.foxbox.ui.ChordButtons && v.isShown) {
+            val t = android.os.SystemClock.uptimeMillis()
+            val e = android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, v.width * 0.6f, v.height * (d + 0.5f) / 7f, 0)
+            v.dispatchTouchEvent(e); e.recycle(); return true
+        }
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) if (holdChord(v.getChildAt(i), d)) return true
+        return false
+    }
+
     private fun openForCheck(): Boolean {
         val target = intent?.getStringExtra("screen") ?: return false
         val p = ProjectStore.list().firstOrNull { it.name == "Beta check" } ?: ProjectStore.create("Beta check")
@@ -109,6 +120,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 studio = StudioScreen(this, this); showStudio()
                 if (target == "clibbins") showClibbins()
                 if (target == "fireescape") showFireEscape()
+                // `--es hold 2` (screenshot runs): hold that chord down so the strum pad shows its strings
+                intent.getStringExtra("hold")?.toIntOrNull()?.let { d -> main.postDelayed({ holdChord(window.decorView, d) }, 1500) }
                 // `--es tutorial 3` (screenshot runs): that page of the tour
                 intent.getStringExtra("tutorial")?.toIntOrNull()?.let { k -> main.postDelayed({ app.foxbox.ui.TutorialDialog.show(this, k.coerceIn(0, app.foxbox.session.Tutorial.count() - 1)) }, 1500) }
             }
