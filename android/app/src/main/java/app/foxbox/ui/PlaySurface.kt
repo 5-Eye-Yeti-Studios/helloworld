@@ -48,21 +48,35 @@ class ChordPanel(c: Context) : LinearLayout(c) {
     private var foot2: LinearLayout? = null
 
     /**
-     * Extra buttons for the footer (e.g. the step-sequencer switches): beside the 7th, or on narrow
-     * screens (under 800dp wide) on a row of their own, so their names fit whole.
+     * Extra buttons for the footer (e.g. the step-sequencer switches): beside the 7th when the panel is
+     * wide enough, otherwise on a row of their own so their names fit whole. The panel's width changes
+     * with the screen (the page narrows it to keep the notes playable), so this is settled in onMeasure.
      */
     fun footer(vararg views: android.view.View) {
-        val narrow = resources.displayMetrics.widthPixels / Px.density < 800f
-        val row = if (!narrow) foot else foot2 ?: LinearLayout(context).apply {
+        val row = if (extrasBelow) foot2 ?: foot else foot
+        views.forEach { if (it !in extras) extras += it; row.addView(it, lp(0, Px.dp(ROW), 1f)) }
+        if (row === foot2) row.visibility = VISIBLE
+    }
+    private val extras = ArrayList<android.view.View>()
+    private var extrasBelow = false
+
+    private fun placeExtras(below: Boolean) {
+        if (below == extrasBelow || extras.isEmpty()) return
+        // the views may have been moved elsewhere (e.g. into the sequencer's top row): leave those be
+        val mine = extras.filter { it.parent === foot || it.parent === foot2 }
+        val row = if (!below) foot else foot2 ?: LinearLayout(context).apply {
             orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
             this@ChordPanel.addView(this, lp(MATCH, WRAP).apply { topMargin = Px.dp(2) }); foot2 = this
         }
-        views.forEach { row.addView(it, lp(0, Px.dp(ROW), 1f)) }
+        mine.forEach { (it.parent as android.view.ViewGroup).removeView(it); row.addView(it, lp(0, Px.dp(ROW), 1f)) }
+        foot2?.visibility = if (below && mine.isNotEmpty()) VISIBLE else GONE
+        extrasBelow = below
     }
 
     /** On short screens the key/scale row and the footers slim down (to 30dp) so the chords keep their height. */
     override fun onMeasure(wSpec: Int, hSpec: Int) {
         val h = MeasureSpec.getSize(hSpec) / Px.density
+        MeasureSpec.getSize(wSpec).let { w -> if (w > 0) placeExtras(w / Px.density < 230f) }
         val row = Px.dp(if (h in 1f..300f) 30 else ROW)
         for (i in 0 until childCount) {
             val v = getChildAt(i)
