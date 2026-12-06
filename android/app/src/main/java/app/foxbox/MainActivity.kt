@@ -116,7 +116,14 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         when (target) {
             "studio", "clibbins", "fireescape" -> {
                 Studio.open(p)
-                intent.getStringExtra("page")?.let { pg -> runCatching { Studio.select(pg) } }
+                intent.getStringExtra("page")?.let { pg ->
+                    // a block page the check project doesn't have yet: add it (making room if the session is full)
+                    if (Blocks.get(pg) != null && pg !in Studio.project.blocks) {
+                        if (!Studio.canAddBlock) Studio.project.blocks.lastOrNull { it != "gusts" }?.let { Studio.removeBlock(it) }
+                        runCatching { Studio.addBlock(pg) }
+                    }
+                    runCatching { Studio.select(pg) }
+                }
                 studio = StudioScreen(this, this); showStudio()
                 if (target == "clibbins") showClibbins()
                 if (target == "fireescape") showFireEscape()
