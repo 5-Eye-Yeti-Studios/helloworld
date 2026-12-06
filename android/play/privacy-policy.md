@@ -36,8 +36,7 @@ analytics or tracking, and your music stays on your device.**
 
 ## Children
 
-5 Eye Yeti is a general-audience app and isn't directed at children under 13. Little Eye Yeti, the
-children's app, makes no network connections at all and collects nothing.
+5 Eye Yeti is a general-audience app and isn't directed at children under 13.
 
 ## Sharing, selling and deleting
 
