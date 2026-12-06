@@ -5,6 +5,10 @@
 2. **Give CI the key:** in GitHub → Settings → Secrets and variables → Actions, add:
    * `FOXBOX_UPLOAD_KEYSTORE_BASE64`: the output of `base64 -w0 foxbox-upload.jks`
    * `FOXBOX_UPLOAD_STORE_PASSWORD`, `FOXBOX_UPLOAD_KEY_ALIAS` (`upload`), `FOXBOX_UPLOAD_KEY_PASSWORD`
+   (On Windows, `certutil -encode foxbox-upload.jks k.txt` then paste k.txt without its BEGIN/END lines.)
+   Never commit the .jks or its passwords: the repo's .gitignore blocks key files.
+   Once these are set, the sideload `5IY.apk` is signed with the upload key too, so uninstall a
+   copy signed with the test key once before installing the new one.
    Without these, builds are signed with the public test key. That's fine for
    trying the app, but those builds can't be uploaded to Play.
 3. **Package name:** `app.foxbox` must be unique on Play. If it's taken, change

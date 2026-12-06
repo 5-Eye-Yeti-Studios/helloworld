@@ -1,0 +1,16 @@
+# Keys and credentials never belong in the repo: they go in GitHub → Settings → Secrets → Actions.
+# (android/app/foxbox-debug.keystore is the deliberately public test key and stays tracked.)
+*.jks
+*.keystore
+!android/*/foxbox-debug.keystore
+*.p8
+*.p12
+*.pem
+*.mobileprovision
+.env
+.env.*
+local.properties
+keystore.properties
+# Cloudflare: wrangler's local secrets and state for the jam relay
+.dev.vars
+.wrangler/
