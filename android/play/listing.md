@@ -68,7 +68,9 @@ First release. Welcome to 5 Eye Yeti studios! 5iY studios for short. A little to
 * **Privacy policy URL:** https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/privacy-policy
   (published by GitHub Pages from the `5-Eye-Yeti-Studios/5-Eye-Yeti-Music-App` repository; keep it
   in step with `privacy-policy.md` here). Support page:
-  https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/support
+  https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/support · Terms of use:
+  https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/terms (Play has no terms field; the
+  app links all three from ☰).
 * **Data safety:** no data collected and no data shared. The microphone and Bluetooth are used
   on the device only.
 * **Content rating (IARC questionnaire):** no violence, language or mature content. Answer

@@ -6,6 +6,6 @@
   audio track's amp: Import takes several at once, and Save a copy writes one back out.
 - **Radio:** no stations are built in. Use + to search the Radio Browser directory or add a
   stream address.
-- **Privacy:** see the [privacy policy](privacy-policy.md).
+- **Privacy and terms:** see the [privacy policy](privacy-policy.md) and the [terms of use](terms.md).
 
 Contact: **[5iyetistudios@gmail.com](mailto:5iyetistudios@gmail.com)**

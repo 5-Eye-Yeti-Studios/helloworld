@@ -105,7 +105,7 @@ This is a checklist, not legal advice: have an IP lawyer look over the items mar
          storing nothing.
       5. **Age rating.** Answer "yes" to unrestricted user communication only if Apple's questionnaire
          counts invite-only audio; at worst it raises the rating to 12+ (fine for this app).
-    - **lawyer**: a short terms of use (EULA) covering Jam, radio recording and acceptable use. Apple's
+    - **Terms of use: drafted (December 2026)** at https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/terms (copy in `docs/terms.md`), linked in the app. It has no governing-law clause yet; **lawyer**: review it, add one, and add Jam to it when Jam returns. Apple's
       standard EULA can be used, with a note on Jam.
 
 11. **"Coming soon" add-ons.** Apple rejects apps that show things you can't use (guidelines 2.1 and
