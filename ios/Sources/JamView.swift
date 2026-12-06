@@ -59,6 +59,7 @@ final class Jam: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     // ---- starting and joining
     func start() {
         guard !relayBase.isEmpty, let url = URL(string: relayBase + "/code") else { notice("Set the relay address first"); return }
+        guard relayBase.hasPrefix("https://") else { notice("The relay address has to start with https://"); return }
         set(.creating, "Getting a code…")
         var req = URLRequest(url: url); req.httpMethod = "POST"; req.httpBody = Data("{}".utf8)
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -78,6 +79,7 @@ final class Jam: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     func join(_ c: String) {
         guard !relayBase.isEmpty else { notice("Set the relay address first"); return }
+        guard relayBase.hasPrefix("https://") else { notice("The relay address has to start with https://"); return }
         let clean = c.uppercased().filter { $0.isLetter || $0.isNumber }
         guard clean.count == 8 else { notice("A jam code has 8 letters and numbers"); return }
         code = clean; role = .follow; myWant = .follow; partnerWant = .lead

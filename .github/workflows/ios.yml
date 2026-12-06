@@ -79,6 +79,14 @@ jobs:
               xcrun simctl io "$UDID" screenshot "shots/$NAME-page-$B.png"
               xcrun simctl terminate "$UDID" app.foxbox.fiveeyeyeti
             done
+            # the tutorial's pages (on the first, big phone only)
+            if [ "$UDID" = "$(head -1 devices.txt | cut -d' ' -f1)" ]; then
+              for T in 0 1 2 3 4 5 6 7 8 9 10 11 12; do
+                xcrun simctl launch "$UDID" app.foxbox.fiveeyeyeti -studio -tutorial $T; sleep 5
+                xcrun simctl io "$UDID" screenshot "shots/$NAME-tutorial-$T.png"
+                xcrun simctl terminate "$UDID" app.foxbox.fiveeyeyeti
+              done
+            fi
             # Little Eye Yeti: its three pages
             xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/LittleEyeYeti.app
             for P in 0 1 2; do

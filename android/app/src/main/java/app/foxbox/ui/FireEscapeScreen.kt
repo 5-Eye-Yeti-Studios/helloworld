@@ -28,7 +28,10 @@ import kotlin.math.sin
 interface FireHost {
     fun choose(title: String, items: List<String>, checked: Int = -1, pick: (Int) -> Unit)
     fun textDialog(title: String, initial: String, numeric: Boolean = false, done: (String) -> Unit)
+    /** Import one or several .nam captures (the first goes onto track [ch]). */
     fun importAmp(ch: Int)
+    /** Save a copy of a capture to a file the person chooses. */
+    fun exportAmp(name: String)
     fun importCab(ch: Int)
     fun showCredits(text: String)
     fun leaveFireEscape()

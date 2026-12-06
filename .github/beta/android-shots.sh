@@ -33,6 +33,7 @@ for pg in reflections leaves minds bumble pickup hollows flowers; do start --es 
 start --es screen clibbins; shot 04-clibbins 6
 start --es screen fireescape; shot 04b-fireescape 7
 start --es screen notebook; shot 05-notebook 6
+for t in 0 2 4 9 10 12; do start --es screen studio --es page gusts --es tutorial $t; shot 05t-tutorial-$t 5; done
 # Noodle Forge (each step) and the Noodler's settings
 start --es screen forge --es forge intro; shot 08a-forge-intro 6
 for st in ready count idea working result done fail; do

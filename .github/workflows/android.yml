@@ -10,6 +10,7 @@ on:
     paths:
       - "android/**"
       - ".github/workflows/android.yml"
+      - "extras/**"
   workflow_dispatch:
 
 permissions:
@@ -70,6 +71,13 @@ jobs:
         with:
           name: 5IY-android
           path: 5IY.apk
+
+      # the amp captures, kept out of the apps (GPL): download and import them into the amp yourself
+      - name: Upload amp captures
+        uses: actions/upload-artifact@v4
+        with:
+          name: 5IY-amp-captures
+          path: extras/amp-captures/
 
       - name: Upload Builder APK
         uses: actions/upload-artifact@v4

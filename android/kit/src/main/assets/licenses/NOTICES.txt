@@ -1,7 +1,8 @@
 OPEN-SOURCE AND THIRD-PARTY NOTICES
 
 The 5IY apps (5 Eye Yeti, 5IY Pocket, 5IY Builder, Little Eye Yeti) are original work.
-They include, or are built with, the following, under these licences:
+They include, or are built with, the following, under these licences. (The iPhone apps
+use the Kotlin standard library and the fonts; the Android-only libraries are marked.)
 
 LIBRARIES
   Kotlin standard library            JetBrains s.r.o.               Apache License 2.0
@@ -16,6 +17,20 @@ FONTS (SIL Open Font License 1.1; full text in fonts/OFL-*.txt)
   5IY-Head: modified from Press Start 2P, Copyright 2012 The Press Start 2P Project Authors
   5IY-Body: modified from Pixelify Sans, Copyright 2021 The Pixelify Sans Project Authors
   Covered By Your Grace, Copyright (c) 2010 Kimberly Geswein
+  (On iPhone the original, unmodified Press Start 2P and Pixelify Sans are used.)
+
+SOUND ALGORITHMS
+  The instruments and effects are 5IY's own code. They use well-known, published
+  techniques, acknowledged here with thanks:
+    zero-delay-feedback state variable filter: after Andrew Simper (Cytomic), "Solving
+      the continuous SVF equations using trapezoidal integration"
+    band-limited oscillators: polyBLEP (Välimäki and others)
+    reverbs: Schroeder/Moorer comb and all-pass networks in the manner of Jezar's public-
+      domain Freeverb, and a feedback delay network mixed by a Hadamard matrix
+    biquad EQ shapes: Robert Bristow-Johnson's Audio EQ Cookbook
+    pitch detection (tuner, chops): the YIN method (de Cheveigné and Kawahara, 2002)
+    struck drums, bells and cymbals: modal synthesis (banks of resonant modes)
+  No code from other products was copied.
 
 AMP MODELLING (5 Eye Yeti)
   The amp-capture player follows the design of Neural Amp Modeler (NeuralAmpModelerCore),
@@ -35,12 +50,12 @@ AMP MODELLING (5 Eye Yeti)
     CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE
     OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-  The bundled amp captures are by members of the NAM community, GNU GPL v3: see the amp
-  credits in 5 Eye Yeti (Audio track › amp › Credits) and amps/COPYING.txt.
+  No amp captures come with the app: you add your own .nam files (keep to each capture's
+  licence). The cabinet impulses are original to 5 Eye Yeti.
 
 INTERNET RADIO
-  Stations are run by their broadcasters; the station search uses the community
-  Radio Browser directory (radio-browser.info). Recording from a station is for your own
+  No stations come with the app. Stations are run by their broadcasters; the station
+  search uses the community Radio Browser directory (radio-browser.info). Recording from a station is for your own
   use: only use recordings in your music if you have the right to.
 
 APACHE LICENSE 2.0

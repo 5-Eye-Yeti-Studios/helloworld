@@ -73,7 +73,11 @@ object IosAmps : AmpMaker {
     /** What's chosen but not loaded yet ("" when it's all loaded). */
     fun ampToLoad(ch: Int) = amps[ch].let { if (it.ampName != it.loadedAmp) it.ampName else "" }
     fun cabToLoad(ch: Int) = amps[ch].let { if (it.cabName != it.loadedCab) it.cabName else "" }
-    fun choose(ch: Int, amp: String?, cab: String?) { amps[ch].choose(amp, cab); IosSession.session.save() }
+    fun choose(ch: Int, amp: String?, cab: String?) {
+        if (amp == "") amps[ch].clearAmp(this) else amps[ch].choose(amp, cab)
+        if (amp == "" && cab != null) amps[ch].choose(null, cab)
+        IosSession.session.save()
+    }
     /** Off the main thread: a .nam file's text. Returns "" or what went wrong. */
     fun loadAmp(ch: Int, name: String, text: String): String = amps[ch].loadAmp(name, text, this)
     /** Off the main thread: a cab impulse decoded by the app (mono, the app's rate). */
@@ -81,5 +85,6 @@ object IosAmps : AmpMaker {
     /** Check a .nam file can be played before keeping it ("" when it can). */
     fun check(text: String): String = runCatching { TrackAmp.parse(text); "" }.getOrElse { it.message ?: "Couldn't read that file" }
     val defaultAmp get() = TrackAmp.DEFAULT_AMP
+    val about get() = TrackAmp.ABOUT
     val defaultCab get() = TrackAmp.DEFAULT_CAB
 }

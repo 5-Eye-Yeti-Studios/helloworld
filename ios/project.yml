@@ -20,11 +20,13 @@ targets:
       - path: Resources
         buildPhase: resources
         excludes: [Info.plist]
-      # the amp captures and cabs that come with the app (the same files as Android's)
-      - path: ../android/app/src/main/assets/amps
+      # the cabs that come with the app (original, the same files as Android's); no amp captures
+      # come with it (the community ones are GPL): people add their own .nam files
+      - path: ../android/app/src/main/assets/cabs
         type: folder
         buildPhase: resources
-      - path: ../android/app/src/main/assets/cabs
+      # the open-source notices and licence texts (the same files as Android's Credits & licences)
+      - path: ../android/kit/src/main/assets/licenses
         type: folder
         buildPhase: resources
     info:

@@ -109,6 +109,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 studio = StudioScreen(this, this); showStudio()
                 if (target == "clibbins") showClibbins()
                 if (target == "fireescape") showFireEscape()
+                // `--es tutorial 3` (screenshot runs): that page of the tour
+                intent.getStringExtra("tutorial")?.toIntOrNull()?.let { k -> main.postDelayed({ app.foxbox.ui.TutorialDialog.show(this, k.coerceIn(0, app.foxbox.session.Tutorial.count() - 1)) }, 1500) }
             }
             "notebook" -> openNotebook()
             // Noodle Forge and the Noodler's settings, for checking their text fits
@@ -188,6 +190,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         Studio.open(p)
         studio = StudioScreen(this, this)
         showStudio()
+        main.postDelayed({ if (screen == 1) app.foxbox.ui.TutorialDialog.firstTime(this) }, 600)
     }
 
     private fun showStudio() {
@@ -458,7 +461,13 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     }
 
     private var importFor = 0
-    override fun importAmp(ch: Int) { importFor = ch; openDocument(REQ_AMP, "*/*") }
+    override fun importAmp(ch: Int) { importFor = ch; openDocuments(REQ_AMP, "*/*") }
+    private var exportAmpName = ""
+    override fun exportAmp(name: String) {
+        exportAmpName = name
+        val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "application/octet-stream"; putExtra(Intent.EXTRA_TITLE, "$name.nam") }
+        @Suppress("DEPRECATION") startActivityForResult(i, REQ_AMP_SAVE)
+    }
     override fun importCab(ch: Int) { importFor = ch; openDocument(REQ_CAB, "audio/*") }
     override fun showCredits(text: String) { SnesDialog(this, "Amp captures: credits & licence", wide = 0.9f).message(text.ifBlank { "No bundled captures." }).key("Done", app.foxbox.ui.Snes.GREEN, then = null).show() }
 
@@ -544,8 +553,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         d.show()
     }
 
-    override fun mainMenu() = choose("Menu", listOf("File…", "Audio settings…", "MIDI…", "Tuner", "Jam over the internet…", "Open-source licences")) { i ->
-        when (i) { 0 -> fileMenu(); 1 -> audioSettings(); 2 -> midiMenu(); 3 -> showTuner(2); 4 -> app.foxbox.jam.JamPanel.show(this); 5 -> app.foxbox.ui.Licences.show(this) }
+    override fun mainMenu() = choose("Menu", listOf("File…", "Audio settings…", "MIDI…", "Tuner", "Jam over the internet…", "Tutorial", "Credits & licences")) { i ->
+        when (i) { 0 -> fileMenu(); 1 -> audioSettings(); 2 -> midiMenu(); 3 -> showTuner(2); 4 -> app.foxbox.jam.JamPanel.show(this); 5 -> app.foxbox.ui.TutorialDialog.show(this); 6 -> app.foxbox.ui.Licences.show(this) }
     }
 
     override fun showTuner(source: Int) = app.foxbox.ui.Tuner.show(this, source)
@@ -1127,9 +1136,34 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
             }.start()
             return
         }
+        if (requestCode == REQ_AMP && resultCode == RESULT_OK && data != null) {
+            val uris = data.clipData?.let { cd -> (0 until cd.itemCount).map { cd.getItemAt(it).uri } } ?: listOfNotNull(data.data)
+            val ch = importFor
+            Studio.message("Importing…")
+            Thread {
+                val names = mutableListOf<String>(); var problem: String? = null
+                for (u in uris) try { names += app.foxbox.data.AmpLibrary.importAmp(u, displayName(u)) } catch (ex: Exception) { problem = "${displayName(u) ?: "A file"}: ${ex.message ?: "couldn't import"}" }
+                runOnUiThread {
+                    names.firstOrNull()?.let { first ->
+                        val rig = Audio.amps[ch]
+                        rig.chooseAmp(first); if (!rig.on.on) rig.on.set(1f)
+                        Studio.save(); fireScreen?.ampChanged(); app.foxbox.ui.AmpPanel.refreshAll()
+                    }
+                    Studio.message(problem ?: if (names.size == 1) "Imported ${names[0]}" else "Imported ${names.size} captures")
+                }
+            }.start()
+            return
+        }
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) return
         when (requestCode) {
+            REQ_AMP_SAVE -> {
+                val name = exportAmpName
+                Thread {
+                    val ok = runCatching { contentResolver.openOutputStream(uri)?.use { it.write(app.foxbox.data.AmpLibrary.ampText(name).toByteArray()) } != null }.getOrDefault(false)
+                    Studio.message(if (ok) "Saved a copy of $name" else "Couldn't save $name")
+                }.start()
+            }
             REQ_IMAGE -> imagePicked(uri)
             REQ_FILE -> {
                 val target = pickFor ?: return
@@ -1175,8 +1209,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                     } catch (ex: Exception) { Studio.message("Couldn't read that file: ${ex.message}") }
                 }.start()
             }
-            REQ_AMP, REQ_CAB -> {
-                val ch = importFor; val isAmp = requestCode == REQ_AMP
+            REQ_CAB -> {
+                val ch = importFor; val isAmp = false
                 Studio.message("Importing…")
                 Thread {
                     try {
@@ -1245,6 +1279,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         private const val REQ_TREE = 6
         private const val REQ_AMP = 30
         private const val REQ_CAB = 31
+        private const val REQ_AMP_SAVE = 60
         private const val REQ_ANALYZE = 32
         private const val REQ_IMAGE = 33
     }

@@ -10,11 +10,15 @@ import kotlin.math.sqrt
 
 /**
  * Amp captures (Neural Amp Modeler .nam files) and cabinet impulse responses
- * for the audio tracks: the ones that come with the app (assets/amps, assets/cabs)
- * and the ones the person imports (kept in the app's files).
+ * for the audio tracks. The cabs that come with the app (assets/cabs) are original;
+ * no amp captures come with it (the community ones are GPL, which app stores can't
+ * carry), so captures are the person's own: imported .nam files, kept in the app's
+ * files, which can be saved back out as a copy. assets/amps is still listed in case a
+ * private build puts captures there.
  */
 object AmpLibrary {
-    const val DEFAULT_AMP = "JCM2000 Crunch"
+    /** No capture until you add one: none come with the app (the cab works on its own). */
+    const val DEFAULT_AMP = ""
     const val DEFAULT_CAB = "Brick 4x12"
     /** Longest cabinet impulse used (about 43 ms at 48 kHz: the body of any cab). */
     private const val MAX_TAPS = 2048
@@ -36,12 +40,16 @@ object AmpLibrary {
     fun cabs(): List<Item> = assetNames("cabs", ".wav").map { Item(it, true) } +
         (cabDir.listFiles()?.filter { it.name.endsWith(".wav") }?.map { Item(it.name.removeSuffix(".wav"), false) }?.sortedBy { it.name } ?: emptyList())
 
-    /** Credits and licence for the bundled captures. */
-    fun credits(): String = runCatching { app.assets.open("amps/CREDITS.txt").bufferedReader().readText() }.getOrDefault("")
+    /** About the amp: where captures come from and the cabs' credits (plus any bundled captures' own credits). */
+    fun credits(): String = app.foxbox.session.TrackAmp.ABOUT + (runCatching { "\n\n" + app.assets.open("amps/CREDITS.txt").bufferedReader().readText() }.getOrDefault(""))
 
-    private fun ampText(name: String): String {
+
+    /** A capture's .nam text (yours, or a bundled one). */
+    fun ampText(name: String): String {
         val f = File(ampDir, "$name.nam")
-        return if (f.exists()) f.readText() else app.assets.open("amps/$name.nam").bufferedReader().readText()
+        if (f.exists()) return f.readText()
+        return runCatching { app.assets.open("amps/$name.nam").bufferedReader().readText() }
+            .getOrElse { throw IllegalArgumentException("The capture \"$name\" isn't on this device: import it with Capture → Import") }
     }
 
     fun loadAmp(name: String): Capture = parse(JSONObject(ampText(name)))

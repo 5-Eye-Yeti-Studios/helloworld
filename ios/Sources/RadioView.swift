@@ -35,12 +35,8 @@ final class Radio: NSObject, ObservableObject {
     fileprivate var interleaved = false
     fileprivate var taking = false
 
-    private static let defaults = [
-        Station(name: "SomaFM Groove Salad", url: "https://ice2.somafm.com/groovesalad-128-mp3"),
-        Station(name: "SomaFM Drone Zone", url: "https://ice2.somafm.com/dronezone-128-mp3"),
-        Station(name: "SomaFM Secret Agent", url: "https://ice2.somafm.com/secretagent-128-mp3"),
-        Station(name: "SomaFM Lush", url: "https://ice2.somafm.com/lush-128-mp3"),
-    ]
+    /// No preset stations: you find your own with the station search (or add one by its address).
+    private static let defaults: [Station] = []
 
     override init() {
         if let d = UserDefaults.standard.data(forKey: "radioStations"), let s = try? JSONDecoder().decode([Station].self, from: d), !s.isEmpty { stations = s }

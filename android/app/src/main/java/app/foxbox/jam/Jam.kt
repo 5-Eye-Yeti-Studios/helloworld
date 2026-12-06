@@ -68,8 +68,15 @@ object Jam {
     private fun set(st: State, msg: String) { state = st; status = msg; changed() }
 
     // ---- starting and joining
+    /** Only an https relay is used, so a jam always travels encrypted. */
+    private fun relayOk(): Boolean = when {
+        relay.isBlank() -> { notice("Set the relay address first"); false }
+        !relay.startsWith("https://") -> { notice("The relay address has to start with https://"); false }
+        else -> true
+    }
+
     fun start() {
-        if (relay.isBlank()) return notice("Set the relay address first")
+        if (!relayOk()) return
         set(State.CREATING, "Getting a code…")
         Thread {
             try {
@@ -85,7 +92,7 @@ object Jam {
     }
 
     fun join(c: String) {
-        if (relay.isBlank()) return notice("Set the relay address first")
+        if (!relayOk()) return
         val clean = c.uppercase().filter { it.isLetterOrDigit() }
         if (clean.length != 8) return notice("A jam code has 8 letters and numbers")
         code = clean
@@ -97,7 +104,8 @@ object Jam {
     private fun connect(code: String, key: String?) {
         val url = "$relay/ws?code=$code" + (key?.let { "&key=$it" } ?: "")
         ws = http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
-            override fun onMessage(webSocket: WebSocket, text: String) { control(JSONObject(text)) }
+            // a garbled message from the relay is ignored rather than allowed to crash the app
+            override fun onMessage(webSocket: WebSocket, text: String) { runCatching { JSONObject(text) }.getOrNull()?.let { control(it) } }
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) { if (role == Role.FOLLOW) listener().offer(bytes.toByteArray()) }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 val why = when (response?.code) { 410 -> "That code has expired or been used"; 425 -> "The other phone isn't ready yet: try again in a moment"; 409 -> "Someone's already using that code"; else -> "Lost the connection" }

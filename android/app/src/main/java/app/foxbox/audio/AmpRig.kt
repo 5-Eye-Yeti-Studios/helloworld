@@ -62,7 +62,8 @@ class AmpRig(val ch: Int) {
         if (!NativeNam.available) { onProblem?.invoke("The amp needs this phone's native audio library, which didn't load"); return }
         val a = ampName; val c = cabName
         Thread {
-            if (a != loaded) {
+            if (a.isEmpty() && loaded.isNotEmpty()) { loaded = ""; Audio.post { val old = nam; nam = 0L; if (old != 0L) retire { NativeNam.nFree(old) } } }
+            else if (a != loaded) {
                 val m = runCatching { AmpLibrary.loadAmp(a) }
                 m.onSuccess { cap ->
                     val h = NativeNam.nLoad(cap.cfg, cap.weights)

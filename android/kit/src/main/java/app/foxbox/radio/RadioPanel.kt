@@ -181,7 +181,7 @@ class RadioView(private val a: Activity, private val host: RadioHost, private va
         body.textSize = minOf(dial.height() * 0.2f, 14 * d); body.color = AMBER; body.textAlign = Paint.Align.LEFT
         val st = Radio.stations.getOrNull(Radio.current)
         val line1 = when {
-            Radio.stations.isEmpty() -> "No stations: press + ADD"
+            Radio.stations.isEmpty() -> "No stations: press + ADD to search"
             dragNeedle != null -> Radio.stations.getOrNull(nearest(dragNeedle!!))?.name ?: ""
             st == null -> "Tune with the knob or the keys"
             else -> "${Radio.current + 1}. ${st.name}"

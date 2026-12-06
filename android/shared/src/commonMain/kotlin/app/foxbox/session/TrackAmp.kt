@@ -63,6 +63,9 @@ class TrackAmp(val ch: Int) {
     }
     fun choose(amp: String? = null, cab: String? = null) { if (amp != null) ampName = amp; if (cab != null) cabName = cab }
 
+    /** No capture: the track goes through the cab only. */
+    fun clearAmp(maker: AmpMaker) { ampName = ""; val old = nam; nam = null; trim = 1f; loadedAmp = ""; if (old != null) maker.later(500) { old.free() } }
+
     /** A .nam file's text into the amp. Returns "" or what went wrong. Off the main thread. */
     fun loadAmp(name: String, text: String, maker: AmpMaker): String {
         val cap = try { parse(text) } catch (e: Exception) { return e.message ?: "Couldn't read $name" }
@@ -106,8 +109,16 @@ class TrackAmp(val ch: Int) {
     class Capture(val cfg: IntArray, val weights: FloatArray, val trim: Float)
 
     companion object {
-        const val DEFAULT_AMP = "JCM2000 Crunch"
+        /** No capture until you add one (none come with the app): the cab still works on its own. */
+        const val DEFAULT_AMP = ""
         const val DEFAULT_CAB = "Brick 4x12"
+        /** Shown on both phones: where captures come from, and the cabs' and NAM's credits. */
+        const val ABOUT = "No amp captures come with 5 Eye Yeti: the amp plays Neural Amp Modeler (.nam) captures you add yourself. " +
+            "Capture your own rig with the free NAM trainer, or download captures that their makers share online, " +
+            "keeping to each capture's licence. Import adds one or several at once; Save a copy writes one back out to your files.\n\n" +
+            "The cabinet impulses (Brick 4x12, Fire Escape 2x12, Basement 1x10, Boiler Room 4x12) are original to 5 Eye Yeti, " +
+            "designed from a speaker model rather than captured.\n\n" +
+            "Neural Amp Modeler is by Steven Atkinson: 5 Eye Yeti's own capture player follows its design (MIT licence; the full notice is in Credits & licences)."
         private const val MAX_TAPS = 2048
 
         /** A .nam file's shape and weights, as the C runner takes them (classic WaveNet and LSTM). */

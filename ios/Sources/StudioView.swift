@@ -24,6 +24,8 @@ struct StudioView: View {
     @State private var jam = false
     @State private var forge = false
     @State private var notebook = false
+    @State private var tutorial: Int?
+    @State private var credits = false
     @State private var importing: (String, Int)?
     @Environment(\.scenePhase) private var phase
     private let saver = Timer.publish(every: 8, on: .main, in: .common).autoconnect()
@@ -65,12 +67,49 @@ struct StudioView: View {
         }
         .fullScreenCover(isPresented: $forge) { ForgeView { forge = false } }
         .fullScreenCover(isPresented: $notebook) { NotebookView { notebook = false } }
+        .fullScreenCover(isPresented: $credits) { CreditsView { credits = false } }
+        .overlay { if let k = tutorial { TutorialView(page: k) { tutorial = nil } } }
+        .onAppear {
+            // the tour: once, the first time the studio opens (`-tutorial N` opens a page for the screenshot runs)
+            let args = ProcessInfo.processInfo.arguments
+            if let i = args.firstIndex(of: "-tutorial"), i + 1 < args.count, let k = Int(args[i + 1]) { tutorial = k }
+            else if !args.contains("-studio") && !UserDefaults.standard.bool(forKey: "tutorialSeen") {
+                UserDefaults.standard.set(true, forKey: "tutorialSeen"); tutorial = 0
+            }
+        }
         .sheet(item: Binding(get: { m.songFile.map { SongFile(url: $0) } }, set: { if $0 == nil { m.songFile = nil } })) { f in ShareSheet(items: [f.url]) }
     }
 
-    /// Along the top, as on Android: back, play, stop, where the song is, the tempo, Sound, ☰ (the Clip
-    /// Launcher, Flowers, the mixer, arranging, the tuner, jamming, undo and redo), Noodle, the radio and the notebook.
+    /// Along the top, as on Android: back, play, stop, where the song is, the tempo, Sound, Noodle, the radio
+    /// and the notebook; then ☰ at the top right (the Clip Launcher, Flowers, the mixer, arranging, the tuner,
+    /// jamming, undo and redo, the tutorial, and credits & licences).
     private var topBar: some View {
+        HStack(spacing: 5) {
+            topKeys
+            menu
+        }
+    }
+
+    private var menu: some View {
+        Menu {
+            Button("➜ Clip Launcher") { launcher = true }
+            Button("✿ Flowers") { flowers = true }
+            Button("Mixer") { mixer = true }
+            Button("Arrange") { s.stop(); arranger = true }
+            Button(tuner ? "Hide the tuner" : "Tuner") { tuner.toggle() }
+            Button(jam ? "Hide Jam" : "Jam (play together)") { jam.toggle() }
+            Divider()
+            Button("↶ Undo") { s.undo() }
+            Button("↷ Redo") { s.redo() }
+            Divider()
+            Button("Tutorial") { tutorial = 0 }
+            Button("Credits & licences") { credits = true }
+        } label: {
+            Text("☰").font(Look.body(18)).foregroundColor(Pal.brownD).frame(width: 46, height: 38).pixelBox(Pal.cream)
+        }
+    }
+
+    private var topKeys: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 5) {
                 Key(title: "◀\u{FE0E}", color: Pal.brown, minWidth: 40) { s.stop(); IosSession.shared.saveProject(); close() }
@@ -81,19 +120,6 @@ struct StudioView: View {
                 }
                 Stepper5(label: "BPM", value: "\(Int(s.bpm))") { d in s.setBpm(v: s.bpm + Float(d)) }.frame(width: 100)
                 Key(title: "Sound", color: Pal.accent(s.page)) { drawer = true }
-                Menu {
-                    Button("➜ Clip Launcher") { launcher = true }
-                    Button("✿ Flowers") { flowers = true }
-                    Button("Mixer") { mixer = true }
-                    Button("Arrange") { s.stop(); arranger = true }
-                    Button(tuner ? "Hide the tuner" : "Tuner") { tuner.toggle() }
-                    Button(jam ? "Hide Jam" : "Jam (play together)") { jam.toggle() }
-                    Divider()
-                    Button("↶ Undo") { s.undo() }
-                    Button("↷ Redo") { s.redo() }
-                } label: {
-                    Text("☰").font(Look.body(18)).foregroundColor(Pal.brownD).frame(width: 46, height: 38).pixelBox(Pal.cream)
-                }
                 Key(title: "NOODLE", color: Pal.aquaL, on: noodle || Noodle.shared.active) { noodle.toggle() }
                 Key(title: "Radio", color: Pal.sun, on: radio) { radio.toggle() }
                 Key(title: "Notes", color: Pal.paper) { notebook = true }

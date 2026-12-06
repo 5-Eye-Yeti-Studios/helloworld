@@ -47,13 +47,8 @@ object Radio {
     var onPanel: (() -> Unit)? = null
     private var player: ExoPlayer? = null
 
-    /** Long-running SomaFM channels to start with; add your own from the radio. */
-    private val DEFAULTS = listOf(
-        Station("SomaFM Groove Salad", "https://ice2.somafm.com/groovesalad-128-mp3"),
-        Station("SomaFM Drone Zone", "https://ice2.somafm.com/dronezone-128-mp3"),
-        Station("SomaFM Secret Agent", "https://ice2.somafm.com/secretagent-128-mp3"),
-        Station("SomaFM Lush", "https://ice2.somafm.com/lush-128-mp3"),
-    )
+    /** No preset stations: you find your own with the station search (or add one by its address). */
+    private val DEFAULTS = emptyList<Station>()
 
     fun init(c: Context) {
         if (::app.isInitialized) return
