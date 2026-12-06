@@ -60,6 +60,9 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
     private val lenStep = pages.lengthStepper(c, { h.setLength(it) }) { refreshSteps() }.apply { face = HollowsLook.WHITE }
     private val barStep = pages.barStepper(c) { refreshSteps() }.apply { face = HollowsLook.WHITE }
 
+    private val xyBox = SquareBox(c, XyPad(c, "hollows") { xy, isX -> host?.chooseXyTarget(xy, isX) }, 0.62f)
+    private val vu = VuMeter(c, "hollows")
+    private var sidePanel: android.view.View? = null
     private fun Btn.white() = apply { face = HollowsLook.WHITE }
     private fun refreshSteps() { lenStep.invalidate(); barStep.invalidate(); grid.invalidate() }
 
@@ -67,8 +70,8 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
         orientation = HORIZONTAL
         setBackgroundColor(HollowsLook.BLACK)
         // the swamp XY pad, smaller than on the melodic pages so the grid keeps its room
-        addView(SquareBox(c, XyPad(c, "hollows") { xy, isX -> host?.chooseXyTarget(xy, isX) }, 0.62f), lp(WRAP, MATCH))
-        addView(VuMeter(c, "hollows"), lp(Px.dp(24), MATCH).apply { leftMargin = Px.dp(4); rightMargin = Px.dp(4) })
+        addView(xyBox, lp(WRAP, MATCH))
+        addView(vu, lp(Px.dp(24), MATCH).apply { leftMargin = Px.dp(4); rightMargin = Px.dp(4) })
         val mid = LinearLayout(c).apply { orientation = VERTICAL }
         mid.addView(row(c, lenStep, barStep).apply { lenStep.layoutParams = lp(0, Px.dp(36), 1f); barStep.layoutParams = lp(0, Px.dp(36), 1f) }, lp(MATCH, WRAP))
         val left = android.widget.FrameLayout(c)
@@ -96,8 +99,33 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
         val sc = android.widget.ScrollView(c).apply { isVerticalScrollBarEnabled = false; addView(panel, android.widget.FrameLayout.LayoutParams(MATCH, WRAP)) }
         side.addView(sc, lp(MATCH, 0, 1f))
         addView(side, lp(Px.dp(214), MATCH))
+        sidePanel = side
         onStudio { refresh() }
     }
+
+
+    /**
+     * Keeps the step grid wide enough to see and tap (names plus 16 steps): on narrow screens the XY pad
+     * gives way first, then the side panel, then the level meter.
+     */
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+        val w = MeasureSpec.getSize(wSpec); val hgt = MeasureSpec.getSize(hSpec)
+        if (w > 0 && hgt > 0) {
+            val dp = Px.density
+            val wpx = resources.displayMetrics.widthPixels
+            var xy = minOf(hgt.toFloat(), wpx * (if (wpx / dp < 760f) 0.36f else 0.42f) * 0.62f)
+            var side = 214 * dp; var meter = 32 * dp
+            fun spare() = w - GRID_MIN * dp - xy - side - meter
+            if (spare() < 0) xy = maxOf(96 * dp, xy + spare())
+            if (spare() < 0) side = maxOf(176 * dp, side + spare())
+            if (spare() < 0) meter = 0f
+            xyBox.maxSize = xy.toInt()
+            vu.visibility = if (meter > 0f) VISIBLE else GONE
+            sidePanel?.layoutParams?.let { if (it.width != side.toInt()) it.width = side.toInt() }
+        }
+        super.onMeasure(wSpec, hSpec)
+    }
+    private companion object { const val GRID_MIN = 330f }
 
     private fun refresh() {
         latchBtn.on = h.latch.on; latchBtn.invalidate()

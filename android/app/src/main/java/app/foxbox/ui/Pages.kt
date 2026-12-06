@@ -273,13 +273,40 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
     private val nameP = Px.text(13f, Pal.BROWN_D)
     private var builtFor = -1
     private var recBtn: Btn? = null
+    private val xyBox = SquareBox(c, XyPad(c, "pickup") { xy, isX -> host.chooseXyTarget(xy, isX) })
+    private val vu = VuMeter(c, "pickup")
+    private val padBox = SquareBox(c, pads)
+
+    /**
+     * Keeps the pad controls on the right wide enough to read: when the screen is short of room the XY pad
+     * gives way first (down to a small square), then the pads, then the level meter.
+     */
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+        val w = MeasureSpec.getSize(wSpec); val h = MeasureSpec.getSize(hSpec)
+        if (w > 0 && h > 0) {
+            val dp = Px.density
+            val inner = (h - paddingTop - paddingBottom).toFloat()
+            val wpx = resources.displayMetrics.widthPixels
+            val share = wpx * (if (wpx / dp < 760f) 0.36f else 0.42f)
+            var xy = minOf(inner, share); var padsW = minOf(inner, share); var meter = 34 * dp
+            val fixed = paddingLeft + paddingRight + 10 * dp + COL_MIN * dp
+            fun spare() = w - fixed - xy - padsW - meter
+            if (spare() < 0) xy = maxOf(120 * dp, xy + spare())
+            if (spare() < 0) padsW = maxOf(170 * dp, padsW + spare())
+            if (spare() < 0) meter = 0f
+            xyBox.maxSize = xy.toInt(); padBox.maxSize = padsW.toInt()
+            vu.visibility = if (meter > 0f) VISIBLE else GONE
+        }
+        super.onMeasure(wSpec, hSpec)
+    }
+    private companion object { const val COL_MIN = 230f }
 
     init {
         orientation = HORIZONTAL
         setPadding(Px.dp(4), Px.dp(4), Px.dp(4), Px.dp(4))
-        addView(SquareBox(c, XyPad(c, "pickup") { xy, isX -> host.chooseXyTarget(xy, isX) }), lp(WRAP, MATCH))
-        addView(VuMeter(c, "pickup"), lp(Px.dp(30), MATCH).apply { leftMargin = Px.dp(4) })
-        addView(SquareBox(c, pads), lp(WRAP, MATCH).apply { leftMargin = Px.dp(4) })
+        addView(xyBox, lp(WRAP, MATCH))
+        addView(vu, lp(Px.dp(30), MATCH).apply { leftMargin = Px.dp(4) })
+        addView(padBox, lp(WRAP, MATCH).apply { leftMargin = Px.dp(4) })
         val col = LinearLayout(c).apply { orientation = VERTICAL }
         soundTab.onClick = { showMode(0) }; patternTab.onClick = { showMode(1) }
         // Like Minds: one switch that stops or starts the whole pad sequencer.
