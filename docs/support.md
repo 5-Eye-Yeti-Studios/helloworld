@@ -14,4 +14,4 @@
   same steps are in the app's Jam panel, where you can hide them once you're set up.
 - **Privacy:** see the [privacy policy](privacy-policy.md).
 
-Contact: **[support email]**
+Contact: **[5iyetistudios@gmail.com](mailto:5iyetistudios@gmail.com)**

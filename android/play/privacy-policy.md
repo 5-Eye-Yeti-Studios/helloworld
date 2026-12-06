@@ -47,4 +47,4 @@ stored (on Android, files you exported to `Music/5IY` stay until you delete them
 ## Changes and contact
 
 If this policy changes, the new version will be posted here with a new date.
-Questions: **[support email]**
+Questions: **[5iyetistudios@gmail.com](mailto:5iyetistudios@gmail.com)**
