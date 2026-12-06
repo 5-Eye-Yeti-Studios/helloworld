@@ -9,7 +9,9 @@ This is a checklist, not legal advice: have an IP lawyer look over the items mar
 | Item | Status |
 |---|---|
 | App code | Written for these apps. Nothing copied from other projects; no unattributed snippets found. |
-| Libraries | Kotlin, AndroidX Media3/ExoPlayer, AndroidX Annotation, OkHttp: Apache 2.0. Notices are in every app (Menu › Open-source licences), with the full licence text. |
+| Libraries | Kotlin, AndroidX Media3/ExoPlayer, AndroidX Annotation, OkHttp: Apache 2.0. Notices are in every app (☰ › Credits & licences on 5 Eye Yeti, Android and iPhone), with the full Apache and OFL texts. |
+| Sound algorithms | All instruments and effects are 5IY's own code using published textbook methods (Simper's SVF, polyBLEP, Freeverb-style and FDN reverbs, RBJ biquads, YIN, modal synthesis). Acknowledged in the notices (December 2026 review). |
+| Brand names in the apps | December 2026 sweep: no third-party product names in anything users read. "PHAGE" (your own app) appears only in code comments. |
 | ML Kit Digital Ink (notebook handwriting) | Google's ML Kit terms. Runs on the phone; only the language model is downloaded. Listed in the notices. |
 | Fonts | Press Start 2P, Pixelify Sans, Covered By Your Grace: SIL Open Font License. The two modified fonts were renamed (as the OFL requires for Reserved Font Names) and their licence files ship with the apps. |
 | Amp-model player | Follows the published design of Neural Amp Modeler (MIT licence, Steven Atkinson). Now credited in the code and the notices. |
@@ -22,11 +24,14 @@ This is a checklist, not legal advice: have an IP lawyer look over the items mar
 | Voice-overs | Recorded only when the person taps Record (Android asks for the microphone first), kept in the drawing's own folder, and shared only by the person's own export. |
 | Screen and feature names | No third-party brands in what users read (the Clibbins/Fire Escape names are gone; "Bass Station" and similar were removed earlier). |
 | Crash reports | Only shared if the person chooses to; nothing is sent automatically. |
-| Jam relay | Stores nothing; codes expire. |
+| Jam relay | Stores nothing; codes expire. See "Jam over the internet" below. |
 
 ## To square away before selling
 
-1. **Amp captures are GPL v3** (5 Eye Yeti). *Medium risk.*
+1. **Amp captures are GPL v3** (5 Eye Yeti). **Done (December 2026):** removed from both apps.
+   They now live in `extras/amp-captures/` (with COPYING and CREDITS) and CI uploads them as the
+   `5IY-amp-captures` artifact for your own use. The apps ship with no capture; people import their own
+   `.nam` files (several at once) and can save a copy back out. The notes below are kept for reference.
    - **Android:** bundling them as separate data files beside a closed-source app is generally accepted. Keep COPYING.txt and the credits shipped, and offer the files on request.
    - **iOS (when there is an iOS version; on hold for now):** GPL v3 conflicts with the App Store's terms (the same problem that removed VLC from the store in 2011). Don't ship these captures in the iOS app. Instead do one of these:
      1. Get written permission (a different licence) from each capture's author.
@@ -35,7 +40,7 @@ This is a checklist, not legal advice: have an IP lawyer look over the items mar
    - The capture names name real gear: JCM2000, AC15, 5150, TS9, Twin. A trademark disclaimer is already in the credits. Many commercial modellers rename their models ("Brit 2000", "Class A 15") to stay clearly clear. **lawyer**: decide whether to rename.
 
 2. **Internet radio** (all apps with the radio). *Medium risk.*
-   - **Preset stations:** the four preset SomaFM stations are listener-supported broadcasters. Ask SomaFM for permission to list them in a paid app, or remove the presets and rely on search.
+   - **Preset stations: done (December 2026), removed on both platforms.** The four preset SomaFM stations are listener-supported broadcasters. Ask SomaFM for permission to list them in a paid app, or remove the presets and rely on search.
    - **Station search:** this uses the community Radio Browser directory. Keep its descriptive User-Agent and follow its fair-use guidance.
    - **Recording:** REC and sampling from the radio record copyrighted broadcasts. Personal use is the user's responsibility; the notices now say so. Also add a one-line reminder where REC is offered, and a clause in your terms of use.
 
@@ -48,7 +53,7 @@ This is a checklist, not legal advice: have an IP lawyer look over the items mar
    - Today they show as "coming soon" and take no payment, which the store allows. Keep it that way
      until billing is in.
 
-5. **Privacy policy (required).** The apps use the microphone (Noodler, tuner, recording), the internet (radio, jam, the handwriting model) and Bluetooth (MIDI).
+5. **Privacy policy (required).** **Drafted:** `docs/privacy-policy.md` (both stores; copied to `android/play/`). Fill in the support email, host it (GitHub Pages or any web page) and paste the URL into both stores. The apps use the microphone (Noodler, tuner, recording), the internet (radio, jam, the handwriting model) and Bluetooth (MIDI).
    - Write a short policy saying:
      - what's used and why;
      - that recordings and drawings stay on the phone;
@@ -75,10 +80,43 @@ This is a checklist, not legal advice: have an IP lawyer look over the items mar
 
 9. **Open-source notices: keep them current.** When a library is added, add it to `kit/src/main/assets/licenses/NOTICES.txt` (and the Builder's copy).
 
+10. **Jam over the internet.** *Medium risk; reviewed December 2026.*
+    - **What it is:** two devices pair at your Cloudflare relay with a one-time 8-character code
+      (about 10^12 possibilities, single use, expires in 10 minutes). The leader's mix streams to the
+      follower; the follower can only send two fixed phrases and role swaps. No free text, no
+      discovery of strangers, nothing stored.
+    - **Fixed now:** the relay address must be https (encrypted in transit); a garbled message from the
+      relay can no longer crash the Android app; the iOS packet reader already bounds-checks.
+    - **Still open:**
+      1. **Who runs the relay.** Today each user pastes a relay address, so store reviewers (and most
+         users) can't jam. Either deploy the relay on your own Cloudflare account and build its address
+         into the apps, or hide Jam in store builds until you do. As operator you're responsible for it:
+         set a spending cap and Cloudflare's rate limiting on `/code` so it can't be abused.
+      2. **Not end-to-end encrypted.** The relay could in principle hear the audio. That's disclosed
+         in the privacy policy. End-to-end encryption would need a key exchange both apps share; not
+         needed for launch.
+      3. **App Store guideline 1.2 (user-generated content).** Jam lets users send audio to each other.
+         Apple asks such apps for a way to report and block. Because pairing is invite-only, one-to-one
+         and leaves instantly, a "Report a problem" contact in the jam panel plus the terms of use is
+         usually enough; say so in the review notes.
+      4. **Copyright.** The leader can stream anything in their mix, including radio recordings or
+         samples. Private one-to-one streaming is low risk, but the terms of use should say users must
+         have the rights to what they stream, and you (the operator) don't monitor it. Keep the relay
+         storing nothing.
+      5. **Age rating.** Answer "yes" to unrestricted user communication only if Apple's questionnaire
+         counts invite-only audio; at worst it raises the rating to 12+ (fine for this app).
+    - **lawyer**: a short terms of use (EULA) covering Jam, radio recording and acceptable use. Apple's
+      standard EULA can be used, with a note on Jam.
+
+11. **"Coming soon" add-ons.** Apple rejects apps that show things you can't use (guidelines 2.1 and
+    2.3.1). If the iPhone app shows any add-on store, hide it until StoreKit is wired up. (Android's
+    "coming soon" packs: same advice for Play.)
+
 ## Suggested order
 
 1. Brand searches (they decide whether names change).
 2. Privacy policy and Data safety form.
-3. A decision on the amp captures: permission, your own captures, or import-only on iOS.
-4. Radio presets.
-5. Billing, before any add-on is sold.
+3. ~~A decision on the amp captures~~ (done: import-only on both).
+4. ~~Radio presets~~ (done: removed).
+5. Jam: deploy the relay and build its address in, or hide Jam for the first release.
+6. Billing, before any add-on is sold.
