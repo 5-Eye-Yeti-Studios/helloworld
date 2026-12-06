@@ -292,14 +292,14 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
             val fixed = paddingLeft + paddingRight + 10 * dp + COL_MIN * dp
             fun spare() = w - fixed - xy - padsW - meter
             if (spare() < 0) xy = maxOf(120 * dp, xy + spare())
-            if (spare() < 0) padsW = maxOf(170 * dp, padsW + spare())
             if (spare() < 0) meter = 0f
+            if (spare() < 0) padsW = maxOf(190 * dp, padsW + spare())
             xyBox.maxSize = xy.toInt(); padBox.maxSize = padsW.toInt()
             vu.visibility = if (meter > 0f) VISIBLE else GONE
         }
         super.onMeasure(wSpec, hSpec)
     }
-    private companion object { const val COL_MIN = 230f }
+    private companion object { const val COL_MIN = 210f }
 
     init {
         orientation = HORIZONTAL

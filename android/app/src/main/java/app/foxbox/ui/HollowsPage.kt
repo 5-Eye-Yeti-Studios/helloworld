@@ -117,15 +117,15 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
             var side = 214 * dp; var meter = 32 * dp
             fun spare() = w - GRID_MIN * dp - xy - side - meter
             if (spare() < 0) xy = maxOf(96 * dp, xy + spare())
-            if (spare() < 0) side = maxOf(176 * dp, side + spare())
             if (spare() < 0) meter = 0f
+            if (spare() < 0) side = maxOf(196 * dp, side + spare())
             xyBox.maxSize = xy.toInt()
             vu.visibility = if (meter > 0f) VISIBLE else GONE
             sidePanel?.layoutParams?.let { if (it.width != side.toInt()) it.width = side.toInt() }
         }
         super.onMeasure(wSpec, hSpec)
     }
-    private companion object { const val GRID_MIN = 330f }
+    private companion object { const val GRID_MIN = 300f }
 
     private fun refresh() {
         latchBtn.on = h.latch.on; latchBtn.invalidate()
