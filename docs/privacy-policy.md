@@ -1,6 +1,6 @@
 # 5 Eye Yeti: Privacy Policy
 
-_Last updated: December 2026. Applies to 5 Eye Yeti on iPhone, iPad and Android._
+_Last updated: December 2026. Applies to 5 Eye Yeti by 5iY studios, on Android (and iPhone and iPad when released)._
 
 **Short version: 5 Eye Yeti doesn't collect your personal data. There are no accounts, ads,
 analytics or tracking, and your music stays on your device.**
