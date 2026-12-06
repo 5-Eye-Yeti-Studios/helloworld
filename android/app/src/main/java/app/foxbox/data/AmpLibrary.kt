@@ -3,6 +3,7 @@ package app.foxbox.data
 import android.content.Context
 import android.net.Uri
 import app.foxbox.audio.SR
+import app.foxbox.session.TrackAmp
 import org.json.JSONObject
 import java.io.File
 import kotlin.math.pow
@@ -41,7 +42,7 @@ object AmpLibrary {
         (cabDir.listFiles()?.filter { it.name.endsWith(".wav") }?.map { Item(it.name.removeSuffix(".wav"), false) }?.sortedBy { it.name } ?: emptyList())
 
     /** About the amp: where captures come from and the cabs' credits (plus any bundled captures' own credits). */
-    fun credits(): String = app.foxbox.session.TrackAmp.ABOUT + (runCatching { "\n\n" + app.assets.open("amps/CREDITS.txt").bufferedReader().readText() }.getOrDefault(""))
+    fun credits(): String = TrackAmp.ABOUT + (runCatching { "\n\n" + app.assets.open("amps/CREDITS.txt").bufferedReader().readText() }.getOrDefault(""))
 
 
     /** A capture's .nam text (yours, or a bundled one). */
