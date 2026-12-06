@@ -17,7 +17,6 @@ import app.foxbox.engines.Chop
 import app.foxbox.data.DaisyChain
 import app.foxbox.data.Project
 import app.foxbox.data.ProjectStore
-import app.foxbox.data.Store
 import app.foxbox.engines.Pickup
 import app.foxbox.engines.SampleEngine
 import app.foxbox.fx.Flower
@@ -195,7 +194,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
     val blocks: List<Block> get() = project.blocks.mapNotNull { Blocks.get(it) }
     val canAddBlock get() = project.blocks.size < Blocks.MAX
     /** Blocks that could be added: built in or owned, not already in the session. */
-    fun addableBlocks() = Blocks.all.filter { it.id !in project.blocks && Store.owns(it.type.productId) }
+    fun addableBlocks() = Blocks.all.filter { it.id !in project.blocks }
 
     fun addBlock(id: String) {
         if (!canAddBlock) return message("A session holds ${Blocks.MAX} blocks. Remove one first.")

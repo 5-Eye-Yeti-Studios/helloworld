@@ -6,7 +6,7 @@ part into Play Console → Grow → Store presence → Main store listing.
 **App name (30 max):** 5 Eye Yeti: Music Sketchbook
 **Developer name:** 5iY studios
 **Category:** Music & Audio · **Tags:** Music creation, Synthesizer, Sequencer
-**Price:** US$1.99 (paid app) · **Contains ads:** No · **In-app purchases:** No
+**Price:** US$2.99 (paid app) · **Contains ads:** No · **In-app purchases:** No
 
 ## Short description (80 max)
 Seven cozy instruments, unique strumming mechanic and 2 arrangement workflows.
@@ -40,7 +40,6 @@ SEQUENCE, RECORD, PERFORM
 AND A FEW SURPRISES
 • Noodle: sing or hum and hear it played on your instrument
 • A pocket radio to find internet stations, and a notebook for lyrics and sketches
-• Jam over the internet: configure a host and share a one-time code to perform for a friend
 
 FOR MUSICIANS
 • USB and Bluetooth MIDI, including MPE controllers and pad controllers
@@ -71,14 +70,12 @@ First release. Welcome to 5 Eye Yeti studios! 5iY studios for short. A little to
   in step with `privacy-policy.md` here). Support page:
   https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/support
 * **Data safety:** no data collected and no data shared. The microphone and Bluetooth are used
-  on the device only. Jam audio goes straight to the relay the user sets up themselves, so the
-  developer never receives it.
+  on the device only.
 * **Content rating (IARC questionnaire):** no violence, language or mature content. Answer
-  *yes* to "users can interact or exchange content" (Jam over the internet) and to "unrestricted
-  internet access" (the radio). Expect *Everyone / PEGI 3*, with a "Users Interact" notice.
+  *no* to "users can interact or exchange content" and *yes* to "unrestricted internet access"
+  (the radio). Expect *Everyone / PEGI 3*.
 * **Target audience:** 13 and over. The rating stays *Everyone*, so anyone can install it, but
-  ticking the under-13 age groups would bring Google's Families rules (no open internet radio,
-  no unmoderated contact between users).
+  ticking the under-13 age groups would bring Google's Families rules (no open internet radio).
 * **Ads:** none. **App access:** no login needed.
 * **Paid app:** set up a payments profile in Play Console first. Google shows a seller contact
   address on paid apps' store pages.

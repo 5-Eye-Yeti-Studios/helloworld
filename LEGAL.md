@@ -48,12 +48,12 @@ This is a checklist, not legal advice: have an IP lawyer look over the items mar
    - **lawyer**: run trademark searches in the US (USPTO) and EU (EUIPO), plus any other markets you'll sell in, for software (class 9) and games (classes 9 and 41).
    - Register the names you keep, and get the matching domain and store names.
 
-4. **Store listing vs. in-app purchases.** The Play listing says "In-app purchases: No", but the main app has a store framework with add-ons (Lantern block, Winter look, Field Recordings pack).
+4. **Store listing vs. in-app purchases.** **Done (December 2026):** the add-on store is removed from the Android app (Lantern, Winter look and Field Recordings are gone; the block lists end with "More to come"). The app is paid (US$2.99) with no in-app purchases. Notes kept for reference: The Play listing says "In-app purchases: No", but the main app has a store framework with add-ons (Lantern block, Winter look, Field Recordings pack).
    - Before selling any add-on, wire it through Google Play Billing (and StoreKit on iOS) and update the listing.
    - Today they show as "coming soon" and take no payment, which the store allows. Keep it that way
      until billing is in.
 
-5. **Privacy policy (required).** **Drafted:** `docs/privacy-policy.md` (both stores; copied to `android/play/`). Fill in the support email, host it (GitHub Pages or any web page) and paste the URL into both stores. The apps use the microphone (Noodler, tuner, recording), the internet (radio, jam, the handwriting model) and Bluetooth (MIDI).
+5. **Privacy policy (required).** **Done (December 2026):** published at https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/privacy-policy (from the `5-Eye-Yeti-Music-App` repository; `docs/privacy-policy.md` and `android/play/` are copies to keep in step), with the support email, and linked in the Android app (☰ › Privacy policy, and Support). The apps use the microphone (Noodler, tuner, recording), the internet (radio, jam, the handwriting model) and Bluetooth (MIDI).
    - Write a short policy saying:
      - what's used and why;
      - that recordings and drawings stay on the phone;
@@ -80,7 +80,7 @@ This is a checklist, not legal advice: have an IP lawyer look over the items mar
 
 9. **Open-source notices: keep them current.** When a library is added, add it to `kit/src/main/assets/licenses/NOTICES.txt` (and the Builder's copy).
 
-10. **Jam over the internet.** *Medium risk; reviewed December 2026.*
+10. **Jam over the internet.** **Deferred (December 2026):** removed from the first Android release (menu, store listing, privacy policy and support page); the code stays in `app.foxbox.jam` for a later free update. Before it returns, settle the items below and add it back to the privacy policy. *Medium risk; reviewed December 2026.*
     - **What it is:** two devices pair at your Cloudflare relay with a one-time 8-character code
       (about 10^12 possibilities, single use, expires in 10 minutes). The leader's mix streams to the
       follower; the follower can only send two fixed phrases and role swaps. No free text, no

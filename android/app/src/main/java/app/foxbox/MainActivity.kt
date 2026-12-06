@@ -576,8 +576,10 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         d.show()
     }
 
-    override fun mainMenu() = choose("Menu", listOf("File…", "Audio settings…", "MIDI…", "Tuner", "Jam over the internet…", "Tutorial", "Credits & licences")) { i ->
-        when (i) { 0 -> fileMenu(); 1 -> audioSettings(); 2 -> midiMenu(); 3 -> showTuner(2); 4 -> app.foxbox.jam.JamPanel.show(this); 5 -> app.foxbox.ui.TutorialDialog.show(this); 6 -> app.foxbox.ui.Licences.show(this) }
+    // Jam over the internet (app.foxbox.jam) is held back for a later free update: its menu entry is
+    // removed until the relay is run by 5iY studios. Restore it here with JamPanel.show(this).
+    override fun mainMenu() = choose("Menu", listOf("File…", "Audio settings…", "MIDI…", "Tuner", "Tutorial", "Credits & licences", "Privacy policy", "Support")) { i ->
+        when (i) { 0 -> fileMenu(); 1 -> audioSettings(); 2 -> midiMenu(); 3 -> showTuner(2); 4 -> app.foxbox.ui.TutorialDialog.show(this); 5 -> app.foxbox.ui.Licences.show(this); 6 -> openWeb(PRIVACY_URL); 7 -> openWeb(SUPPORT_URL) }
     }
 
     override fun showTuner(source: Int) = app.foxbox.ui.Tuner.show(this, source)
@@ -785,13 +787,17 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         choose("${Studio.CHANNEL_NAMES[ch]} track records…", opts, AudioPrefs.planeInput(ch)) { k -> AudioPrefs.setPlaneInput(ch, k); Studio.refreshLive(); Studio.changed() }
     }
 
+    /** Opens a web page (the privacy policy or support page) in the person's browser. */
+    private fun openWeb(url: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            .onFailure { Studio.message("No browser found. Visit $url") }
+    }
+
     override fun addBlockMenu() {
         val blocks = Studio.addableBlocks()
-        val coming = Store.catalog.filter { it.kind == Store.Kind.BLOCK }
-        val items = blocks.map { "${it.title}: ${it.type.blurb}" } + coming.map { "${it.title} (add-on, coming soon)" }
-        if (items.isEmpty()) return Studio.message("Every block is already in this session")
+        val items = blocks.map { "${it.title}: ${it.type.blurb}" } + MORE_TO_COME
         choose("Add a block (${Studio.project.blocks.size}/${Blocks.MAX})", items) { i ->
-            if (i < blocks.size) Studio.addBlock(blocks[i].id) else Store.purchase(coming[i - blocks.size]) { Studio.message(it) }
+            if (i < blocks.size) Studio.addBlock(blocks[i].id) else Studio.message(MORE_TO_COME_NOTE)
         }
     }
 
@@ -806,7 +812,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
             "Audio save location: ${ProjectStore.location.label}…",
             "Export a song: arm Master in the Clip Launcher, then play…",
             "Sample packs…",
-            "Blocks & add-ons…",
+            "Blocks…",
             "Import a preset file…",
             "Close project",
         )
@@ -840,9 +846,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     }
 
     private fun storeMenu() {
-        val built = Blocks.types.map { "${it.title}: ${it.blurb} (included)" }
-        val addOns = Store.catalog.map { "${it.title}: ${it.blurb} (coming soon)" }
-        choose("Blocks & add-ons", built + addOns) { i -> if (i >= built.size) Store.purchase(Store.catalog[i - built.size]) { Studio.message(it) } }
+        val built = Blocks.types.map { "${it.title}: ${it.blurb}" }
+        choose("Blocks", built + MORE_TO_COME) { i -> if (i >= built.size) Studio.message(MORE_TO_COME_NOTE) }
     }
 
     private fun packsMenu() {
@@ -1292,6 +1297,10 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     }
 
     companion object {
+        private const val MORE_TO_COME = "More to come"
+        private const val MORE_TO_COME_NOTE = "More blocks are on the way in free updates."
+        private const val PRIVACY_URL = "https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/privacy-policy"
+        private const val SUPPORT_URL = "https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/support"
         private const val REQ_FILE = 1
         private const val REQ_MIC = 2
         private const val REQ_BT = 3

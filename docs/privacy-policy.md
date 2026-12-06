@@ -24,12 +24,6 @@ analytics or tracking, and your music stays on your device.**
   directory (radio-browser.info). When you play a station, your device connects straight to that
   broadcaster's stream. Like any website, these services see your IP address; we don't receive
   anything. No stations are built in.
-- **Jam over the internet.** When you start or join a jam, your device connects to the jam relay
-  over an encrypted connection (https/wss). The relay pairs exactly two devices with a one-time code
-  and passes the leader's audio and a few fixed messages ("Hey, wait!", "My turn!", role swaps)
-  between them. It stores nothing, keeps no recordings and forgets the room when either side leaves.
-  The relay is run on Cloudflare, which processes connection data (such as IP addresses) to deliver it.
-  Only jam with people you trust: they hear everything in the leader's mix.
 - **Handwriting in the notebook (Android).** The first time you use it, Google ML Kit downloads its
   handwriting model; after that, recognising your writing happens on the device and nothing you
   write is sent anywhere.

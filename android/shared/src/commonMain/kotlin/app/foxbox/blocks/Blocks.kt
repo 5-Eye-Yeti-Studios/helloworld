@@ -6,16 +6,12 @@ import app.foxbox.audio.Engine
 /** What a block plays like, which decides its page layout. */
 enum class BlockKind { MELODIC, DRUMS, PADS }
 
-/**
- * A kind of Fox Box Block. `productId` is set for blocks sold as add-ons
- * (see data.Store); built-in blocks have none.
- */
+/** A kind of Fox Box Block. */
 class BlockType(
     val id: String,
     val title: String,
     val kind: BlockKind,
     val blurb: String,
-    val productId: String? = null,
 )
 
 /** A Fox Box Block: a type that HAS an engine. */
