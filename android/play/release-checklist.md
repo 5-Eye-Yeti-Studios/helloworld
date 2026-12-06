@@ -16,6 +16,6 @@
 4. **Build:** push to GitHub. The *Android app* workflow produces
    `5IY-release.aab` (upload this to Play) and `5IY.apk` (for sideloading).
 5. **Play Console:** create the app, turn on *Play App Signing*, fill in the
-   listing from `listing.md`, the privacy policy from `privacy-policy.md` and the
+   listing from `listing.md`, the privacy policy URL from `listing.md` and the
    data-safety answers, then upload the `.aab` to *Internal testing* first.
 6. **Each update:** raise `versionCode` (and `versionName`) in `app/build.gradle.kts`.

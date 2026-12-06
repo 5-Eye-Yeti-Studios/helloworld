@@ -66,8 +66,10 @@ First release. Welcome to 5 Eye Yeti studios! 5iY studios for short. A little to
   Take them on a phone with Power + Volume-down, or use the beta check's emulator shots.
 
 ## App content answers
-* **Privacy policy URL:** `privacy-policy.md`, served by GitHub Pages (see the repo's
-  Settings → Pages for the address).
+* **Privacy policy URL:** https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/privacy-policy
+  (published by GitHub Pages from the `5-Eye-Yeti-Studios/5-Eye-Yeti-Music-App` repository; keep it
+  in step with `privacy-policy.md` here). Support page:
+  https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/support
 * **Data safety:** no data collected and no data shared. The microphone and Bluetooth are used
   on the device only. Jam audio goes straight to the relay the user sets up themselves, so the
   developer never receives it.
