@@ -12,7 +12,7 @@ part into Play Console → Grow → Store presence → Main store listing.
 Seven cozy instruments, unique strumming mechanic and fun pocket studio!
 
 ## Full description (4000 max)
-5 Eye Yeti is a all at once  a collection of 7 distinct synthesizers and samplers with significant sound design capabilities, a limited pocket recording studio, multimedia journal, sketchpad, silly little animation maker and something I've just been pouring my whole heart into. So, get your audio interface, get your mic, get your midi controller or, give your midi controller to someone who needs it, you are gonna have plenty of fun if you decide to leave it in the closet. It's time to fall in love with making music again! 
+5 Eye Yeti is all at once a collection of 7 distinct synthesizers and samplers with significant sound design capabilities, a limited pocket recording studio, multimedia journal, sketchpad, silly little animation maker and something I've just been pouring my whole heart into. So, get your audio interface, get your mic, get your midi controller or, give your midi controller to someone who needs it, you are gonna have plenty of fun if you decide to leave it in the closet. It's time to fall in love with making music again! 
 
 There are a lot of features so, let's just touch on some of the ideas you'd be hard pressed to find anywhere else. 
    There is an almost zero percent chance you will have more fun playing any other kind of musical instrument on a mobile phone once you get a feel for our weird keyboard and chord harp. 
