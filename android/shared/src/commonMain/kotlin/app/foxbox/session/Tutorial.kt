@@ -55,7 +55,7 @@ object Tutorial {
             "The Mixer sets each block's level and effects. Arrange lays your scenes out into a song. " +
                 "Three audio tracks record your voice or a guitar; a track's amp plays your own .nam captures " +
                 "through one of the cabs.",
-            android = "The Fire Escape (the brick key at the bottom of the blocks) is where you arrange and mix.",
+            android = "The Fire Escape (the brick key at the bottom of the blocks) is where you arrange and mix. Daisy chains rest there (each lane has its own FX) and come back in the Clip Launcher.",
             ios = "Mixer and Arrange are in ☰."),
         Step("Radio, notes and Noodle",
             "Radio finds internet stations to listen to (and to record into a sampler, for your own use). " +

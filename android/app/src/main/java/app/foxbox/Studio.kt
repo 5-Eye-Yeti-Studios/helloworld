@@ -701,14 +701,18 @@ object Studio : Transport.Listener, MidiInput.Sink {
      * output goes through the flower, so the block's other clips stay as they are. Audio takes
      * still route by track.
      */
-    private fun syncRack() {
+    /**
+     * Sends the daisy chains to the audio thread. They belong to the Clip Launcher: while the arranger
+     * (Fire Escape) is open they rest, so everything there plays through its lane's own FX only.
+     */
+    fun syncRack() {
         val rack = Audio.flowers
         val old = rack.chains
         val chains = arrayOfNulls<FlowerRack.Chain>(3)
         val channel = IntArray(3) { -1 }
         val twins = ArrayList<FlowerRack.Twin>()
         val clipRoute = HashMap<String, Engine>()
-        project.chains.take(3).forEachIndexed { k, ch ->
+        if (!FireEscape.open) project.chains.take(3).forEachIndexed { k, ch ->
             val f = project.flowers.firstOrNull { it.id == ch.flowerId && it.inClibbins } ?: return@forEachIndexed
             chains[k] = old.firstOrNull { it?.flower === f } ?: FlowerRack.Chain(f)
             ch.clipIds.forEach { id ->

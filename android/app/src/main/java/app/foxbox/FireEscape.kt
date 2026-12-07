@@ -218,6 +218,9 @@ object FireEscape {
         open = true
         selected = null
         Audio.post { t.stop() }
+        // daisy chains rest in the arranger (each lane has its own FX); they're back in the Clip Launcher
+        Studio.syncRack()
+        if (Studio.project.chains.isNotEmpty()) Studio.message("Daisy chains rest while you arrange: each lane has its own FX. They come back in the Clip Launcher.")
         rebuild(); syncLoop()
     }
 
@@ -225,6 +228,7 @@ object FireEscape {
         if (!open) return
         open = false
         Audio.post { t.stop(); t.arrangement = null; t.loopOn = false }
+        Studio.syncRack()
         syncMutes()
     }
 
