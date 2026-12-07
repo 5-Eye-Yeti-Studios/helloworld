@@ -495,9 +495,9 @@ object Studio : Transport.Listener, MidiInput.Sink {
             armed[ch] = true
         }
         val many = armed.indices.filter { armed[it] && launcherTakesOn(it) >= MAX_CLIPS }
-        if (many.isNotEmpty()) return message(many.joinToString { CHANNEL_NAMES[it] } + " already holds $MAX_CLIPS takes in the Clip Launcher. Lay one to rest first.")
+        if (many.isNotEmpty()) return message(many.joinToString { CHANNEL_NAMES[it] } + " already holds $MAX_CLIPS takes in the Clip Launcher. Hold one and drag it to R.I.P. first.")
         val full = armed.indices.filter { armed[it] && secondsOn(it) >= AudioClip.MAX_SECONDS - 1 }
-        if (full.isNotEmpty()) return message(full.joinToString { CHANNEL_NAMES[it] } + " already holds 6 minutes. Lay a take to rest first.")
+        if (full.isNotEmpty()) return message(full.joinToString { CHANNEL_NAMES[it] } + " already holds 6 minutes. Hold a take and drag it to R.I.P. first.")
         val ask = needMic
         if (ask != null) ask { startTake(freeFrom) } else startTake(freeFrom)
     }
@@ -657,7 +657,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         save(); changed()
     }
 
-    /** Lay a Clibbins item to rest: clips and takes are deleted, flowers go back to the Flowers page. */
+    /** Lay a Clip Launcher item to rest: clips, takes and flowers are deleted everywhere. */
     fun bury(id: String) {
         clipById(id)?.let { c -> deleteClip(c); message("${c.name} was laid to rest"); return }
         takeById(id)?.let { c -> deleteTake(c); message("${c.name} was laid to rest"); return }

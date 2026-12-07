@@ -343,7 +343,14 @@ object ClipField {
             hits += Hit(b.id, if (b.wave != null) K_TAKE else K_CLIP, s.x, s.y, s.x + s.w, s.y + s.h)
             centres[b.id] = floatArrayOf(s.x + s.w / 2, s.y + s.h / 2)
         }
-        if (m.clips.isEmpty()) label(c, "Record clips in Studio View, or arm a track and ● Rec", (mixL + mixW + w) / 2, (fieldTop + fieldBottom) / 2, txt, WHITE, w - mixW - pad * 4, shadow = true)
+        if (m.clips.isEmpty()) {
+            // on a plaque, so a flower growing behind it never hides the words
+            val hint = "Record clips in Studio View, or arm a track and ● Rec"
+            val cx = (mixL + mixW + w) / 2; val cy = (fieldTop + fieldBottom) / 2; val maxW = w - mixW - pad * 4
+            val hw = minOf(txt.measureText(hint), maxW) / 2 + Px.dp(10f)
+            box(c, cx - hw, cy - Px.dp(14f), cx + hw, cy + Px.dp(14f), 0.85f)
+            label(c, hint, cx, cy, txt, WHITE, maxW, shadow = true)
+        }
 
         // ---- daisy chains, routed from wherever things lie now
         for ((k, chain) in m.chains.withIndex()) tracer(c, (listOf(chain.first) + chain.second).mapNotNull { centres[it] }, CHAIN[k % 3], Px.u * 0.8f, time)
