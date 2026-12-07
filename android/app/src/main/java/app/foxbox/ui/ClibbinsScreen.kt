@@ -468,7 +468,7 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
         Studio.clibbinsClips.forEach { cl ->
             boxes += LaunchModel.Box(cl.id, cl.name, Studio.engine(cl.engine).title, Pal.accent(cl.engine), Studio.isQueued(cl.id), Studio.isPlaying(cl.id), cl.muted, cl.volume)
         }
-        p.audioClips.forEach { a ->
+        Studio.clibbinsTakes.forEach { a ->
             boxes += LaunchModel.Box(a.id, a.name, Studio.CHANNEL_NAMES[a.channel] + " track", Iso.PLANES[a.channel], Studio.isQueued(a.id), Studio.isPlaying(a.id), a.muted, a.volume, wave(a))
         }
         val inputs = listOf("In 1", "In 2", "In 1+2")

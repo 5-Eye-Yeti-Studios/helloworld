@@ -444,6 +444,8 @@ object Studio : Transport.Listener, MidiInput.Sink {
 
     val audioRecording get() = t.audioRec != Transport.Rec.OFF
     fun audioClipsOn(ch: Int) = project.audioClips.filter { it.channel == ch }
+    /** Takes on a track that are in the Clip Launcher (not the arranger's). */
+    fun launcherTakesOn(ch: Int) = project.audioClips.count { it.channel == ch && !it.arr }
     fun secondsOn(ch: Int) = audioClipsOn(ch).sumOf { it.seconds.toDouble() }.toFloat()
 
     fun addPlane(): Int {
@@ -490,6 +492,8 @@ object Studio : Transport.Listener, MidiInput.Sink {
             if (ch < 0) return
             armed[ch] = true
         }
+        val many = armed.indices.filter { armed[it] && launcherTakesOn(it) >= MAX_CLIPS }
+        if (many.isNotEmpty()) return message(many.joinToString { CHANNEL_NAMES[it] } + " already holds $MAX_CLIPS takes in the Clip Launcher. Lay one to rest first.")
         val full = armed.indices.filter { armed[it] && secondsOn(it) >= AudioClip.MAX_SECONDS - 1 }
         if (full.isNotEmpty()) return message(full.joinToString { CHANNEL_NAMES[it] } + " already holds 6 minutes. Lay a take to rest first.")
         val ask = needMic
@@ -610,7 +614,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
     fun deleteFlower(f: Flower) {
         if (project.flowers.size <= 1) return message("Keep at least one flower")
         project.flowers.remove(f); dropFromClibbins(f.id)
-        if (flower === f) flower = project.flowers.first()
+        if (flower === f) { flower = project.flowers.first(); if (auditioning) Audio.flowers.audition = flower }
         save(); changed()
     }
 
