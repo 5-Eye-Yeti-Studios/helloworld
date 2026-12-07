@@ -9,10 +9,13 @@ adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 # the one-time "Viewing full screen" hint would cover every screenshot
 adb shell settings put secure immersive_mode_confirmations confirmed
+# the emulator's own launcher sometimes stalls ("Pixel Launcher isn't responding") and its dialog
+# covers the screenshots: hide system error dialogs, and close any that are up before each shot
+adb shell settings put global hide_error_dialogs 1
 for apk in 5IY.apk 5IY-Pocket.apk Little-Eye-Yeti.apk; do adb install -r -g "$apk" || echo "INSTALL FAILED: $apk" >> "$OUT/problems.txt"; done
 adb logcat -c
 
-shot() { sleep "${2:-4}"; adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1"; }
+shot() { sleep "${2:-4}"; adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1; sleep 0.5; adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1"; }
 dens=$(adb shell wm density | tail -1 | grep -o '[0-9]*$'); scale=$(echo "$dens / 160" | bc -l)
 dp() { printf '%.0f' "$(echo "$1 * $scale" | bc -l)"; }
 # the long side is the width in landscape
