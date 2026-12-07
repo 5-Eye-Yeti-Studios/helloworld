@@ -15,7 +15,11 @@ adb shell settings put global hide_error_dialogs 1
 for apk in 5IY.apk 5IY-Pocket.apk Little-Eye-Yeti.apk; do adb install -r -g "$apk" || echo "INSTALL FAILED: $apk" >> "$OUT/problems.txt"; done
 adb logcat -c
 
-shot() { sleep "${2:-4}"; adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1; sleep 0.5; adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1"; }
+# A foldable has two screens: screencap then needs to be told which one (the first, the one in use).
+CAP="screencap -p"
+IDS=$(adb shell dumpsys SurfaceFlinger --display-id 2>/dev/null | sed -n 's/^Display \([0-9]*\).*/\1/p')
+if [ "$(echo "$IDS" | grep -c .)" -gt 1 ]; then CAP="screencap -p -d $(echo "$IDS" | head -1)"; fi
+shot() { sleep "${2:-4}"; adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1; sleep 0.5; adb exec-out $CAP > "$OUT/$1.png"; echo "shot $1"; }
 dens=$(adb shell wm density | tail -1 | grep -o '[0-9]*$'); scale=$(echo "$dens / 160" | bc -l)
 dp() { printf '%.0f' "$(echo "$1 * $scale" | bc -l)"; }
 # the long side is the width in landscape
@@ -61,7 +65,7 @@ adb shell input keyevent KEYCODE_BACK
 # 5IY Pocket
 adb shell am start -W -n app.fiveiy.pocket/app.foxbox.pocket.PocketActivity > /dev/null; shot 20-pocket 6
 size=$(adb shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*')
-PW=$(adb exec-out screencap -p | python3 -c "import sys,struct; d=sys.stdin.buffer.read(); print(struct.unpack('>I', d[16:20])[0])")
+PW=$(adb exec-out $CAP | python3 -c "import sys,struct; d=sys.stdin.buffer.read(); print(struct.unpack('>I', d[16:20])[0])")
 adb shell input tap $(( PW - $(dp 4) - $(dp 100) + $(dp 24) )) $RY; shot 21-pocket-radio 4
 # the drawing board: a posed rig (the built-in mannequin), a deeply bent one with its resize / rotate box, the poses & moves screen, and the measuring tools
 for d in rig rigbox rigmoves rigwalk measure face faceset voice props hands; do
