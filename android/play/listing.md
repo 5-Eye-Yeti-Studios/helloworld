@@ -1,6 +1,6 @@
 # Google Play listing — 5 Eye Yeti
 
-The text below is the version edited and saved on the listing mockup (December 2026). Paste each
+The text below is the version edited and saved on the listing mockup (7 December 2026). Paste each
 part into Play Console → Grow → Store presence → Main store listing.
 
 **App name (30 max):** 5 Eye Yeti: Music Sketchbook
@@ -9,42 +9,43 @@ part into Play Console → Grow → Store presence → Main store listing.
 **Price:** US$2.99 (paid app) · **Contains ads:** No · **In-app purchases:** No
 
 ## Short description (80 max)
-Seven cozy instruments, unique strumming mechanic and 2 arrangement workflows.
+Seven cozy instruments, unique strumming mechanic and fun pocket studio!
 
 ## Full description (4000 max)
-5 Eye Yeti is a pocket music studio with a 16-bit heart. Pick up to six instruments, play and transpose chords from lush and complex palettes or, build your own chord palette, record loops, perform or, mix your song.
+5 Eye Yeti is a all at once  a collection of 7 distinct synthesizers and samplers with significant sound design capabilities, a limited pocket recording studio, multimedia journal, sketchpad, silly little animation maker and something I've just been pouring my whole heart into. So, get your audio interface, get your mic, get your midi controller or, give your midi controller to someone who needs it, you are gonna have plenty of fun if you decide to leave it in the closet. It's time to fall in love with making music again! 
 
-SEVEN INSTRUMENTS TO MIX AND MATCH
+There are a lot of features so, let's just touch on some of the ideas you'd be hard pressed to find anywhere else. 
+   There is an almost zero percent chance you will have more fun playing any other kind of musical instrument on a mobile phone once you get a feel for our weird keyboard and chord harp. 
+   If you are short on time or, away from your instruments and don't have a moment to flesh out an idea, or, even just want to spend more of the time and energy you have really writing, you can open up a new project, sing or, play what's on your mind and 5 eye yeti's noodle forge song setup wizard will interpret your melody and provide you with how it thinks your idea fits best into a musical key. 
+   Some of the sounds you can get out of the Reflections sampler when you use the chord harp are just so good and bizarre and I have never heard anything like it. It is a good sampler and sometimes it is beautiful but, also sometimes it is hilarious but, it is always joyful. In any case it is my favorite instrument on here. 
+   We have pitch correction and audio to midi which means yes, you can throw on some headphones and sing the synth lines you want to hear, pitch quantize your voice and if you can dream up anything weird to do with that well guess what... you can do that now too.
+    For you guitarists, we offer Neural Amp Modeler support right in the audio channel load in your favorite tones and just shred. 
+   If you want to find and playback your favorite internet radio station and spend hours handwriting/typing your lyrics or, drawing and just chill, vibe and get inspired, we have that covered. Just, draw a square, vertical or, horizontal rectangle in the notepad and a portal to your imagination opens up. Make silly little animations that loop or, don't and somewhat intricate layered drawings that all playback as you scroll your memo book. 
+   Did we mention this will all be in your pocket? All the time? There is so much more to this than anyone will want to read. Try it out! I have a feeling you will write more, draw more and enjoy making music more. 
+
+SEVEN INSTRUMENTS(for now...)
 • Gusts: a warm analog-style synth
 • Reflections: a sampler with smooth time-stretch. Record your voice or load any sound
-• Leaves: a granular synth that grows clouds of sound
-• Bumble: a buzzy bass synth with its own step sequencer
+• Leaves: a granular synth that grows little leaflets of sound
+• Bumble: a fat, clean and if you so please, buzzy bass synth 
 • Minds: drums with a generative brain. Draw a beat, then let it dream
-• Hollows: a modelled drum machine where any pad can be any sound
+• Hollows: an unconventional drum machine where any pad can be any sound
 • Pickup: a vintage-style 16-pad sampler. Record, chop and sequence
 
 Every instrument comes with over 20 presets, and you can save your own.
 
-PLAY WITHOUT WRONG NOTES
-Pick a key and scale, then tap chords. Hold one and strum harp like strings. Drag across a living pixel XY pad to modulate and choose what each direction controls.
-
 SEQUENCE, RECORD, PERFORM
-• Step sequencers up to 64 steps, with latch
-• Record loops with a count-in, metronome and quantize
-• A Clip Launcher to queue scenes that change on the beat
-• Flowers: grow your own effects and plant them on your clip launcher, draw lines
-    through the clips you want the flower to bloom on
-• A mixer with effects on every channel, and an arranger to lay out your song
-• Three audio tracks for your voice or guitar, with an amp that plays your own Neural Amp Modeler captures or, load in
-
-AND A FEW SURPRISES
-• Noodle: sing or hum and hear it played on your instrument
-• A pocket radio to find internet stations, and a notebook for lyrics and sketches
-
-FOR MUSICIANS
+• Step sequencers up to 64 steps
+• Record loops
+• A Clip Launcher to queue scenes that change on beat
+• Flowers: grow your own effects and plant them in your lil' clip garden, draw lines 
+    through the clips you want the flower's magic to bloom into 
+• Three audio tracks with pitch quantize, NAM, dynamics or, effect
 • USB and Bluetooth MIDI, including MPE controllers and pad controllers
 • Low-latency audio
 • Export your songs as audio and your clips as MIDI
+
+Let's keep this thing growing!
 
 No accounts, no ads, no tracking. Your music stays on your device.
 
