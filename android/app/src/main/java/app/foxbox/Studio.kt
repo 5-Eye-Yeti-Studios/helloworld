@@ -291,8 +291,10 @@ object Studio : Transport.Listener, MidiInput.Sink {
         val e = target
         val seq = e.seq
         if (seq != null && seq.enabled.on) {
-            // A running step sequence follows the chord you tap.
-            seq.chordDegree = project.palette.slots[degree.coerceIn(0, 6)].degree; changed(); return
+            // A running step sequence follows the chord you tap, and the chord sounds over it too.
+            // Bumble is mono: a held note would cut into its bass line, so there the chord only steers the sequence.
+            seq.chordDegree = project.palette.slots[degree.coerceIn(0, 6)].degree; changed()
+            if (e === Audio.bumble) return
         }
         if (e === Audio.bumble) { noteOn(e, keyBase, chord(degree).notes.first(), vel); return }
         chord(degree).notes.forEachIndexed { i, n -> noteOn(e, keyBase + i, n, vel) }
