@@ -295,7 +295,7 @@ on Google Play:
 ## Publishing on Google Play
 
 Everything for the store is in `android/play/`: the listing text
-(`listing.md`), a privacy policy (`privacy-policy.md`), the 512 px icon, the
+(`listing.md`), a privacy policy (https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/privacy-policy; terms and support pages beside it, all published from the `5-Eye-Yeti-Music-App` repository), the 512 px icon, the
 feature graphic, the script that draws the icon (`make_art.py`), and a
 step-by-step `release-checklist.md` covering the upload key, GitHub secrets,
 App Bundle and Play Console. The app targets Android 16 (API 36), is shrunk

@@ -38,25 +38,24 @@ The listing text itself is in the store-listing mockup (one place for both store
 |---|---|
 | Name (30), subtitle (30), promotional text (170), description (4000), keywords (100) | the listing mockup |
 | Category | Primary **Music**, secondary **Entertainment** (optional) |
-| Support URL | host `docs/support.md` (e.g. GitHub Pages) |
-| Privacy policy URL | host `docs/privacy-policy.md` |
-| Copyright | `2026 <your name or company>` |
-| Age rating | the questionnaire: no violence, no mature themes; **user-generated content / communication: Jam** (invite-only audio between two people). Expect 4+ or 12+. Gambling, web browser: no. |
-| App Privacy | **Data Not Collected** (no analytics, no accounts; jam audio passes through the relay without being stored, and Apple counts data only if it's kept or used beyond delivering the feature). |
+| Support URL | https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/support |
+| Privacy policy URL | https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/privacy-policy |
+| License agreement (EULA) | App Store Connect › App Information › License Agreement: paste the terms from https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/terms (or keep Apple's standard EULA and link the terms in the description) |
+| Copyright | `2026 5iY studios` |
+| Age rating | the questionnaire: no violence, no mature themes; no user-generated content or communication (Jam is held back for a later update). Expect 4+. Gambling, web browser: no. |
+| App Privacy | **Data Not Collected** (no analytics, no accounts). |
 | Export compliance | already answered in the app (`ITSAppUsesNonExemptEncryption = NO`: only standard HTTPS). |
 | Content rights | "Does not contain third-party content" is wrong if users can play radio: answer **yes, I have the rights or it's user-supplied** (stations are found by the user). |
 
 ### Review notes (paste into App Review Information › Notes)
 
 > No login is needed. Open any project (or create one) and the tutorial runs once; it's in ☰ at the
-> top right afterwards. The microphone is only used when recording. Jam over the internet pairs exactly
-> two devices with a one-time code (invite-only, no strangers, no text chat; either side can leave
-> at once). To try it, use two devices: one taps Start, the other enters the code. Radio stations come
+> top right afterwards. The microphone is only used when recording. Radio stations come
 > from the public Radio Browser directory; none are built in. Amp captures are imported by the user
 > (none ship with the app).
 
-If Jam's relay isn't deployed and built in by then, hide Jam for this release (see LEGAL.md §10):
-reviewers reject features they can't use.
+Jam over the internet is held back for a later free update: hide it in the iPhone app before
+submitting (the Android app already has; see LEGAL.md §10). The add-on store must go too.
 
 ## 5. Screenshots and the preview video
 
