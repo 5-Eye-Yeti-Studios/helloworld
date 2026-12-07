@@ -317,8 +317,8 @@ class Session(internal val host: SessionHost) : Transport.Listener {
     fun noteOnId(id: String, key: Int, note: Int, vel: Float) = noteOn(Core.engine(id), key, note, vel)
     fun noteOffId(id: String, key: Int) = noteOff(Core.engine(id), key)
     fun chordOn(degree: Int, keyBase: Int, vel: Float = 0.8f) {
-        val e = target; val seq = e.seq
-        if (seq != null && seq.enabled.on) { seq.chordDegree = palette.slots[degree.coerceIn(0, 6)].degree; host.changed(); return }
+        val e = target
+        // the chord buttons only play: a running step sequence keeps to the chord set in its own top row
         val ch = built(degree)
         if (e === Core.bumble) { noteOn(e, keyBase, ch.notes.first(), vel); return }
         ch.notes.forEachIndexed { i, n -> noteOn(e, keyBase + i, n, vel) }

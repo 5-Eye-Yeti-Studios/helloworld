@@ -22,7 +22,14 @@ import kotlin.math.tanh
  * ring mod, Classic (12/24 dB, band, high) or Acid ladder filters, drive and
  * distortion, a mod envelope, two LFOs, glide, accent and a step sequencer.
  */
-class Bumble : Engine("bumble", "Bumble") {
+class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble") {
+    /**
+     * Bumble is mono, so what you play by hand (chord buttons, strings, the note grid) gets a second
+     * Bumble voice with the same sound: it plays over the step sequence instead of cutting into it.
+     */
+    private val hand: Bumble? = if (isHand) null else Bumble(true)
+    private fun isHandKey(key: Int) = (key ushr 24) in 0x10..0x12
+
     private val waves = listOf("Sine", "Triangle", "Saw", "Pulse")
 
     init { p.section("Oscillator 1") }
@@ -95,14 +102,18 @@ class Bumble : Engine("bumble", "Bumble") {
     private fun release() { amp.release = v(env.release); amp.gateOff(); fenv.gateOff(); menv.gateOff() }
 
     override fun noteOn(key: Int, note: Int, vel: Float) {
+        val hv = hand
+        if (hv != null && isHandKey(key)) { hv.noteOn(key, note, vel); noted(note); return }
         held.removeAll { it[0] == key }; held += intArrayOf(key, note)
         start(note, vel, held.size > 1)
     }
     override fun noteOff(key: Int) {
+        val hv = hand
+        if (hv != null && isHandKey(key)) { hv.noteOff(key); return }
         held.removeAll { it[0] == key }
         if (held.isNotEmpty()) start(held.last()[1], vel, true) else release()
     }
-    override fun allOff() { held.clear(); amp.kill(); fenv.kill(); menv.kill() }
+    override fun allOff() { held.clear(); amp.kill(); fenv.kill(); menv.kill(); hand?.allOff() }
 
     private fun blep(t: Float, dt: Float): Float = when {
         t < dt -> { val x = t / dt; x + x - x * x - 1f }
@@ -119,6 +130,14 @@ class Bumble : Engine("bumble", "Bumble") {
     private val tri = FloatArray(2)
 
     override fun render(l: FloatArray, r: FloatArray, n: Int) {
+        renderVoice(l, r, n)
+        val hv = hand ?: return
+        hv.mirror(this)
+        hv.renderVoice(l, r, n)
+        if (hv.activeVoices > 0) activeVoices++
+    }
+
+    private fun renderVoice(l: FloatArray, r: FloatArray, n: Int) {
         xy.begin()
         if (!amp.active) { activeVoices = 0; return }
         activeVoices = 1
