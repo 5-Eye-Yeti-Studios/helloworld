@@ -44,7 +44,8 @@ class MindsPage(c: Context, @Suppress("unused") private val host: Host? = null) 
         side.addView(row(c, Knob(c, minds.generative, Pal.ORANGE, classic = true), btns).apply { btns.layoutParams = lp(0, WRAP, 1f) }, lp(MATCH, WRAP))
         side.addView(row(c, Knob(c, minds.volume, Pal.ORANGE, classic = true), Knob(c, minds.swing, Pal.AQUA, classic = true)), lp(MATCH, WRAP))
         side.addView(drumPanel, lp(MATCH, 0, 1f))
-        addView(side, lp(Px.dp(250), MATCH))
+        // on short screens the side scrolls, so the drum's play and Sound design… buttons are always reachable
+        addView(android.widget.ScrollView(c).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(side, android.widget.FrameLayout.LayoutParams(MATCH, WRAP)) }, lp(Px.dp(250), MATCH))
         onStudio { refresh() }
     }
 
