@@ -226,7 +226,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
     private var auditionBtn: Btn? = null
     private var procRec: Btn? = null
     private var sendBtn: Btn? = null
-    private var builtMode: Studio.Mode? = null
+    private var clipBarBuilt = false
 
     private fun bar(v: View) = clipBar.addView(v, lp(WRAP, Px.dp(KEY)))
 
@@ -235,7 +235,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         clipBar.removeAllViews(); instr.removeAllViews()
         soundBtn = null; micBtn = null; auditionBtn = null; procRec = null; sendBtn = null
         (chips.parent as? android.view.ViewGroup)?.removeView(chips)
-        builtMode = Studio.mode
+        clipBarBuilt = true
         if (Studio.page == Studio.FLOWERS) {
             auditionBtn = Btn(c, "Audition", Pal.AQUA).apply { onClick = { Studio.setAudition(!Studio.auditioning) } }.also { bar(it) }
             bar(Btn(c, "✿ Plant in garden", Pal.GREEN).apply { onClick = { Studio.flower?.let { Studio.plantFlower(it) } } })
@@ -285,7 +285,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
 
     private fun refresh() {
         buildRail()
-        if (Studio.page != Studio.FLOWERS && builtMode != Studio.mode) buildClipBar()
+        if (Studio.page != Studio.FLOWERS && !clipBarBuilt) buildClipBar()
         val t = Audio.transport
         tabBtns.forEach { (id, b) -> b.on = id == Studio.page }
         nameBtn.text = Studio.project.name
