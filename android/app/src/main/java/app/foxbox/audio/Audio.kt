@@ -143,6 +143,7 @@ object Audio {
     init {
         // daisy-chained clips play on a twin of their block, whose output goes through the flower
         transport.route = { c, e -> flowers.clipRoute[c.id] ?: e }
+        transport.extraEngines = { flowers.twins.map { it.engine } }
     }
 
     private fun block(n: Int) {

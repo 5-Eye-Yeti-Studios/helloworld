@@ -197,17 +197,19 @@ object FireEscape {
             if (it.lane in arr.muted) continue
             val lane = lanes[it.lane] ?: continue
             val c = clipOf(it); val a = takeOf(it)
-            if (c != null && lane.engine != null) midi += ArrangementPlayer.Midi(c, Audio.transport.route(c, lane.engine), it.start, it.end, it.offset)
+            if (c != null && lane.engine != null) midi += ArrangementPlayer.Midi(c, lane.engine, it.start, it.end, it.offset)
             else if (a != null) audio += ArrangementPlayer.Audio(a, it.start, it.end, (it.offset).coerceAtLeast(0))
         }
         val p = ArrangementPlayer(midi.toTypedArray(), audio.toTypedArray())
         builtSig = signature()
         syncMutes()
-        Audio.post { t.arrangement = p }
+        // the daisy-chain route is looked up on the audio thread, after any chain change posted before it
+        Audio.post { p.midi.forEach { it.engine = Audio.transport.route(it.clip, it.home) }; t.arrangement = p }
     }
 
     private fun signature() = arr.items.joinToString { it.id + it.lane + it.ref + it.start + it.length + it.offset } + arr.muted.joinToString() + arr.tracks.joinToString() +
-        Studio.project.blocks.joinToString() + Studio.project.bpm
+        Studio.project.blocks.joinToString() + Studio.project.bpm +
+        Studio.project.chains.joinToString { it.flowerId + it.clipIds.joinToString() }
 
     /** Keep the player in step after undo, a tempo change and the like (call on every Studio change). */
     fun sync() { if (open && signature() != builtSig) rebuild() }

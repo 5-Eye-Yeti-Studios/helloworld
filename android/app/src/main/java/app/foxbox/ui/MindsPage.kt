@@ -27,6 +27,8 @@ class MindsPage(c: Context, @Suppress("unused") private val host: Host? = null) 
     private val barStep = pages.barStepper(c) { refreshSteps() }
     private fun refreshSteps() { lenStep.invalidate(); barStep.invalidate(); grid.invalidate() }
     private var sideCol: android.view.View? = null
+    /** A short phone (under 400dp tall): the side column packs tighter so nothing hides off the bottom. */
+    private val short = c.resources.displayMetrics.let { it.heightPixels / it.density < 400f }
     private fun addViewAndReturn(v: android.view.View, p: LayoutParams): android.view.View { addView(v, p); return v }
 
     /** On narrow phones the side column gives way (down to 196dp) so each step stays wide enough to tap. */
@@ -51,11 +53,17 @@ class MindsPage(c: Context, @Suppress("unused") private val host: Host? = null) 
         val gen = Btn(c, "New layer", Pal.AQUA).apply { onClick = { minds.generate(Random.nextInt(1, 99999)); Studio.save(); grid.invalidate() } }
         val keep = Btn(c, "Keep", Pal.AQUA).apply { onClick = { minds.keepGenerated(); Studio.save(); grid.invalidate() } }
         val clear = Btn(c, "Clear").apply { onClick = { minds.clear(); Studio.save(); grid.invalidate() } }
-        val btns = LinearLayout(c).apply { orientation = VERTICAL; addView(gen, lp(MATCH, Px.dp(40))); addView(row(c, keep, clear).apply { keep.layoutParams = lp(0, Px.dp(40), 1f); clear.layoutParams = lp(0, Px.dp(40), 1f) }, lp(MATCH, WRAP)) }
         latchBtn.onClick = { minds.latch.set(if (minds.latch.on) 0f else 1f); Studio.save(); refresh() }
         side.addView(row(c, onBtn, latchBtn).apply { onBtn.layoutParams = lp(0, Px.dp(44), 1f); latchBtn.layoutParams = lp(Px.dp(76), Px.dp(44)) }, lp(MATCH, WRAP))
-        side.addView(row(c, Knob(c, minds.generative, Pal.ORANGE, classic = true), btns).apply { btns.layoutParams = lp(0, WRAP, 1f) }, lp(MATCH, WRAP))
-        side.addView(row(c, Knob(c, minds.volume, Pal.ORANGE, classic = true), Knob(c, minds.swing, Pal.AQUA, classic = true)), lp(MATCH, WRAP))
+        if (short) {
+            // a short phone: the three knobs share a row and the pattern buttons another, so all of it fits
+            side.addView(row(c, Knob(c, minds.generative, Pal.ORANGE, classic = true), Knob(c, minds.volume, Pal.ORANGE, classic = true), Knob(c, minds.swing, Pal.AQUA, classic = true)), lp(MATCH, WRAP))
+            side.addView(row(c, gen, keep, clear).apply { for ((k, b) in listOf(gen, keep, clear).withIndex()) b.layoutParams = lp(0, Px.dp(38), if (k == 0) 1.3f else 1f).apply { if (k > 0) leftMargin = Px.dp(3) } }, lp(MATCH, WRAP).apply { topMargin = Px.dp(2) })
+        } else {
+            val btns = LinearLayout(c).apply { orientation = VERTICAL; addView(gen, lp(MATCH, Px.dp(40))); addView(row(c, keep, clear).apply { keep.layoutParams = lp(0, Px.dp(40), 1f); clear.layoutParams = lp(0, Px.dp(40), 1f) }, lp(MATCH, WRAP)) }
+            side.addView(row(c, Knob(c, minds.generative, Pal.ORANGE, classic = true), btns).apply { btns.layoutParams = lp(0, WRAP, 1f) }, lp(MATCH, WRAP))
+            side.addView(row(c, Knob(c, minds.volume, Pal.ORANGE, classic = true), Knob(c, minds.swing, Pal.AQUA, classic = true)), lp(MATCH, WRAP))
+        }
         side.addView(drumPanel, lp(MATCH, 0, 1f))
         // on short screens the side scrolls, so the drum's play and Sound design… buttons are always reachable
         sideCol = addViewAndReturn(android.widget.ScrollView(c).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(side, android.widget.FrameLayout.LayoutParams(MATCH, WRAP)) }, lp(Px.dp(250), MATCH))
@@ -76,8 +84,13 @@ class MindsPage(c: Context, @Suppress("unused") private val host: Host? = null) 
         if (builtFor == selected) return
         builtFor = selected
         drumPanel.removeAllViews()
-        drumPanel.addView(Btn(context, "▶ " + Minds.DRUMS[selected], Pal.ORANGE).apply { on = true; onClick = { hit(selected) } }, lp(MATCH, Px.dp(40)))
-        drumPanel.addView(Btn(context, "Sound design…", Snes.PURPLE).apply { onClick = { soundPopup(selected) } }, lp(MATCH, Px.dp(48)).apply { topMargin = Px.dp(6) })
+        val play = Btn(context, "▶ " + Minds.DRUMS[selected], Pal.ORANGE).apply { on = true; onClick = { hit(selected) } }
+        val sound = Btn(context, if (short) "Sound…" else "Sound design…", Snes.PURPLE).apply { onClick = { soundPopup(selected) } }
+        if (short) drumPanel.addView(row(context, play, sound).apply { play.layoutParams = lp(0, Px.dp(40), 1f); sound.layoutParams = lp(0, Px.dp(40), 1f).apply { leftMargin = Px.dp(4) } }, lp(MATCH, WRAP))
+        else {
+            drumPanel.addView(play, lp(MATCH, Px.dp(40)))
+            drumPanel.addView(sound, lp(MATCH, Px.dp(48)).apply { topMargin = Px.dp(6) })
+        }
     }
 
     /**

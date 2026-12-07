@@ -120,6 +120,7 @@ class Transport {
     fun seek(t: Double) {
         arrangement?.releaseAll()
         engines.forEach { it.allOff() }
+        extraEngines().forEach { it.allOff() }
         tick = t; changed()
     }
 
@@ -182,6 +183,7 @@ class Transport {
         if (sampRec == Rec.RECORDING) { sampEnd = tick; sampIn?.markEnd(latencyFrames); endSamplerTake() }
         else if (sampRec == Rec.ARMED) { sampRec = Rec.OFF; listener?.onSamplerTakeEnded(-1.0, -1.0) }
         engines.forEach { it.allOff() }
+        extraEngines().forEach { it.allOff() }
         playing = false; rec = Rec.OFF; takes.clear(); tick = 0.0
         queued = null; queuedAt = -1.0; onSwitch = null; sceneLen = 0; sceneStart = 0.0
         changed()
@@ -215,6 +217,8 @@ class Transport {
      * (a daisy-chained clip). Set by the platform; read on the audio thread.
      */
     @Volatile var route: (Clip, Engine) -> Engine = { _, e -> e }
+    /** Engines that play clips but aren't blocks (the daisy-chain twins): silenced with the blocks on Stop. */
+    @Volatile var extraEngines: () -> List<Engine> = { emptyList() }
     private fun player(c: Clip, e: Engine, at: Double) = ClipPlayer(c, e, at, slot++).also { it.retarget(route(c, e)) }
     /** Daisy chains changed: send each playing clip to where it now belongs. */
     fun reroute() { for (p in players) p.retarget(route(p.clip, p.home)) }

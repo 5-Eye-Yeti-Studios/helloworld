@@ -145,11 +145,14 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
         fun b(text: String, height: Int, lit: Boolean = false, go: () -> Unit) =
             panel.addView(Btn(context, text, Y).white().apply { on = lit; onClick = go }, lp(MATCH, Px.dp(height)).apply { topMargin = Px.dp(4) })
         b("▶ " + h.names[selected], 42, lit = true) { hit(selected) }
-        b("Sound design…", 42) { soundPopup() }
-        // Copy and Rename share a row, so the whole panel fits on phones without a cut-off button
-        val copy = Btn(context, "Copy to…", Y).white().apply { onClick = { copyTo() } }
+        // Copy and Rename share a row, so the whole panel fits on phones without a cut-off button;
+        // on a short phone Sound joins them, all three on one row
+        val dm = context.resources.displayMetrics
+        val short = dm.heightPixels / dm.density < 400f
+        val copy = Btn(context, if (short) "Copy…" else "Copy to…", Y).white().apply { onClick = { copyTo() } }
         val ren = Btn(context, "Rename…", Y).white().apply { onClick = { rename() } }
-        panel.addView(row(context, copy, ren).apply { copy.layoutParams = lp(0, Px.dp(42), 1f); ren.layoutParams = lp(0, Px.dp(42), 1f).apply { leftMargin = Px.dp(4) } }, lp(MATCH, WRAP).apply { topMargin = Px.dp(4) })
+        val btns = if (short) listOf(Btn(context, "Sound…", Y).white().apply { onClick = { soundPopup() } }, copy, ren) else { b("Sound design…", 42) { soundPopup() }; listOf(copy, ren) }
+        panel.addView(row(context, *btns.toTypedArray()).apply { btns.forEachIndexed { k, v -> v.layoutParams = lp(0, Px.dp(42), 1f).apply { if (k > 0) leftMargin = Px.dp(3) } } }, lp(MATCH, WRAP).apply { topMargin = Px.dp(4) })
     }
 
     private fun rename() {
