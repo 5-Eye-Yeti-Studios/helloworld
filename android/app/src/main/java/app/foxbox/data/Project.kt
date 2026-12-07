@@ -250,6 +250,12 @@ object ProjectStore {
         c.dataR?.let { AudioFiles.writeWav(File(p.takesDir, "${c.id}_R.wav"), it) }
         export(p, "Audio", safe("${c.name}.wav"), "audio/x-wav", f.readBytes())
     }
+    /** Remove take files no take in the project refers to (deleted takes kept for Undo until now). */
+    fun pruneTakes(p: Project) = runCatching {
+        val keep = p.audioClips.flatMap { listOf("${it.id}.wav", "${it.id}_R.wav") }.toSet()
+        p.takesDir.listFiles()?.filter { it.name.endsWith(".wav") && it.name !in keep }?.forEach { it.delete() }
+    }
+
     fun deleteTake(p: Project, c: AudioClip) { File(p.takesDir, "${c.id}.wav").delete(); File(p.takesDir, "${c.id}_R.wav").delete() }
 
     /** Write a clip's MIDI file into the project and to the export location. */

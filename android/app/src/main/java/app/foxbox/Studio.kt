@@ -133,6 +133,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         page = first; current = Audio.engine(first)
         melodic = p.blocks.map { Audio.engine(it) }.firstOrNull { Blocks.get(it.id)?.melodic == true } ?: Audio.gusts
         history.clear(); historyAt = -1; snapshot()
+        ProjectStore.pruneTakes(project)
         changed()
     }
 
@@ -184,7 +185,8 @@ object Studio : Transport.Listener, MidiInput.Sink {
             project.fromJson(JSONObject(history[i]))
             project.applyEngines()
             applyKey(); syncRack()
-            if (flower !in project.flowers) flower = project.flowers.firstOrNull()
+            flower = project.flowers.firstOrNull { it.id == flower?.id } ?: project.flowers.firstOrNull()
+            if (auditioning) Audio.flowers.audition = flower
             select(if (keepPage in pages) keepPage else pages.first())
             ProjectStore.save(project)
         } finally { restoring = false }
@@ -581,8 +583,8 @@ object Studio : Transport.Listener, MidiInput.Sink {
 
     fun deleteTake(c: AudioClip) {
         Audio.post { t.stopClip(c.id) }
+        // The take's file stays until the project is next opened, so Undo can bring it back with its sound.
         project.audioClips.remove(c); dropFromClibbins(c.id)
-        ProjectStore.deleteTake(project, c)
         save(); changed()
     }
 
