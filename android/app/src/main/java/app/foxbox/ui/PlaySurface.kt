@@ -165,7 +165,7 @@ class ChordButtons(c: Context) : PixelView(c) {
  */
 @SuppressLint("ViewConstructor")
 /** The strum pad never has more than this many strings. */
-private const val MAX_STRINGS = 16
+private const val MAX_STRINGS = 12
 
 class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
     var accent = Pal.ORANGE
@@ -194,10 +194,11 @@ class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
     private fun strings(): IntArray {
         val d = strumDegree ?: return IntArray(0)
         val ch = Studio.chord(d).notes
-        // never more than 16 strings, so each can be plucked on its own: big palette chords (six notes
-        // or more) get two octaves instead of three, and anything still over 16 drops its top strings
+        if (ch.isEmpty()) return IntArray(0)
+        // never more than 12 strings, each wide enough to pluck on its own: chords of up to four notes get
+        // three octaves, bigger palette chords two, and anything still over 12 drops its top strings
         val octs = if (ch.size * 3 <= MAX_STRINGS) listOf(-12, 0, 12) else listOf(0, 12)
-        return octs.flatMap { o -> ch.map { it + o } }.sorted().distinct().take(MAX_STRINGS).toIntArray()
+        return octs.flatMap { o -> ch.map { it + o } }.filter { it in 0..127 }.sorted().distinct().take(MAX_STRINGS).toIntArray()
     }
     private fun releaseStrings() { val e = Studio.target; ringing.forEach { Studio.noteOff(e, 0x11000000 + it) }; ringing.clear() }
     // Strings use their own keys (0x11…), separate from the chord's (0x10…), so a strum never cuts the chord.
@@ -237,7 +238,7 @@ class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
         Tv.grille(c, 0f, 0f, w, h)
         val s = strings()
         val now = System.nanoTime() / 1e9f
-        val sw = w / s.size
+        val sw = w / maxOf(1, s.size)
         val ch = Studio.chord(strumDegree ?: 0)
         tileText.color = Pal.CREAM
         c.textCentered("Strum ${ch.name}", w / 2, Px.dp(16f), tileText)
@@ -274,6 +275,7 @@ class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
 
     private fun pluck(i: Int, note: Int, vel: Float) {
         val e = Studio.target
+        if (i !in 0 until MAX_STRINGS) return
         val key = 0x11000000 + i
         if (i in ringing) Studio.noteOff(e, key)
         Studio.noteOn(e, key, note, vel); ringing += i
@@ -289,7 +291,8 @@ class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
                 if (strum) {
                     // The chord keeps ringing; strummed strings layer on top of it.
                     lastX[id] = x
-                    val s = strings(); val idx = (x / width * s.size).toInt().coerceIn(0, s.size - 1)
+                    val s = strings(); if (s.isEmpty() || width <= 0) return true
+                    val idx = (x / width * s.size).toInt().coerceIn(0, s.size - 1)
                     pluck(idx, s[idx], 0.75f)
                 } else {
                     val n = noteAt(x, y); down[id] = n
@@ -301,7 +304,8 @@ class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
                 val id = e.getPointerId(p); val x = e.getX(p); val y = e.getY(p)
                 if (strum) {
                     val lx = lastX[id] ?: continue
-                    val s = strings(); val sw = width.toFloat() / s.size
+                    val s = strings(); if (s.isEmpty() || width <= 0) continue
+                    val sw = width.toFloat() / s.size
                     val a = (lx / sw).toInt(); val b = (x / sw).toInt()
                     if (a != b) {
                         val range = if (b > a) (a + 1)..b else (a - 1) downTo b

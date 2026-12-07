@@ -76,7 +76,10 @@ class Btn(c: Context, var text: String, var accent: Int = Pal.ORANGE, private va
         val ic = icon
         if (ic != null) {
             // whole-pixel scaling keeps the sprite crisp; it never fills more than ~60% of the height
-            val s = maxOf(1f, kotlin.math.floor(height * 0.62f / ic.h)).coerceAtMost(height * 0.75f / ic.h)
+            // and never wider than the button (a tall rail button on a foldable would otherwise crop it)
+            val fitW = (width - pad * 2) / ic.w
+            var s = maxOf(1f, kotlin.math.floor(height * 0.62f / ic.h)).coerceAtMost(height * 0.75f / ic.h)
+            if (s > fitW) s = if (fitW >= 1f) kotlin.math.floor(fitW) else fitW
             val iw = ic.w * s
             val gap = if (text.isEmpty()) 0f else Px.dp(6f)
             val room = width - pad * 2 - iw - gap

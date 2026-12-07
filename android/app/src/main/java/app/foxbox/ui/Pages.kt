@@ -53,13 +53,23 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
     private val vu = VuMeter(c, id)
     /** Samplers (Reflections, Leaves): record and load right on the page, always in view. */
     private val micBtn: Btn? = if (engine is app.foxbox.engines.SampleEngine) Btn(c, "● Mic", Pal.ORANGE_D) else null
+    private var micBar: LinearLayout? = null
+    private var micExtras: List<Btn> = emptyList()
+    /** The XY pad with, on short screens, the page's switches under it (so the chord buttons keep their height). */
+    private val leftCol = LinearLayout(c).apply { orientation = VERTICAL }
+    private val under = LinearLayout(c).apply { orientation = VERTICAL; visibility = GONE }
+    private var compact = false
+    /** The Seq / Latch / Steps switches sit in the sequencer's own top row (steps shown, no chord column). */
+    private var trioInLead = false
 
     init {
         orientation = HORIZONTAL
         setPadding(Px.dp(4), Px.dp(4), Px.dp(4), Px.dp(4))
         val accent = Pal.accent(id)
         chords.chords.accent = accent
-        addView(xyBox, lp(WRAP, MATCH))
+        leftCol.addView(xyBox, lp(MATCH, WRAP))
+        leftCol.addView(under, lp(MATCH, WRAP))
+        addView(leftCol, lp(WRAP, MATCH))
         // the block's level, on an old radio's edgewise meter
         addView(vu, lp(Px.dp(30), MATCH).apply { leftMargin = Px.dp(4) })
         val col = LinearLayout(c).apply { orientation = VERTICAL }
@@ -68,7 +78,8 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             val load = Btn(c, "Load", Pal.AQUA).apply { onClick = { host.pickAudio(id) } }
             val tune = Btn(c, "Tuner", Pal.SUN).apply { onClick = { host.showTuner(2) } }
             val bar = LinearLayout(c).apply { orientation = HORIZONTAL }
-            bar.addView(mb, lp(0, MATCH, 1.3f)); bar.addView(load, lp(0, MATCH, 1f).apply { leftMargin = Px.dp(4) }); bar.addView(tune, lp(0, MATCH, 1f).apply { leftMargin = Px.dp(4) })
+            micBar = bar; micExtras = listOf(load, tune)
+            fillMicBar()
             col.addView(bar, lp(MATCH, Px.dp(40)).apply { bottomMargin = Px.dp(4) })
         }
         col.addView(chords, lp(MATCH, 0, 1f))
@@ -76,7 +87,6 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             seqBtn.onClick = { seq.enabled.set(if (seq.enabled.on) 0f else 1f); if (seq.enabled.on) showSteps(true); Studio.save(); refresh() }
             viewBtn.onClick = { showSteps(steps?.visibility != VISIBLE) }
             latchBtn.onClick = { seq.latch.set(if (seq.latch.on) 0f else 1f); Studio.save(); refresh() }
-            chords.footer(seqBtn, latchBtn, viewBtn)
         }
         // the chord column's width is worked out in onMeasure (it gives way on short, narrow screens)
         addView(col, lp(Px.dp(210), MATCH).apply { leftMargin = Px.dp(6) })
@@ -112,7 +122,23 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             if (spare() < 0) xy = maxOf(XY_MIN * dp, xy + spare())
             if (spare() < 0 && chordsShown) chord = maxOf(CHORD_MIN * dp, chord + spare())
             if (spare() < 0) meter = 0f
+            // Short screens: when the chord buttons would get too short to hit easily, the switches move
+            // under the XY pad (which gives up a little height for them), so the seven chords get the column.
+            val trioInFoot = seq != null && chordsShown && !trioInLead
+            val n = (if (micBtn != null) 3 else 0) + (if (trioInFoot) 3 else 0)
+            val hIn = (h - paddingTop - paddingBottom) / dp
+            val panelRow = if (hIn <= 300f) 30f else ChordPanel.ROW.toFloat()
+            val footRows = 1 + (if (trioInFoot && chord / dp < 230f) 1 else 0)
+            val chordRow = (hIn - panelRow * (1 + footRows) - (if (micBtn != null) 44f else 0f) - 8f) / 7f
+            var want = false
+            if (n > 0 && chordsShown && chordRow < COMFY_CHORD) {
+                val need = ((n + 1) / 2) * (UNDER_ROW + 3f) + 4f
+                val fit = (hIn - need) * dp
+                if (fit >= XY_MIN * dp) { xy = minOf(xy, fit); want = true }
+            }
+            if (want != compact) { compact = want; dock() }
             xyBox.maxSize = xy.toInt()
+            leftCol.layoutParams?.let { if (it.width != xy.toInt()) it.width = xy.toInt() }
             vu.visibility = if (meter > 0f) VISIBLE else GONE
             chordCol?.layoutParams?.let { if (it.width != chord.toInt()) it.width = chord.toInt() }
         }
@@ -124,6 +150,39 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         const val MIN_TILE = 48f
         const val XY_MIN = 120f
         const val CHORD_MIN = 156f
+        /** Chord buttons shorter than this (dp) are fiddly to hit, so the page makes them more room. */
+        const val COMFY_CHORD = 34f
+        const val UNDER_ROW = 38
+    }
+
+    private fun fillMicBar() {
+        val bar = micBar ?: return
+        val mb = micBtn ?: return
+        (listOf(mb) + micExtras).forEach { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        bar.addView(mb, lp(0, MATCH, 1.3f))
+        micExtras.forEach { bar.addView(it, lp(0, MATCH, 1f).apply { leftMargin = Px.dp(4) }) }
+        bar.visibility = VISIBLE
+    }
+
+    /** Puts the page's switches where they fit best: under the XY pad on short screens, else beside the chords. */
+    private fun dock() {
+        val trio = if (seq != null && !trioInLead) listOf(seqBtn, latchBtn, viewBtn) else emptyList()
+        val mic = micBtn?.let { listOf(it) + micExtras } ?: emptyList()
+        (trio + mic).forEach { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        under.removeAllViews()
+        if (compact) {
+            micBar?.visibility = GONE
+            (mic + trio).chunked(2).forEach { pair ->
+                val r = LinearLayout(context).apply { orientation = HORIZONTAL }
+                pair.forEachIndexed { k, b -> r.addView(b, lp(0, MATCH, 1f).apply { if (k > 0) leftMargin = Px.dp(4) }) }
+                under.addView(r, lp(MATCH, Px.dp(UNDER_ROW)).apply { topMargin = Px.dp(3) })
+            }
+            under.visibility = VISIBLE
+        } else {
+            under.visibility = GONE
+            fillMicBar()
+            if (trio.isNotEmpty()) chords.footer(*trio.toTypedArray())
+        }
     }
 
     /**
@@ -138,8 +197,9 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         requestLayout()
         val btns = listOf(seqBtn, latchBtn, viewBtn)
         btns.forEach { (it.parent as? android.view.ViewGroup)?.removeView(it) }
-        if (on && micBtn == null) btns.forEach { s.lead.addView(it, lp(Px.dp(if (it === seqBtn) 58 else 66), Px.dp(40)).apply { rightMargin = Px.dp(3) }) }
-        else chords.footer(*btns.toTypedArray())
+        trioInLead = on && micBtn == null
+        if (trioInLead) btns.forEach { s.lead.addView(it, lp(Px.dp(if (it === seqBtn) 58 else 66), Px.dp(40)).apply { rightMargin = Px.dp(3) }) }
+        else dock()
         refresh()
     }
 
@@ -232,20 +292,55 @@ class SeqPanel(c: Context, private val seq: NoteSeq, private val accent: Int) : 
                 }
             }
         }
-        @SuppressLint("ClickableViewAccessibility")
-        override fun onTouchEvent(e: MotionEvent): Boolean {
-            if (e.actionMasked != MotionEvent.ACTION_DOWN || e.x < labW) return true
-            val cw = (width - labW - u * 2) / Loop.BAR; val rh = (height - u * 4) / 10f
-            val s = pages.first() + ((e.x - labW) / cw).toInt().coerceIn(0, Loop.BAR - 1)
-            if (s >= seq.length.value.toInt()) { Studio.message("Past the end of the loop: lengthen it with Steps"); return true }
-            val r = ((e.y - u * 2) / rh).toInt().coerceIn(0, 9)
+        // Tap a step to set or clear it. Drag on from there to draw: across the note rows the line
+        // follows the finger (a note per step, or clearing if the first tap cleared); along the accent or
+        // slide row it paints that row the way the first tap set it.
+        private var drawing = false
+        private var drawRow = 0          // 0..7 notes, 8 accent, 9 slide
+        private var drawOn = true
+        private var lastS = -1
+        private fun stepAt(x: Float) = pages.first() + ((x - labW) / ((width - labW - u * 2) / Loop.BAR)).toInt().coerceIn(0, Loop.BAR - 1)
+        private fun rowAt(y: Float) = ((y - u * 2) / ((height - u * 4) / 10f)).toInt().coerceIn(0, 9)
+
+        private fun drawStep(s: Int, r: Int) {
             val st = seq.steps[s]
             when {
-                r < 8 -> { val d = 7 - r; if (st.on && st.degree == d) st.on = false else { st.on = true; st.degree = d } }
-                r == 8 -> st.accent = !st.accent
-                else -> st.slide = !st.slide
+                drawRow < 8 -> if (drawOn) { st.on = true; st.degree = 7 - minOf(r, 7) } else st.on = false
+                drawRow == 8 -> st.accent = drawOn
+                else -> st.slide = drawOn
             }
-            Studio.save(); invalidate()
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    drawing = false
+                    if (e.x < labW) return true
+                    val s = stepAt(e.x)
+                    if (s >= seq.length.value.toInt()) { Studio.message("Past the end of the loop: lengthen it with Steps"); return true }
+                    val r = rowAt(e.y)
+                    val st = seq.steps[s]
+                    when {
+                        r < 8 -> { val d = 7 - r; if (st.on && st.degree == d) st.on = false else { st.on = true; st.degree = d }; drawOn = st.on }
+                        r == 8 -> { st.accent = !st.accent; drawOn = st.accent }
+                        else -> { st.slide = !st.slide; drawOn = st.slide }
+                    }
+                    drawing = true; drawRow = r; lastS = s
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    invalidate()
+                }
+                MotionEvent.ACTION_MOVE -> if (drawing) {
+                    val s = stepAt(maxOf(e.x, labW.toFloat()))
+                    if (s != lastS && s < seq.length.value.toInt()) {
+                        val r = rowAt(e.y)
+                        val lo = minOf(s, lastS); val hi = maxOf(s, lastS)
+                        for (k in lo..hi) if (k != lastS) drawStep(k, r)
+                        lastS = s; invalidate()
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { if (drawing) Studio.save(); drawing = false }
+            }
             return true
         }
     }

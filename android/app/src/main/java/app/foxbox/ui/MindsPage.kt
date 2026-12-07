@@ -26,6 +26,19 @@ class MindsPage(c: Context, @Suppress("unused") private val host: Host? = null) 
     private val lenStep = pages.lengthStepper(c, { minds.setLength(it) }) { refreshSteps() }
     private val barStep = pages.barStepper(c) { refreshSteps() }
     private fun refreshSteps() { lenStep.invalidate(); barStep.invalidate(); grid.invalidate() }
+    private var sideCol: android.view.View? = null
+    private fun addViewAndReturn(v: android.view.View, p: LayoutParams): android.view.View { addView(v, p); return v }
+
+    /** On narrow phones the side column gives way (down to 196dp) so each step stays wide enough to tap. */
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+        val w = MeasureSpec.getSize(wSpec)
+        if (w > 0) {
+            val side = ((w / Px.density) - GRID_MIN).coerceIn(196f, 250f) * Px.density
+            sideCol?.layoutParams?.let { if (it.width != side.toInt()) it.width = side.toInt() }
+        }
+        super.onMeasure(wSpec, hSpec)
+    }
+    private companion object { const val GRID_MIN = 74f + 16 * 22f }
 
     init {
         orientation = HORIZONTAL
@@ -45,7 +58,7 @@ class MindsPage(c: Context, @Suppress("unused") private val host: Host? = null) 
         side.addView(row(c, Knob(c, minds.volume, Pal.ORANGE, classic = true), Knob(c, minds.swing, Pal.AQUA, classic = true)), lp(MATCH, WRAP))
         side.addView(drumPanel, lp(MATCH, 0, 1f))
         // on short screens the side scrolls, so the drum's play and Sound design… buttons are always reachable
-        addView(android.widget.ScrollView(c).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(side, android.widget.FrameLayout.LayoutParams(MATCH, WRAP)) }, lp(Px.dp(250), MATCH))
+        sideCol = addViewAndReturn(android.widget.ScrollView(c).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(side, android.widget.FrameLayout.LayoutParams(MATCH, WRAP)) }, lp(Px.dp(250), MATCH))
         onStudio { refresh() }
     }
 
@@ -149,15 +162,38 @@ class MindsPage(c: Context, @Suppress("unused") private val host: Host? = null) 
             if (!minds.enabled.on) c.fill(labelW + u * 2, 0f, w, h, Pal.alpha(Tv.CLOTH_D, 0.6f))
         }
 
+        // a drag along a row paints (or clears) every step it passes, so a slightly-off tap or a quick
+        // sweep of the finger does what was meant; the row is the one first touched
+        private var paintRow = -1
+        private var paintOn = false
+        private var lastStep = -1
+
+        private fun stepAt(x: Float) = pages.first() + ((x - labelW - u * 2) / ((width - labelW - u * 4) / Loop.BAR)).toInt().coerceIn(0, Loop.BAR - 1)
+
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(e: MotionEvent): Boolean {
-            if (e.actionMasked != MotionEvent.ACTION_DOWN) return true
-            val rows = Minds.DRUMS.size
-            val r = ((e.y - u * 2) / ((height - u * 4) / rows)).toInt().coerceIn(0, rows - 1)
-            if (e.x < labelW) { selected = r; hit(r); refresh(); return true }
-            val s = pages.first() + ((e.x - labelW - u * 2) / ((width - labelW - u * 4) / Loop.BAR)).toInt().coerceIn(0, Loop.BAR - 1)
-            if (s >= minds.length.value.toInt()) { Studio.message("Past the end of the loop: lengthen it with Steps"); return true }
-            minds.toggleStep(r, s); Studio.save(); invalidate()
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    paintRow = -1
+                    val rows = Minds.DRUMS.size
+                    val r = ((e.y - u * 2) / ((height - u * 4) / rows)).toInt().coerceIn(0, rows - 1)
+                    if (e.x < labelW) { selected = r; hit(r); refresh(); return true }
+                    val s = stepAt(e.x)
+                    if (s >= minds.length.value.toInt()) { Studio.message("Past the end of the loop: lengthen it with Steps"); return true }
+                    minds.toggleStep(r, s); invalidate()
+                    paintRow = r; paintOn = minds.pattern[r][s] > 0f; lastStep = s
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                MotionEvent.ACTION_MOVE -> if (paintRow >= 0) {
+                    val s = stepAt(e.x)
+                    if (s != lastStep && s < minds.length.value.toInt()) {
+                        val lo = minOf(s, lastStep); val hi = maxOf(s, lastStep)
+                        for (k in lo..hi) if ((minds.pattern[paintRow][k] > 0f) != paintOn) minds.toggleStep(paintRow, k)
+                        lastStep = s; invalidate()
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { if (paintRow >= 0) Studio.save(); paintRow = -1 }
+            }
             return true
         }
     }

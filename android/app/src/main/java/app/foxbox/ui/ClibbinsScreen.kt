@@ -186,9 +186,26 @@ object ClipField {
         top("rec", K_REC, if (m.audioRec == Transport.Rec.ARMED) "● ${m.beat}" else "● Rec", Px.dp(92f), REC, recLit)
         top("shuffle", K_SHUFFLE, "⤨ Shuffle", Px.dp(106f), WHITE)
         val sr = w - pad - TopKeys.WIDTH - NoodlerKey.WIDTH   // the top right corner holds the Noodler, radio and notebook keys
-        if (sr - x > Px.dp(80f)) {
-            box(c, x, pad, sr, pad + topH, 0.85f, if (m.taping) REC else EDGE)
-            label(c, if (m.taping) "● Mixing down to tape  ·  ${m.status}" else m.status, (x + sr) / 2, pad + topH / 2, txt, if (m.taping) 0xFFFFB0A8.toInt() else WHITE, sr - x - Px.dp(16f))
+        // the status line, only where it can be read: on two lines if need be, else a shorter form, else not at all
+        val status = if (m.taping) "● Mixing down to tape  ·  ${m.status}" else m.status
+        val room = sr - x - Px.dp(16f)
+        if (room > Px.dp(64f)) {
+            val base = txt.textSize
+            txt.textSize = Px.dp(11f)
+            val one = txt.measureText(status) <= room
+            val words = status.split(' ')
+            var lines: List<String>? = if (one) listOf(status) else null
+            if (lines == null) for (k in 1 until words.size) {
+                val a = words.take(k).joinToString(" "); val b = words.drop(k).joinToString(" ")
+                if (txt.measureText(a) <= room && txt.measureText(b) <= room) { lines = listOf(a, b); break }
+            }
+            if (lines == null && m.taping && txt.measureText("● Mixing to tape") <= room) lines = listOf("● Mixing to tape")
+            if (lines != null) {
+                box(c, x, pad, sr, pad + topH, 0.85f, if (m.taping) REC else EDGE)
+                val lh = Px.dp(13f); val cy0 = pad + topH / 2 - lh * (lines.size - 1) / 2
+                lines.forEachIndexed { i, l -> label(c, l, (x + sr) / 2, cy0 + i * lh, txt, if (m.taping) 0xFFFFB0A8.toInt() else WHITE, room) }
+            }
+            txt.textSize = base
         }
 
         // ---- the mixer: a grey console panel with a strip each for Red, Yellow, Blue and the Master.

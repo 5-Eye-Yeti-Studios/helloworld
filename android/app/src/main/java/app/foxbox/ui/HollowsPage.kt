@@ -145,9 +145,11 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
         fun b(text: String, height: Int, lit: Boolean = false, go: () -> Unit) =
             panel.addView(Btn(context, text, Y).white().apply { on = lit; onClick = go }, lp(MATCH, Px.dp(height)).apply { topMargin = Px.dp(4) })
         b("▶ " + h.names[selected], 42, lit = true) { hit(selected) }
-        b("Sound design…", 46) { soundPopup() }
-        b("Copy to…", 42) { copyTo() }
-        b("Rename…", 42) { rename() }
+        b("Sound design…", 42) { soundPopup() }
+        // Copy and Rename share a row, so the whole panel fits on phones without a cut-off button
+        val copy = Btn(context, "Copy to…", Y).white().apply { onClick = { copyTo() } }
+        val ren = Btn(context, "Rename…", Y).white().apply { onClick = { rename() } }
+        panel.addView(row(context, copy, ren).apply { copy.layoutParams = lp(0, Px.dp(42), 1f); ren.layoutParams = lp(0, Px.dp(42), 1f).apply { leftMargin = Px.dp(4) } }, lp(MATCH, WRAP).apply { topMargin = Px.dp(4) })
     }
 
     private fun rename() {
@@ -354,7 +356,7 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
                 }
                 MotionEvent.ACTION_MOVE -> if (downS >= 0 && !held) {
                     val dy = downY - e.y
-                    if (!dragging && kotlin.math.abs(dy) > Px.dp(10f)) { dragging = true; removeCallbacks(hold); if (startV <= 0f) startV = 0.5f }
+                    if (!dragging && kotlin.math.abs(dy) > Px.dp(14f)) { dragging = true; removeCallbacks(hold); if (startV <= 0f) startV = 0.5f }
                     if (dragging) {
                         h.setStep(downR, downS, (startV + dy / Px.dp(140f)).coerceIn(0.05f, 1f))
                         Studio.message("${h.names[downR]} step ${downS + 1}: velocity ${(h.pattern[downR][downS] * 127).toInt()}")
