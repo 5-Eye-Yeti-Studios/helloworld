@@ -293,7 +293,9 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
         var guard = 0
         while (v.countdown <= 0f && guard++ < 8) {
             var st = v.note - v(root) + v(tune) + v.bend + v(bendVib.first)
-            if (v(pitchSpray) > 0f) st += Math.round(rng.bi() * v(pitchSpray))
+            // spray lands only on intervals that sit well over any chord (fourths, fifths, octaves), never a clash
+            val ps = v(pitchSpray)
+            if (ps > 0f) { var k = 0; while (k < SPRAY.size && SPRAY[k] <= ps + 0.01f) k++; if (k > 0) st += SPRAY[rng.next().times(k).toInt().coerceIn(0, k - 1)] * (if (rng.next() < 0.5f) -1 else 1) }
             if (rng.next() < v(octave)) st += if (rng.next() < 0.5f) -12 else 12
             val len = (v(size) * SRF).toInt()
             var pos = v(position) + scanPos + rng.bi() * v(spray) * 0.5f
@@ -303,7 +305,8 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
             val pan = rng.bi() * v(width)
             val inc = semis(st).toDouble() * (if (reverse.on) -1.0 else 1.0) * (1f + rng.bi() * v(bendVib.second) * 0.02f)
             if (spawnGrain(v.index, d, at, inc, len, amp * (1 - pan) * 0.7f, amp * (1 + pan) * 0.7f, regS, regE)) grainEvents.push(pos, st)
-            v.countdown += SRF / dens * (0.6f + rng.next() * 0.8f)
+            // a little looseness in the timing keeps it alive; too much and it stutters
+            v.countdown += SRF / dens * (0.8f + rng.next() * 0.4f)
         }
         renderGrains(v.index, bl, br, n)
     }
@@ -326,5 +329,9 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
         }
     }
 
-    companion object { const val DRONE = 0x7FFF0001 }
+    companion object {
+        const val DRONE = 0x7FFF0001
+        /** The intervals Pitch Spray may add (either way): unison, fourth, fifth, octave. */
+        private val SPRAY = intArrayOf(0, 5, 7, 12)
+    }
 }

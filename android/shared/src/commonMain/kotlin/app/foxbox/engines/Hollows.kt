@@ -121,16 +121,16 @@ class Hollows : Engine("hollows", "Hollows") {
             Recipe("Air Puff", 7, 70f, 0.3f, 0.3f, 0.3f, 0.5f, 0f, 0.8f, 0.6f, mapOf("bodyLvl" to 0.2f, "aSrc" to 5f, "aLevel" to 0.6f, "aAtk" to 0.35f, "aDec" to 0.2f, "aColor" to -0.4f)),
             Recipe("Tide Swell", 6, 66f, 5f, 0.55f, 0.2f, 0.9f, 0f, 0.3f, 0.5f, mapOf("stick" to 1f, "wash" to 0.9f, "thick" to 0.3f, "width" to 0.9f)),
             Recipe("Wood Wobble", 3, 55f, 0.6f, 0.45f, 0.6f, 0.3f, 0f, 0.5f, 0.75f, mapOf("aSrc" to 2f, "aLevel" to 0.5f, "aMod" to 2f, "aAmt" to 5f, "aRate" to 0.6f, "aDec" to 0.4f, "into" to 0.7f)),
-            // ---- a drum kit, with the reworked cymbals (the hats share choke group 1: closing silences open)
-            Recipe("Studio kick", 0, 31f, 0.55f, 0.18f, 0.55f, 0.08f, 0.5f, 0.6f, 0.95f, mapOf("reso" to 0.55f, "resoTune" to 1.05f, "muffle" to 0.45f, "shell" to 0.35f,
-                "aSrc" to 1f, "aLevel" to 0.35f, "aAmt" to 12f, "aRate" to 0.6f, "aDec" to 0.18f)),
-            Recipe("Studio snare", 1, 53f, 0.4f, 0.48f, 0.85f, 0.3f, 0.1f, 0.6f, 0.8f, mapOf("reso" to 0.6f, "resoTune" to 1.4f, "shell" to 0.3f, "sympathy" to 0.2f)),
-            Recipe("Studio low tom", 0, 43f, 1.1f, 0.35f, 0.6f, 0.25f, 0.25f, 0.35f, 0.8f, mapOf("reso" to 0.7f, "resoTune" to 0.95f, "muffle" to 0.15f, "shell" to 0.3f)),
-            Recipe("Studio high tom", 0, 52f, 0.85f, 0.4f, 0.65f, 0.25f, 0.2f, 0.35f, 0.8f, mapOf("reso" to 0.7f, "resoTune" to 1f, "muffle" to 0.15f, "shell" to 0.3f)),
-            Recipe("Studio closed hat", 6, 86f, 1.5f, 0.8f, 0.8f, 0.5f, 0f, 0.35f, 0.55f, mapOf("link" to 1f, "open" to 0.03f, "choke" to 1f, "thick" to 0.65f, "wash" to 0.15f, "cast" to 0.25f, "complexity" to 36f)),
-            Recipe("Studio open hat", 6, 86f, 1.5f, 0.8f, 0.8f, 0.6f, 0f, 0.35f, 0.5f, mapOf("link" to 1f, "open" to 0.75f, "choke" to 1f, "thick" to 0.65f, "wash" to 0.3f, "cast" to 0.25f)),
-            Recipe("Studio ride", 6, 70f, 7f, 0.6f, 0.85f, 0.35f, 0f, 0.2f, 0.5f, mapOf("complexity" to 64f, "thick" to 0.75f, "wash" to 0.35f, "cast" to 0.55f, "alt" to 2f, "width" to 0.6f)),
-            Recipe("Studio crash", 6, 66f, 4.5f, 0.75f, 0.7f, 0.85f, 0f, 0.5f, 0.5f, mapOf("complexity" to 60f, "thick" to 0.3f, "wash" to 0.8f, "cast" to 0.15f, "alt" to 4f, "width" to 0.8f)),
+            // ---- Moon Garden: soft, airy night sounds (a seed pod, moth wings, a lantern bell)
+            Recipe("Moss Thud", 0, 36f, 0.5f, 0.15f, 0.25f, 0.15f, 0.6f, 0.2f, 0.95f, mapOf("stick" to 1f, "muffle" to 0.5f, "shell" to 0.1f,
+                "aSrc" to 1f, "aLevel" to 0.4f, "aAmt" to 9f, "aRate" to 0.6f, "aDec" to 0.25f)),
+            Recipe("Seed Pod", 2, 62f, 0.3f, 0.5f, 0.6f, 0.4f, 0.1f, 0.6f, 0.8f, mapOf("stick" to 2f)),
+            Recipe("Dew Shaker", 7, 94f, 0.18f, 0.6f, 0.5f, 0.5f, 0f, 0.1f, 0.55f),
+            Recipe("Petal Snap", 1, 60f, 0.25f, 0.55f, 0.7f, 0.5f, 0.05f, 0.5f, 0.75f, mapOf("reso" to 0.3f, "resoTune" to 1.6f, "muffle" to 0.3f)),
+            Recipe("Root Knock", 3, 47f, 0.5f, 0.3f, 0.5f, 0.25f, 0f, 0.7f, 0.85f, mapOf("stick" to 1f)),
+            Recipe("Moth Wing", 7, 76f, 0.35f, 0.3f, 0.3f, 0.5f, 0f, 0.6f, 0.55f, mapOf("bodyLvl" to 0.3f, "aSrc" to 5f, "aLevel" to 0.4f, "aAtk" to 0.3f, "aDec" to 0.25f, "aColor" to -0.3f)),
+            Recipe("Lantern Bell", 5, 84f, 2.5f, 0.6f, 0.45f, 0.35f, 0f, 0f, 0.5f, mapOf("stick" to 1f, "width" to 0.7f)),
+            Recipe("Moon Chime", 4, 88f, 3f, 0.7f, 0.5f, 0.4f, 0.02f, 0.2f, 0.5f, mapOf("width" to 0.8f, "sympathy" to 0.3f)),
         )
         /** Kits: a recipe for each of the eight. */
         val KITS = listOf(
@@ -139,7 +139,7 @@ class Hollows : Engine("hollows", "Hollows") {
             "Scrapyard" to listOf("Sub Pulse", "Rust Clank", "Static Hiss", "Wire Snap", "Tin Rain", "Hollow Log", "Thunder Sheet", "Glitch Tick"),
             "Night Swamp" to listOf("Sub Pulse", "Wood Wobble", "Drip", "Air Puff", "Bubble", "Hollow Log", "Tide Swell", "Ghost Gong"),
             "Circuit" to listOf("Sub Pulse", "Wire Snap", "Glitch Tick", "Static Hiss", "Spring Ping", "Bubble", "Fizz Cloud", "Paper Burst"),
-            "Studio kit" to listOf("Studio kick", "Studio snare", "Studio closed hat", "Studio open hat", "Studio low tom", "Studio high tom", "Studio ride", "Studio crash"),
+            "Moon Garden" to listOf("Moss Thud", "Petal Snap", "Dew Shaker", "Moth Wing", "Root Knock", "Seed Pod", "Lantern Bell", "Moon Chime"),
         )
         fun recipe(name: String) = RECIPES.first { it.name == name }
         /** Evens out the models' loudness. */

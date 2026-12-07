@@ -56,6 +56,8 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
     private val recBtn = Btn(c, "● Rec", Y).white()
     private val panel = Panel(c, "Instrument", accent = Y)
     private val latchBtn = Btn(c, "Latch", Y).white()
+    /** Sequencer on/off, as on Minds: off, the pattern stays but doesn't play (the pads still do). */
+    private val onBtn = Btn(c, "Sequencer", Y, 120).white()
     private val pages = StepPages({ h.length.value.toInt() }, { h.currentStep })
     private val lenStep = pages.lengthStepper(c, { h.setLength(it) }) { refreshSteps() }.apply { face = HollowsLook.WHITE }
     private val barStep = pages.barStepper(c) { refreshSteps() }.apply { face = HollowsLook.WHITE }
@@ -73,7 +75,11 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
         addView(xyBox, lp(WRAP, MATCH))
         addView(vu, lp(Px.dp(24), MATCH).apply { leftMargin = Px.dp(4); rightMargin = Px.dp(4) })
         val mid = LinearLayout(c).apply { orientation = VERTICAL }
-        mid.addView(row(c, lenStep, barStep).apply { lenStep.layoutParams = lp(0, Px.dp(36), 1f); barStep.layoutParams = lp(0, Px.dp(36), 1f) }, lp(MATCH, WRAP))
+        val clear = Btn(c, "Clear", Y).white().apply { onClick = { h.clear(); Studio.save(); grid.invalidate() } }
+        mid.addView(row(c, lenStep, barStep, clear).apply {
+            lenStep.layoutParams = lp(0, Px.dp(36), 1f); barStep.layoutParams = lp(0, Px.dp(36), 1f)
+            clear.layoutParams = lp(Px.dp(64), Px.dp(36)).apply { leftMargin = Px.dp(4) }
+        }, lp(MATCH, WRAP))
         val left = android.widget.FrameLayout(c)
         left.addView(grid, android.widget.FrameLayout.LayoutParams(MATCH, MATCH))
         left.addView(pads, android.widget.FrameLayout.LayoutParams(MATCH, MATCH))
@@ -81,11 +87,10 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
         mid.addView(left, lp(MATCH, 0, 1f))
         addView(mid, lp(0, MATCH, 1f))
         val side = LinearLayout(c).apply { orientation = VERTICAL; setPadding(Px.dp(6), 0, 0, 0) }
-        // the sequencer is always on (an empty pattern plays nothing); Latch keeps it going away from the Studio
-        if (!h.enabled.on) h.enabled.set(1f)
+        // Sequencer turns the pattern on and off; Latch keeps it going away from the Studio
+        onBtn.onClick = { h.enabled.set(if (h.enabled.on) 0f else 1f); Studio.save(); refresh(); grid.invalidate() }
         latchBtn.onClick = { h.latch.set(if (h.latch.on) 0f else 1f); Studio.save(); refresh() }
-        val clear = Btn(c, "Clear", Y).white().apply { onClick = { h.clear(); Studio.save(); grid.invalidate() } }
-        side.addView(row(c, latchBtn, clear).apply { latchBtn.layoutParams = lp(0, Px.dp(38), 1f); clear.layoutParams = lp(0, Px.dp(38), 1f) }, lp(MATCH, WRAP))
+        side.addView(row(c, onBtn, latchBtn).apply { onBtn.layoutParams = lp(0, Px.dp(38), 1f); latchBtn.layoutParams = lp(Px.dp(70), Px.dp(38)).apply { leftMargin = Px.dp(4) } }, lp(MATCH, WRAP))
         padsBtn.onClick = { showPads = !showPads; grid.visibility = if (showPads) GONE else VISIBLE; pads.visibility = if (showPads) VISIBLE else GONE; refresh() }
         secondBtn.onClick = { padSecond = !padSecond; refresh() }
         recBtn.onClick = {
@@ -131,6 +136,7 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
 
     private fun refresh() {
         latchBtn.on = h.latch.on; latchBtn.invalidate()
+        onBtn.on = h.enabled.on; onBtn.text = if (h.enabled.on) "Sequencer ON" else "Sequencer OFF"; onBtn.invalidate()
         padsBtn.on = showPads; padsBtn.text = if (showPads) "Grid" else "Pads"; padsBtn.invalidate()
         secondBtn.on = padSecond; secondBtn.invalidate()
         recBtn.on = h.padRec; recBtn.invalidate()

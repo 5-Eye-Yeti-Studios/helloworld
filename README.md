@@ -162,9 +162,8 @@ drum synthesis; nothing is recorded):
 - **choke groups** (in Ring): instruments in the same group (1 to 4) cut
   each other off, like an open hat closed by the pedal
 - **copy sound to…** copies every setting of one instrument onto another
-- kits: **Driftwood, Glasshouse, Scrapyard, Night Swamp, Circuit** (abstract
-  percussion: thumps, clanks, drips, fizz, ghost gongs…) and a **Studio kit**
-  (kick, snare, toms, hats, ride, crash)
+- kits: **Driftwood, Glasshouse, Scrapyard, Night Swamp, Circuit, Moon Garden**
+  (abstract percussion: thumps, clanks, drips, fizz, ghost gongs, moth wings…)
 - the page is black, white and yellow, with a swamp XY pad (a bare tree,
   ripples where each instrument lands, fireflies)
 - **every hit lands on what is still ringing.** Each instrument is a body that
