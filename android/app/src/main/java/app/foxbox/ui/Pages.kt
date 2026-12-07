@@ -414,10 +414,18 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
                 c.fill(gx - u, gy - u, gx + u * 3, gy + u * 3, OUTLINE); c.fill(gx, gy, gx + u * 2, gy + u * 2, ROW_GEM[i / 4]); c.fill(gx, gy, gx + u, gy + u, HILITE)
                 if (sel) { c.fill(l + press, b + press - u * 0.5f, rr + press, b + press + u * 0.5f, Pal.ORANGE) }
                 numP.color = if (lit) Pal.CREAM else 0xFF4A4458.toInt()
-                c.drawText("${i + 1}", l + u * 4 + press, t + u * 4 + Px.dp(9f) + press, numP)
                 nmP.color = if (lit) Pal.CREAM else 0xFF2E2A38.toInt()
-                nmP.textSize = Px.dp(11f)
-                c.textFit(pu.names[i], (l + rr) / 2 + press, t + (b - t) * 0.64f + press, rr - l - u * 6, nmP, 8f)
+                // the pad's name, or (on a pad too small to show it whole) its number, big, in its place
+                val room = rr - l - u * 6
+                nmP.textSize = Px.dp(8f)
+                if (nmP.measureText(pu.names[i]) <= room) {
+                    c.drawText("${i + 1}", l + u * 4 + press, t + u * 4 + Px.dp(9f) + press, numP)
+                    nmP.textSize = Px.dp(11f)
+                    c.textFit(pu.names[i], (l + rr) / 2 + press, t + (b - t) * 0.64f + press, room, nmP, 8f)
+                } else {
+                    nmP.textSize = minOf(Px.dp(18f), (b - t) * 0.4f)
+                    c.textCentered("${i + 1}", (l + rr) / 2 + press, t + (b - t) * 0.58f + press, nmP)
+                }
             }
         }
         @SuppressLint("ClickableViewAccessibility")

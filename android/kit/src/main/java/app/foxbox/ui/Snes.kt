@@ -165,10 +165,25 @@ class SnesDialog(private val a: Activity, title: String, private val wide: Float
     private val keys = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
     private var msgView: TextView? = null
     private var full = false
+    private val scroll = ScrollView(a).apply { addView(body); isVerticalScrollBarEnabled = false }
+    /** "▼ More below": shown while the list has more than fits, so nothing hides off the bottom. */
+    private val more = TextView(a).apply {
+        typeface = Px.body; setTextColor(Snes.INK); textSize = 14f; fontFeatureSettings = Px.NO_LIGATURES
+        text = "▼ More below: scroll"; gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE
+        setOnClickListener { scroll.smoothScrollBy(0, scroll.height * 2 / 3) }
+    }
+    private fun updateMore() {
+        // with no keys beside it, a hidden hint takes no room (dialogs without keys keep their size)
+        val v = when { scroll.canScrollVertically(1) -> View.VISIBLE; keys.childCount > 1 -> View.INVISIBLE; else -> View.GONE }
+        if (more.visibility != v) more.visibility = v
+    }
 
     init {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        frame.addView(ScrollView(a).apply { addView(body); isVerticalScrollBarEnabled = false }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        frame.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        keys.addView(more, LinearLayout.LayoutParams(0, Px.dp(42), 1f))
+        scroll.setOnScrollChangeListener { _, _, _, _, _ -> updateMore() }
+        scroll.viewTreeObserver.addOnGlobalLayoutListener { updateMore() }
         frame.addView(keys, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Px.dp(6) })
         dialog.setContentView(frame)
         dialog.window?.let { w ->
