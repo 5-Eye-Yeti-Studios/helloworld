@@ -32,7 +32,8 @@ object Tutorial {
                 "Hold a chord's small strings tab to get its strings without sounding the chord. " +
                 "7th adds sevenths and ♫ loads chord palettes.", icon = "leaves"),
         Step("Steps",
-            "Seq lets the step sequencer play the chord you hold; Latch keeps it going after you let go. " +
+            "Seq turns on the step sequencer: it plays single notes, one per step, never chords. Its notes follow the chord you hold, " +
+                "so the line moves with your chords; Latch keeps it going after you let go. " +
                 "Steps shows the grid: tap steps on and off and page through loops of up to 64 steps.", icon = "bumble"),
         Step("Drums and pads",
             "Hollows and Minds are drum machines: play their pads or build patterns in their grids. " +
