@@ -76,7 +76,7 @@ the behaviour match. Projects use the same `project.json` as Android.
   chord's strings tab, its left end, for the strings without sounding the chord).
   ♫ loads, saves and edits chord palettes, as on Android. Seq, Latch and Steps sit
   under the chords; Steps swaps the chords and strum pad for the step sequencer (16, 32,
-  48 or 64 steps, a bar on screen; the chord it's built on, octave, gate, accents and
+  48 or 64 steps, a bar on screen; octave, gate, accents and
   slides). Hollows: the swamp XY pad with its ghost cursor, the grid or eight pads,
   Latch, Clear, 2nd hit, ● Rec (four clicks of count-in when nothing is playing),
   volume, swing and human feel, and the chosen instrument: play it, Sound design…

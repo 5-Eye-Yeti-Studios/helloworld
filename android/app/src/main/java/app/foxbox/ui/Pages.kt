@@ -187,7 +187,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
 
     /**
      * In sequence mode the chord buttons step aside so the sequencer gets the room: the Seq / Latch /
-     * Strum switches move into the sequencer's top row, beside a Chord stepper (the chord it's built on).
+     * Strum switches move into the sequencer's top row (its rows are single notes of the key and scale).
      */
     private fun showSteps(on: Boolean) {
         val s = steps ?: return
@@ -229,7 +229,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
 
 /**
  * A melodic block's step sequencer (16, 32, 48 or 64 steps of 16th notes, one bar of 16 on screen at a time): scale-degree rows
- * (relative to the chord it's built on), accents and slides.
+ * (single notes of the key and scale, from the root up), accents and slides.
  */
 @SuppressLint("ViewConstructor")
 class SeqPanel(c: Context, private val seq: NoteSeq, private val accent: Int) : LinearLayout(c) {
@@ -237,20 +237,15 @@ class SeqPanel(c: Context, private val seq: NoteSeq, private val accent: Int) : 
     /** Where the page puts its Seq / Latch / Strum switches while the chord buttons are hidden. */
     val lead = LinearLayout(c).apply { orientation = HORIZONTAL }
     private val pages = StepPages({ seq.length.value.toInt() }, { seq.playStep })
-    private var chordSlot = 0
     private val lenStep = pages.lengthStepper(c, { seq.setLength(it) }) { refreshSteps() }
     private val barStep = pages.barStepper(c) { refreshSteps() }
     private fun refreshSteps() { lenStep.invalidate(); barStep.invalidate(); grid.invalidate() }
     init {
         orientation = VERTICAL
-        val chord = Stepper(c, "Chord", 84, { Studio.chord(chordSlot).name }) {
-            chordSlot = Math.floorMod(chordSlot + it, 7)
-            seq.chordDegree = Studio.project.palette.slots[chordSlot].degree; Studio.save(); grid.invalidate()
-        }
         val oct = Stepper(c, "Octave", 80, { seq.octave.value.toInt().toString() }) { seq.octave.set(seq.octave.value + it); Studio.save() }
         val gate = Stepper(c, "Gate", 80, { seq.gate.text() }) { seq.gate.set(seq.gate.value + it * 0.05f); Studio.save() }
         val clear = Btn(c, "Clear").apply { onClick = { seq.clear(); Studio.save(); grid.invalidate() } }
-        addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(row(c, lead, chord, lenStep, barStep, oct, gate, clear)) }, lp(MATCH, Px.dp(44)))
+        addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(row(c, lead, lenStep, barStep, oct, gate, clear)) }, lp(MATCH, Px.dp(44)))
         addView(grid, lp(MATCH, 0, 1f))
     }
 

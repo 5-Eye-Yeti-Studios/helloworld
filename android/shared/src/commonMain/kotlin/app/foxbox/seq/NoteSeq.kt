@@ -40,14 +40,13 @@ class NoteSeq(private val engine: Engine, p: Params, defaultOctave: Int = 0, def
     class Step(var on: Boolean = false, var degree: Int = 0, var accent: Boolean = false, var slide: Boolean = false)
     val steps = Array(Loop.MAX) { Step() }
     @Volatile var playStep = -1
-    /** Degree of the chord the sequence is built on (set by tapping a chord). */
-    @Volatile var chordDegree = 0
     var defaultLine: IntArray? = null
 
     private var gateLeft = -1f
     private var playing = false
 
-    fun noteFor(degree: Int) = Theory.degree(scale, root, 48 + octave.value.toInt() * 12, chordDegree + degree)
+    /** Single notes only: each row is a note of the key and scale, from the root up. */
+    fun noteFor(degree: Int) = Theory.degree(scale, root, 48 + octave.value.toInt() * 12, degree)
 
     fun onStep(step: Long) {
         if (!enabled.on) { playStep = -1; return }

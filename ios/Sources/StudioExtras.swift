@@ -182,15 +182,14 @@ struct DrumGrid: View {
 }
 
 /// A melodic block's step sequencer (16, 32, 48 or 64 steps of 16th notes, a bar of 16 on screen): a row per
-/// note of the scale (from the chord it's built on, the root at the bottom), then accents and slides. Along
-/// the top: the page's Seq / Latch / Strum keys, the chord it's built on, Steps, Bar, Octave, Gate, Clear.
+/// note of the scale (single notes, the root at the bottom), then accents and slides. Along
+/// the top: the page's Seq / Latch / Strum keys, Steps, Bar, Octave, Gate, Clear.
 struct SeqPanel<Lead: View>: View {
     let block: String
     @ViewBuilder let lead: () -> Lead
     private let st = IosStudio.shared
     @StateObject private var paging = StepPaging()
     @State private var tick = 0
-    @State private var chordSlot = 0
     private var len: Int { Int(st.noteSteps(id: block)) }
     private func first() -> Int { paging.first(len: len, play: Int(st.notePlayStep(id: block))) }
     var body: some View {
@@ -198,10 +197,6 @@ struct SeqPanel<Lead: View>: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     lead()
-                    Stepper5(label: "Chord", value: StudioModel.shared.s.chordName(d: Int32(chordSlot))) { d in
-                        chordSlot = ((chordSlot + d) % 7 + 7) % 7
-                        st.setSeqChord(id: block, slot: Int32(chordSlot)); StudioModel.shared.s.save(); tick += 1
-                    }.frame(width: 104)
                     PagingBar(paging: paging, len: { Int(st.noteSteps(id: block)) }, play: { Int(st.notePlayStep(id: block)) },
                               setLen: { n in st.setNoteSteps(id: block, n: Int32(n)); StudioModel.shared.s.save(); tick += 1 }).frame(width: 190)
                     Stepper5(label: "Octave", value: "\(st.seqOctave(id: block))") { d in st.shiftSeqOctave(id: block, d: Int32(d)); StudioModel.shared.s.save(); tick += 1 }.frame(width: 90)

@@ -29,9 +29,9 @@ cut & stitch and the game maker (with its script language and file format), and 
      let go. **Home** springs back to the home position, which you set by
      double-tapping the crosshair while in stay mode.
    - the **note selector** (chords, key, scale, octave, 7th). At its foot,
-     **Seq ON/OFF** starts the block's **step sequencer** (16, 32, 48 or 64 steps, every step a 16th note, a bar of 16 on screen; ◀ ▶ under Steps take away or add a bar, which is another page; ◀ ▶ under Bar turn the page, tapping its middle follows the playhead; new bars start as a copy of the last; the first step of every bar has a band of the block's colour; in sequence mode the chord buttons step aside and a Chord stepper sets the chord it follows) and
+     **Seq ON/OFF** starts the block's **step sequencer** (16, 32, 48 or 64 steps, every step a 16th note, a bar of 16 on screen; ◀ ▶ under Steps take away or add a bar, which is another page; ◀ ▶ under Bar turn the page, tapping its middle follows the playhead; new bars start as a copy of the last; the first step of every bar has a band of the block's colour; in sequence mode the chord buttons step aside; its rows are single notes of the key and scale) and
      **Steps / Strum** swaps the right column between the sequencer and the
-     strum pad. Steps are scale degrees over the chord set in the sequencer's top row; the chord buttons play separately over it.
+     strum pad. Steps are single notes of the key and scale; the chord buttons play separately over them.
    - the **strum pad**. Hold a chord and swipe: the chord keeps ringing
      while you strum over it.
    - **chord palettes** (the same system as PHAGE). The 7 chord keys are a

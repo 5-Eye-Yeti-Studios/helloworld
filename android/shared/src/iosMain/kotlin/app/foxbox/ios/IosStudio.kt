@@ -170,14 +170,13 @@ object IosStudio {
     /** Samplers: the note that plays the recording at its own pitch (-1 for other blocks). */
     fun originalNote(id: String): Int = (e(id) as? app.foxbox.engines.SampleEngine)?.rootNote ?: -1
     fun isSampler(id: String): Boolean = e(id) is app.foxbox.engines.SampleEngine
-    /** A melodic step's slide, the sequencer's octave and gate, the chord it's built on, and a row's note name. */
+    /** A melodic step's slide, the sequencer's octave and gate, and a row's note name. */
     fun noteSlide(id: String, s: Int): Boolean = e(id).seq?.steps?.getOrNull(s)?.slide ?: false
     fun toggleSlide(id: String, s: Int) { e(id).seq?.steps?.getOrNull(s)?.let { it.slide = !it.slide } }
     fun seqOctave(id: String): Int = e(id).seq?.octave?.value?.toInt() ?: 0
     fun shiftSeqOctave(id: String, d: Int) { e(id).seq?.octave?.let { it.set(it.value + d) } }
     fun seqGate(id: String): String = e(id).seq?.gate?.text() ?: ""
     fun shiftSeqGate(id: String, d: Int) { e(id).seq?.gate?.let { it.set(it.value + d * 0.05f) } }
-    fun setSeqChord(id: String, slot: Int) { e(id).seq?.chordDegree = ss.palette.slots[((slot % 7) + 7) % 7].degree }
     fun seqRowName(id: String, degree: Int): String = e(id).seq?.let { Theory.noteName(it.noteFor(degree)) } ?: ""
     /** A block's output level (peak after its volume, falling back slowly) for the VU meter. */
     fun meter(id: String): Float = runCatching { e(id).meter }.getOrDefault(0f)

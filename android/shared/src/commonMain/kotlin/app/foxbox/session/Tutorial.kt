@@ -32,7 +32,7 @@ object Tutorial {
                 "Hold a chord's small strings tab to get its strings without sounding the chord. " +
                 "7th adds sevenths and ♫ loads chord palettes.", icon = "leaves"),
         Step("Steps",
-            "Seq turns on the step sequencer: it plays single notes, one per step, never chords. Its line follows the Chord set in its top row, " +
+            "Seq turns on the step sequencer: it plays single notes, one per step, never chords. Its rows are the notes of your key and scale, " +
                 "and the chord buttons play on their own over it. Latch keeps it going after you let go. " +
                 "Steps shows the grid: tap steps on and off (or drag along to draw them) and page through loops of up to 64 steps.", icon = "bumble"),
         Step("Drums and pads",
