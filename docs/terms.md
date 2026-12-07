@@ -48,6 +48,13 @@ data or profits, and our total liability to you is limited to the price you paid
 
 Purchases and refunds are handled by the store you bought from, under its refund policy.
 
+## Governing law
+
+These terms are governed by the laws of the State of Ohio and the United States, without regard to
+conflict-of-law rules. Any dispute will be handled by the state or federal courts located in Ohio.
+If you live outside the United States, you keep any protections your local consumer law gives you
+that can't be waived, and you may also bring a claim in your local courts where that law allows.
+
 ## Changes to these terms
 
 If these terms change, the new version will be posted here with a new date. Continuing to use the
