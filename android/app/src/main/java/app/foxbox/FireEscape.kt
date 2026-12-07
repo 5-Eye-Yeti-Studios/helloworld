@@ -197,7 +197,7 @@ object FireEscape {
             if (it.lane in arr.muted) continue
             val lane = lanes[it.lane] ?: continue
             val c = clipOf(it); val a = takeOf(it)
-            if (c != null && lane.engine != null) midi += ArrangementPlayer.Midi(c, lane.engine, it.start, it.end, it.offset)
+            if (c != null && lane.engine != null) midi += ArrangementPlayer.Midi(c, Audio.transport.route(c, lane.engine), it.start, it.end, it.offset)
             else if (a != null) audio += ArrangementPlayer.Audio(a, it.start, it.end, (it.offset).coerceAtLeast(0))
         }
         val p = ArrangementPlayer(midi.toTypedArray(), audio.toTypedArray())

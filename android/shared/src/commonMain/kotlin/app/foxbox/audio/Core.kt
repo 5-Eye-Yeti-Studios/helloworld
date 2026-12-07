@@ -27,6 +27,12 @@ object Core {
     /** Every engine the app has (one per block type). */
     val engines: List<Engine> = listOf(gusts, reflections, leaves, minds, bumble, pickup, hollows)
     fun engine(id: String): Engine = engines.first { it.id == id }
+    /** A fresh instrument of the same kind as block `id` (a twin for daisy-chained clips). */
+    fun newEngine(id: String): Engine = when (id) {
+        "gusts" -> Gusts(); "reflections" -> Reflections(); "leaves" -> Leaves(); "minds" -> Minds()
+        "bumble" -> Bumble(); "pickup" -> Pickup(); "hollows" -> Hollows()
+        else -> error("no block $id")
+    }
     val flowers = FlowerRack()
 
     init {

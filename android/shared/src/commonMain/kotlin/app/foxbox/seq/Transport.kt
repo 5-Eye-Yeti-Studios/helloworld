@@ -210,10 +210,19 @@ class Transport {
     }
 
     /** Start a clip looping at the next bar (or at once if stopped). Replaces the same clip if already playing. */
+    /**
+     * Which engine plays a clip: its block, or a twin of it whose output goes through a flower
+     * (a daisy-chained clip). Set by the platform; read on the audio thread.
+     */
+    @Volatile var route: (Clip, Engine) -> Engine = { _, e -> e }
+    private fun player(c: Clip, e: Engine, at: Double) = ClipPlayer(c, e, at, slot++).also { it.retarget(route(c, e)) }
+    /** Daisy chains changed: send each playing clip to where it now belongs. */
+    fun reroute() { for (p in players) p.retarget(route(p.clip, p.home)) }
+
     fun launch(clip: Clip, engine: Engine, at: Double? = null) {
         stopClip(clip.id)
         if (!playing) { tick = 0.0; playing = true }
-        players += ClipPlayer(clip, engine, at ?: if (tick <= 0.0) 0.0 else nextBar(tick), slot++)
+        players += player(clip, engine, at ?: if (tick <= 0.0) 0.0 else nextBar(tick))
         syncIds(); changed()
     }
 
@@ -254,7 +263,7 @@ class Transport {
         val at = queuedAt
         val next = queued ?: return
         players.forEach { it.releaseAll() }; players.clear(); audioPlayers.clear()
-        for ((c, e) in next) players += ClipPlayer(c, e, at, slot++)
+        for ((c, e) in next) players += player(c, e, at)
         for (a in queuedAudio) audioPlayers += AudioClipPlayer(a, at)
         queuedAudio = emptyList()
         sceneStart = at; sceneLen = if (next.isEmpty()) 0 else queuedLen
@@ -328,7 +337,7 @@ class Transport {
         arr?.process(t0, t1)
         // Each block takes the pan of the clips playing on it.
         for (i in engines.indices) { engines[i].panSum = 0f; engines[i].panCount = 0 }
-        for (i in players.indices) { val p = players[i]; if (!p.clip.muted) { p.engine.panSum += p.clip.pan; p.engine.panCount++ } }
+        for (i in players.indices) { val p = players[i]; if (!p.clip.muted) { p.home.panSum += p.clip.pan; p.home.panCount++ } }
         arr?.addPan(t0)
         for (i in engines.indices) { val e = engines[i]; e.livePan = if (e.panCount > 0) e.panSum / e.panCount else 0f }
 
@@ -376,7 +385,7 @@ class Transport {
         }
         takes.clear(); rec = Rec.OFF
         // Newly recorded clips keep looping right where recording ended.
-        for (c in made) engines.firstOrNull { it.id == c.engine }?.let { e -> players += ClipPlayer(c, e, recStart + end, slot++) }
+        for (c in made) engines.firstOrNull { it.id == c.engine }?.let { e -> players += player(c, e, recStart + end) }
         syncIds()
         if (made.isNotEmpty()) listener?.onRecorded(made)
         changed()

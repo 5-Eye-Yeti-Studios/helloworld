@@ -99,7 +99,12 @@ object Ticks {
  * Plays one clip in a loop, locked to the transport. Built and run on the
  * audio thread; holds an immutable snapshot of the clip's events.
  */
-class ClipPlayer(val clip: Clip, val engine: app.foxbox.audio.Engine, val startTick: Double, slot: Int) {
+class ClipPlayer(val clip: Clip, val home: app.foxbox.audio.Engine, val startTick: Double, slot: Int) {
+    /** Where the notes go: the block itself, or its twin when the clip is daisy-chained to a flower. */
+    var engine: app.foxbox.audio.Engine = home
+        private set
+    /** Move to another engine (a daisy chain was drawn or cleared): held notes end on the old one. */
+    fun retarget(e: app.foxbox.audio.Engine) { if (e !== engine) { releaseAll(); engine = e } }
     private val on = clip.notes.sortedBy { it.tick }
     private val xy = clip.xy.sortedBy { it.tick }
     private val len = clip.lengthTicks.coerceAtLeast(Ticks.STEP)

@@ -138,6 +138,12 @@ object Audio {
     /** Meter for each audio track (peak, linear). */
     val channelPeak = FloatArray(3)
     private val audioBusR = Array(3) { FloatArray(BLOCK) }
+    private val twinL = FloatArray(BLOCK); private val twinR = FloatArray(BLOCK)
+
+    init {
+        // daisy-chained clips play on a twin of their block, whose output goes through the flower
+        transport.route = { c, e -> flowers.clipRoute[c.id] ?: e }
+    }
 
     private fun block(n: Int) {
         while (true) (queue.poll() ?: break).run()
@@ -212,6 +218,30 @@ object Audio {
                 pk = max(pk, max(abs(eL[i] * pl), abs(eR[i] * pr)))
             }
             e.meter = pk
+        }
+        // Twins: daisy-chained clips, with their block's sound, level, pan and reverb, into the chain's flower.
+        val tw = rack.twins
+        for (k in tw.indices) {
+            val twin = tw[k]; val c = twin.chain
+            if (c < 0 || c >= 3 || chains[c] == null) continue
+            val src = twin.src; val e = twin.engine
+            val idx = engineIndex[src] ?: continue
+            e.mirror(src)
+            twinL.fill(0f, 0, n); twinR.fill(0f, 0, n)
+            e.render(twinL, twinR, n)
+            val fx = laneFx[idx]
+            val v = src.v(src.volume); val s = src.v(src.reverb) * v
+            val pn = (src.livePan + fx.pan.value).coerceIn(-1f, 1f)
+            val mv = if (laneMuted[idx]) 0f else v
+            val pl = mv * minOf(1f, 1f - pn); val pr = mv * minOf(1f, 1f + pn)
+            val dl = chL[c]; val dr = chR[c]
+            var pk = src.meter
+            for (i in 0 until n) {
+                dl[i] += twinL[i] * pl; dr[i] += twinR[i] * pr
+                revL[i] += twinL[i] * s; revR[i] += twinR[i] * s
+                pk = max(pk, max(abs(twinL[i] * pl), abs(twinR[i] * pr)))
+            }
+            src.meter = pk
         }
         // Audio tracks: lane inserts, then each track's dynamics and effects strip, then its fader.
         for (ch in 0 until 3) {

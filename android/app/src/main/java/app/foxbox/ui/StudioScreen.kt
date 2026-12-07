@@ -225,7 +225,6 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
     private var micBtn: Btn? = null
     private var auditionBtn: Btn? = null
     private var procRec: Btn? = null
-    private var sendBtn: Btn? = null
     private var clipBarBuilt = false
 
     private fun bar(v: View) = clipBar.addView(v, lp(WRAP, Px.dp(KEY)))
@@ -233,12 +232,11 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
     private fun buildClipBar() {
         val c = context
         clipBar.removeAllViews(); instr.removeAllViews()
-        soundBtn = null; micBtn = null; auditionBtn = null; procRec = null; sendBtn = null
+        soundBtn = null; micBtn = null; auditionBtn = null; procRec = null
         (chips.parent as? android.view.ViewGroup)?.removeView(chips)
         clipBarBuilt = true
         if (Studio.page == Studio.FLOWERS) {
             auditionBtn = Btn(c, "Audition", Pal.AQUA).apply { onClick = { Studio.setAudition(!Studio.auditioning) } }.also { bar(it) }
-            bar(Btn(c, "✿ Plant in garden", Pal.GREEN).apply { onClick = { Studio.flower?.let { Studio.plantFlower(it) } } })
             bar(Btn(c, "+ New flower", Pal.ORANGE).apply { onClick = { Studio.newFlower() } })
             return
         }
@@ -249,14 +247,11 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         // (on narrow phones Presets lives in the Sound drawer, so the top bar fits)
         if (!narrow) tool(Btn(c, "Presets", Pal.accent(e.id)).apply { onClick = { host.presetMenu(e.id) } })
         // (samplers' Load and Mic live on the instrument page itself, above the chords, always in view)
-        // record clips for the block in front, then prepare them for Clibbins
+        // record clips for the block in front; they go straight into the Clip Launcher
         procRec = Btn(c, "● Record clip", Snes.RED).apply { onClick = { Studio.recordMidi() } }.also { bar(it) }
         bar(Stepper(c, "Clip length", 104, { "${Studio.barsFor(e)} bar" + if (Studio.barsFor(e) > 1) "s" else "" }) { Studio.setBarsFor(e, Studio.barsFor(e) + it) })
         chips.orientation = LinearLayout.HORIZONTAL
         clipBar.addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(chips) }, lp(0, Px.dp(KEY), 1f))
-        sendBtn = Btn(c, "➜ Launcher", Snes.YELLOW).apply {
-            onClick = { Studio.selectedClip?.takeIf { it.engine == Studio.current.id }?.let { Studio.toggleInClibbins(it) } ?: Studio.message("Record a clip, or tap one, then send it") }
-        }.also { bar(it) }
         chipSig = ""
     }
 
@@ -265,17 +260,17 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         val e = Studio.current
         val clips = Studio.clipsFor(e)
         val sel = Studio.selectedClip
-        val sig = e.id + clips.joinToString { it.id + it.name + it.bars + Studio.isPlaying(it) + it.inClibbins + it.muted } + sel?.id
+        val sig = e.id + clips.joinToString { it.id + it.name + it.bars + Studio.isPlaying(it) + it.muted } + sel?.id
         if (sig == chipSig) return
         chipSig = sig
         chips.removeAllViews()
         if (clips.isEmpty()) chips.addView(Btn(context, "No clips yet: ● Record clip", Pal.BROWN), lp(WRAP, Px.dp(KEY)))
         clips.forEach { clip ->
             val playing = Studio.isPlaying(clip)
-            val label = (if (playing) "▶ " else "") + clip.name + " · ${fmtBars(clip)}" + (if (clip.inClibbins) " ✓" else "") + (if (clip === sel) " ◀" else "")
+            val label = (if (playing) "▶ " else "") + clip.name + " · ${fmtBars(clip)}" + (if (clip === sel) " ◀" else "")
             chips.addView(Btn(context, label, Pal.accent(clip.engine)).apply {
                 on = playing; icon = Sprites.icon(clip.engine)
-                // tap previews it and picks it for ➜ Clibbins
+                // tap previews it
                 onClick = { Studio.selectClip(clip); Studio.toggleClip(clip) }
                 onLong = { host.clipMenu(clip) }
             }, lp(WRAP, Px.dp(KEY)))
@@ -296,7 +291,6 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
             b.text = when { t.rec == Transport.Rec.ARMED -> "count-in…"; rec -> "■ Stop"; else -> "● Record clip" }
             b.requestLayout()
         }
-        sendBtn?.let { b -> val sc = Studio.selectedClip; b.text = if (sc != null && sc.inClibbins && sc.engine == Studio.current.id) "◀ Take out" else "➜ Launcher"; b.requestLayout() }
         metroBtn.on = t.metronome
         micBtn?.let { b ->
             val on = host.micTarget() == Studio.current.id

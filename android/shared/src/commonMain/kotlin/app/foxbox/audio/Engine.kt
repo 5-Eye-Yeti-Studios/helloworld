@@ -64,6 +64,23 @@ abstract class Engine(val id: String, val title: String) {
 
     protected fun noted(note: Int) { noteCount++; lastNote = note }
 
+    // A twin plays daisy-chained clips through a flower: the same sound as its block, on its own
+    // output, so only the chained clips get the flower's effects.
+    private var mirrorOf: Engine? = null
+    private var mirrorSrc = emptyArray<Param>()
+    private var mirrorDst = emptyArray<Param>()
+
+    /** Copy `src`'s sound (its settings and a live XY touch). Audio thread, once per block. */
+    open fun mirror(src: Engine) {
+        if (mirrorOf !== src) {
+            val s = ArrayList<Param>(); val d = ArrayList<Param>()
+            for ((id, q) in src.p.all) { val m = p.all[id] ?: continue; s += q; d += m }
+            mirrorSrc = s.toTypedArray(); mirrorDst = d.toTypedArray(); mirrorOf = src
+        }
+        for (i in mirrorSrc.indices) mirrorDst[i].set(mirrorSrc[i].value)
+        if (src.xy.touching) { xy.x = src.xy.x; xy.y = src.xy.y; xy.automated = true }
+    }
+
     companion object {
         const val BEND = 0
         const val PRESSURE = 1

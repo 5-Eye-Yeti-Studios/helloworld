@@ -370,6 +370,12 @@ class FlowerRack {
     @Volatile var blockRoute: Map<String, Int> = emptyMap()
     @Volatile var channelRoute = IntArray(3) { -1 }
 
+    /** A block's twin, playing the clips daisy-chained to chain `chain` (so only they get its flower). */
+    class Twin(val chain: Int, val src: app.foxbox.audio.Engine, val engine: app.foxbox.audio.Engine)
+    @Volatile var twins: Array<Twin> = emptyArray()
+    /** Daisy-chained clip id → the twin that plays it. */
+    @Volatile var clipRoute: Map<String, app.foxbox.audio.Engine> = emptyMap()
+
     fun processChain(k: Int, l: FloatArray, r: FloatArray, n: Int) {
         val c = chains[k] ?: return
         c.dsp.process(l, r, n, c.flower.bloom * c.flower.level.value, c.flower.bloom)

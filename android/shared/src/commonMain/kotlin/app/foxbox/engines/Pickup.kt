@@ -116,6 +116,10 @@ class Pickup : Engine("pickup", "Pickup") {
     fun setPadSample(i: Int, data: FloatArray, name: String) {
         val copy = samples.copyOf(); copy[i] = data; samples = copy; names[i] = name
     }
+    override fun mirror(src: Engine) {
+        super.mirror(src)
+        if (src is Pickup && samples !== src.samples) { samples = src.samples; kitId = src.kitId }
+    }
     fun resetKit() { samples = kit(kitId).copyOf(); val n = kitNames(kitId); for (i in 0 until PADS) names[i] = n[i] }
 
     private inner class V {

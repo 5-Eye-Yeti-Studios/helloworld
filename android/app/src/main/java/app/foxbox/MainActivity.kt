@@ -533,15 +533,14 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         val playing = Studio.isPlaying(clip)
         val lengths = listOf(1, 2, 3, 4, 6, 8, 12, 16)
         fun length() = choose("Length (now ${clip.lengthTicks / Ticks.BAR} bars)", lengths.map { "$it bar" + if (it > 1) "s" else "" }) { i -> Studio.setClipBars(clip, lengths[i]) }
-        val items = listOf(if (playing) "Stop" else "Play", if (clip.inClibbins) "Take out of the Clip Launcher" else "Send to the Clip Launcher", "Clip length…", "Rename", "Save MIDI file again", "Delete")
+        val items = listOf(if (playing) "Stop" else "Play", "Clip length…", "Rename", "Save MIDI file again", "Delete")
         choose(clip.name, items) { which ->
             when (which) {
                 0 -> Studio.toggleClip(clip)
-                1 -> Studio.toggleInClibbins(clip)
-                2 -> length()
-                3 -> textDialog("Rename clip", clip.name) { Studio.renameClip(clip, it) }
-                4 -> { ProjectStore.saveClipMidi(Studio.project, clip); Studio.message("Saved ${clip.name}.mid to ${ProjectStore.location.label}") }
-                5 -> Studio.deleteClip(clip)
+                1 -> length()
+                2 -> textDialog("Rename clip", clip.name) { Studio.renameClip(clip, it) }
+                3 -> { ProjectStore.saveClipMidi(Studio.project, clip); Studio.message("Saved ${clip.name}.mid to ${ProjectStore.location.label}") }
+                4 -> Studio.deleteClip(clip)
             }
         }
     }
@@ -764,12 +763,11 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     }
 
     override fun flowerMenu(f: Flower) {
-        choose(f.name, listOf(if (f.inClibbins) "Take out of the garden" else "Plant in the garden", "Rename", "Duplicate", "Delete")) { which ->
+        choose(f.name, listOf("Rename", "Duplicate", "Delete")) { which ->
             when (which) {
-                0 -> if (f.inClibbins) Studio.bury(f.id) else Studio.plantFlower(f)
-                1 -> textDialog("Rename flower", f.name) { Studio.renameFlower(f, it) }
-                2 -> Studio.duplicateFlower(f)
-                3 -> Studio.deleteFlower(f)
+                0 -> textDialog("Rename flower", f.name) { Studio.renameFlower(f, it) }
+                1 -> Studio.duplicateFlower(f)
+                2 -> Studio.deleteFlower(f)
             }
         }
     }

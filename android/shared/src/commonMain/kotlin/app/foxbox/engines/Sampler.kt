@@ -45,6 +45,10 @@ abstract class SampleEngine(id: String, title: String, attack: Float, release: F
     @Volatile var sampleName = "Built-in"; private set
     fun setSample(data: FloatArray, name: String) { sample = if (data.size > 64) data else FloatArray(64); sampleName = name }
     fun resetSample() { sample = defaultSample(); sampleName = "Built-in" }
+    override fun mirror(src: Engine) {
+        super.mirror(src)
+        if (src is SampleEngine && sample !== src.sample) { sample = src.sample; sampleName = src.sampleName }
+    }
     protected abstract fun defaultSample(): FloatArray
 
     /** Short ramp at region edges so nothing clicks. */
@@ -168,6 +172,7 @@ class Reflections : SampleEngine("reflections", "Reflections", 0.003f, 0.4f) {
 
     /** Tempo the sample was recorded at (a looper take); time stretch then follows the clock. 0 = not synced. */
     @Volatile var sampleBpm = 0f
+    override fun mirror(src: Engine) { super.mirror(src); if (src is Reflections) sampleBpm = src.sampleBpm }
     override fun saveExtra(o: JSONObject) { super.saveExtra(o); o.put("sampleBpm", sampleBpm.toDouble()) }
     override fun loadExtra(o: JSONObject?) { super.loadExtra(o); sampleBpm = o?.optDouble("sampleBpm", 0.0)?.toFloat() ?: 0f }
 
@@ -254,6 +259,7 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
     /** Grain events for the tree animation: a = position (0..1), b = pitch in semitones. */
     val grainEvents = EventRing(128)
     @Volatile var reflectionsSample: () -> FloatArray = { sample }
+    override fun mirror(src: Engine) { super.mirror(src); if (src is Leaves && reflectionsSample !== src.reflectionsSample) reflectionsSample = src.reflectionsSample }
     @Volatile var droneNote = 48
 
     protected inner class V : SVoice() { var countdown = 0f }

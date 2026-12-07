@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import app.foxbox.audio.Audio
 import app.foxbox.audio.AudioPrefs
+import app.foxbox.audio.Core
 import app.foxbox.audio.Engine
 import app.foxbox.audio.SR
 import app.foxbox.audio.XyState
@@ -44,9 +45,9 @@ import kotlin.math.ceil
  */
 object Studio : Transport.Listener, MidiInput.Sink {
     const val FLOWERS = "flowers"
-    /** Most clips a block can hold (keeps room for every sprite in Clibbins). */
-    const val MAX_CLIPS = 3
-    /** Most flowers planted in Clibbins at once. */
+    /** Most clips a block can hold. Every clip is in the Clip Launcher, so this keeps room for them all there. */
+    const val MAX_CLIPS = 4
+    /** Most flowers in a project. Every flower is planted in the Clip Launcher's garden. */
     const val MAX_PLANTED = 5
     const val MAX_CHAINS = 3
     val CHANNEL_NAMES = listOf("Red", "Yellow", "Blue")
@@ -112,13 +113,14 @@ object Studio : Transport.Listener, MidiInput.Sink {
         p.applyEngines()
         Audio.flowers.audition = null; auditioning = false
         if (p.flowers.isEmpty()) p.flowers += Flower(name = "Dewdrop")
-        Blocks.types.forEach { b -> p.clips.filter { it.engine == b.id && it.inClibbins }.drop(MAX_CLIPS).forEach { it.inClibbins = false } }
-        p.flowers.filter { it.inClibbins }.drop(MAX_PLANTED).forEach { it.inClibbins = false }
+        // every clip lives in the Clip Launcher (older projects kept some only on the block)
+        p.clips.filter { !it.arr }.forEach { it.inClibbins = true }
+        p.flowers.forEach { it.inClibbins = true }   // every flower grows in the garden
         // Jam loops from older projects become ordinary clips
         p.clips.filter { it.jam }.forEach { c ->
             val e = Audio.engine(c.engine)
             val n = p.clips.count { it.engine == c.engine && !it.jam } + 1
-            c.jam = false; c.inClibbins = false; c.name = "${e.title} $n"; c.variant = n - 1
+            c.jam = false; c.inClibbins = true; c.name = "${e.title} $n"; c.variant = n - 1
             runCatching { ProjectStore.saveClipMidi(p, c) }
         }
         flower = p.flowers.first()
@@ -309,11 +311,9 @@ object Studio : Transport.Listener, MidiInput.Sink {
     fun togglePlay() = Audio.post { if (t.playing) t.stop() else t.play() }
 
     /**
-     * ● Record clip records the block in front into a clip to prepare for the Clip Launcher:
-     * preview it, set its length, rename it, then send it to the Clip Launcher.
+     * ● Record clip records the block in front into a clip, which goes straight into the Clip Launcher.
      */
-    const val MAX_TRAY = 8
-    /** The clip most recently recorded or tapped (what "Send to the Clip Launcher" sends). */
+    /** The clip most recently recorded or tapped. */
     var selectedClip: Clip? = null
         private set
     fun selectClip(c: Clip?) { selectedClip = c; changed() }
@@ -323,7 +323,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         val e = if (page == FLOWERS) melodic else current
         val recording = t.rec != Transport.Rec.OFF
         if (!recording) {
-            if (clipsFor(e).size >= MAX_TRAY) return message("${e.title} holds $MAX_TRAY clips. Delete one (hold it) to record another.")
+            if (clipsFor(e).size >= MAX_CLIPS) return message("${e.title} holds $MAX_CLIPS clips. Delete one (hold it) to record another.")
         }
         Audio.post { t.record(e, barsFor(e) * Ticks.BAR) }
     }
@@ -360,10 +360,10 @@ object Studio : Transport.Listener, MidiInput.Sink {
 
     /** A clip made from notes (Noodler): onto a block's tray, picked, with its MIDI file saved. */
     fun addNoodleClip(e: Engine, notes: List<Clip.Note>, lengthTicks: Int): Clip? {
-        if (clipsFor(e).size >= MAX_TRAY) { message("${e.title} holds $MAX_TRAY clips. Delete one (hold it) to make room."); return null }
+        if (clipsFor(e).size >= MAX_CLIPS) { message("${e.title} holds $MAX_CLIPS clips. Delete one (hold it) to make room."); return null }
         val n = clipsFor(e).size + 1
         val c = Clip(engine = e.id, name = "${e.title} noodle $n", lengthTicks = lengthTicks, notes = notes.toMutableList())
-        c.variant = n - 1
+        c.variant = n - 1; c.inClibbins = true
         project.clips += c
         selectedClip = c
         runCatching { ProjectStore.saveClipMidi(project, c) }
@@ -428,30 +428,16 @@ object Studio : Transport.Listener, MidiInput.Sink {
         main.post {
             clips.forEach { c ->
                 val e = engine(c.engine)
-                c.jam = false; c.inClibbins = false
+                c.jam = false; c.inClibbins = true
                 val n = clipsFor(e).size + 1
                 c.name = "${e.title} $n"; c.variant = n - 1
                 selectedClip = c
                 ProjectStore.saveClipMidi(project, c)
                 project.clips += c
             }
-            if (clips.isNotEmpty()) message("Recorded " + clips.joinToString { it.name } + ": tap ➜ Launcher to send it")
+            if (clips.isNotEmpty()) message("Recorded " + clips.joinToString { it.name } + " is in the Clip Launcher")
             save(); changed()
         }
-    }
-
-    // ---- clips for Clibbins
-
-    fun inClibbinsFor(e: Engine) = project.clips.count { it.engine == e.id && !it.jam && it.inClibbins }
-
-    /** Send a prepared clip to Clibbins, or take it back out. */
-    fun toggleInClibbins(c: Clip) {
-        if (!c.inClibbins && inClibbinsFor(engine(c.engine)) >= MAX_CLIPS)
-            return message("${engine(c.engine).title} already has $MAX_CLIPS clips in the Clip Launcher. Take one out first.")
-        c.inClibbins = !c.inClibbins
-        if (!c.inClibbins) dropFromClibbins(c.id)
-        message(if (c.inClibbins) "${c.name} sent to the Clip Launcher" else "${c.name} taken out of the Clip Launcher")
-        save(); changed()
     }
 
     // ------------------------------------------------------------------ audio takes (the biplanes)
@@ -604,15 +590,18 @@ object Studio : Transport.Listener, MidiInput.Sink {
 
     fun selectFlower(f: Flower) { flower = f; if (auditioning) Audio.flowers.audition = f; changed() }
 
-    fun newFlower(): Flower {
+    fun newFlower(): Flower? {
+        if (project.flowers.size >= MAX_PLANTED) { message("The garden has room for $MAX_PLANTED flowers. Delete one (hold it) to grow another."); return null }
         val f = Flower(name = listOf("Dewdrop", "Poppy", "Bluebell", "Clover", "Foxglove", "Marigold", "Thistle", "Lily")[project.flowers.size % 8])
-        f.variant = project.flowers.size
+        f.variant = project.flowers.size; f.inClibbins = true
         project.flowers += f; selectFlower(f); save()
+        message("${f.name} is planted in the garden: in the Clip Launcher, drag a line from it through clips to make a daisy chain")
         return f
     }
 
     fun duplicateFlower(f: Flower) {
-        val copy = Flower.fromJson(f.toJson().put("id", java.util.UUID.randomUUID().toString().take(8)).put("name", f.name + " II").put("valley", false))
+        if (project.flowers.size >= MAX_PLANTED) return message("The garden has room for $MAX_PLANTED flowers. Delete one (hold it) to grow another.")
+        val copy = Flower.fromJson(f.toJson().put("id", java.util.UUID.randomUUID().toString().take(8)).put("name", f.name + " II").put("valley", true))
         project.flowers += copy; selectFlower(copy); save()
     }
 
@@ -625,16 +614,14 @@ object Studio : Transport.Listener, MidiInput.Sink {
         save(); changed()
     }
 
-    fun plantFlower(f: Flower) {
-        if (!f.inClibbins && project.flowers.count { it.inClibbins } >= MAX_PLANTED) return message("The garden has room for $MAX_PLANTED flowers. Remove one first.")
-        f.inClibbins = true
-        message("${f.name} is planted in the garden: in the Clip Launcher, drag a line from it through clips to make a daisy chain"); save(); changed()
-    }
-
-    /** Hear the flower being edited on everything, at full bloom. */
+    /**
+     * Audition: for a moment, everything the Studio plays goes through the flower being edited, at
+     * full bloom. It switches off by itself when you leave the Flowers page or open the Clip Launcher.
+     */
     fun setAudition(on: Boolean) {
         auditioning = on
         Audio.flowers.audition = if (on) flower else null
+        if (on) flower?.let { message("Auditioning ${it.name}: everything you play goes through it until you leave Flowers") }
         changed()
     }
 
@@ -642,7 +629,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
 
     // ------------------------------------------------------------------ Clibbins
 
-    val clibbinsClips get() = project.clips.filter { it.engine in project.blocks && !it.jam && it.inClibbins }
+    val clibbinsClips get() = project.clips.filter { it.engine in project.blocks && !it.jam && !it.arr }
     val clibbinsFlowers get() = project.flowers.filter { it.inClibbins }
     val clibbinsTakes get() = project.audioClips.filter { project.planes[it.channel] && !it.arr }
 
@@ -668,11 +655,16 @@ object Studio : Transport.Listener, MidiInput.Sink {
     fun bury(id: String) {
         clipById(id)?.let { c -> deleteClip(c); message("${c.name} was laid to rest"); return }
         takeById(id)?.let { c -> deleteTake(c); message("${c.name} was laid to rest"); return }
-        project.flowers.firstOrNull { it.id == id }?.let { f -> f.inClibbins = false; dropFromClibbins(f.id); message("${f.name} went back to the Flowers page"); save(); changed() }
+        project.flowers.firstOrNull { it.id == id }?.let { f ->
+            if (project.flowers.size <= 1) return message("Keep at least one flower")
+            deleteFlower(f); message("${f.name} was laid to rest")
+        }
     }
 
+    /** A deleted clip or take disappears everywhere: the queue, daisy chains and the arranger. */
     private fun dropFromClibbins(id: String) {
         project.queued.remove(id)
+        project.arrangement.items.removeAll { it.ref == id }
         project.chains.removeAll { it.flowerId == id }
         project.chains.forEach { it.clipIds.remove(id) }
         syncRack()
@@ -695,22 +687,37 @@ object Studio : Transport.Listener, MidiInput.Sink {
 
     fun chainIndex(flowerId: String) = project.chains.indexOfFirst { it.flowerId == flowerId }
 
-    /** Route blocks and audio channels through their daisy chains' flowers. */
+    /** Twins of blocks, kept between changes so their sound carries on: "chain:blockId" → engine. */
+    private val twinCache = HashMap<String, Engine>()
+
+    /**
+     * Route daisy chains through their flowers. A chained clip plays on a twin of its block whose
+     * output goes through the flower, so the block's other clips stay as they are. Audio takes
+     * still route by track.
+     */
     private fun syncRack() {
         val rack = Audio.flowers
         val old = rack.chains
         val chains = arrayOfNulls<FlowerRack.Chain>(3)
-        val routes = HashMap<String, Int>()
         val channel = IntArray(3) { -1 }
+        val twins = ArrayList<FlowerRack.Twin>()
+        val clipRoute = HashMap<String, Engine>()
         project.chains.take(3).forEachIndexed { k, ch ->
             val f = project.flowers.firstOrNull { it.id == ch.flowerId && it.inClibbins } ?: return@forEachIndexed
             chains[k] = old.firstOrNull { it?.flower === f } ?: FlowerRack.Chain(f)
             ch.clipIds.forEach { id ->
-                clipById(id)?.let { if (it.engine in project.blocks) routes.putIfAbsent(it.engine, k) }
+                clipById(id)?.let { c ->
+                    if (c.engine !in project.blocks) return@let
+                    val src = engine(c.engine)
+                    val twin = twinCache.getOrPut("$k:${c.engine}") { Core.newEngine(c.engine) }
+                    if (twins.none { it.engine === twin }) twins += FlowerRack.Twin(k, src, twin)
+                    clipRoute[c.id] = twin
+                }
                 takeById(id)?.let { if (channel[it.channel] < 0) channel[it.channel] = k }
             }
         }
-        Audio.post { rack.chains = chains; rack.blockRoute = routes; rack.channelRoute = channel }
+        val tw = twins.toTypedArray()
+        Audio.post { rack.chains = chains; rack.blockRoute = emptyMap(); rack.channelRoute = channel; rack.twins = tw; rack.clipRoute = clipRoute; t.reroute() }
     }
 
     /** Shuffle: everything in Clibbins moves to new spots. */
@@ -739,6 +746,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
      * aren't latched switch off so they don't play over the scenes.
      */
     fun enterClibbins() {
+        if (auditioning) setAudition(false)
         val off = Audio.active.filter { e -> e.seqSwitch?.on == true && e.seqLatch?.on != true }
         if (off.isEmpty()) return
         off.forEach { it.seqSwitch?.set(0f) }

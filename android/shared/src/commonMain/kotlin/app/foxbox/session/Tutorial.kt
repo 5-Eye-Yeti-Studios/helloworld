@@ -43,10 +43,11 @@ object Tutorial {
                 "each instrument. Save your own sounds as presets too.", icon = "minds"),
         Step("Clips",
             "Under the block: choose the clip length, then ● records what you play " +
-                "into a clip after a count-in. Your clips line up there to play back.", icon = "pickup"),
+                "into a clip after a count-in. Every clip goes straight into the Clip Launcher; delete one and it's gone everywhere.", icon = "pickup"),
         Step("Clip Launcher and Flowers",
             "The Clip Launcher has a column for each block: tap clips to queue a scene, then ▶ plays it. " +
-                "Flowers are effects you grow: shape one, audition it, and plant it on the clips you want it on.",
+                "Flowers are effects you grow, and each one is planted in the garden. In the Clip Launcher, drag a line from a " +
+                "flower through clips to make a daisy chain: only those clips get its effects. Audition plays everything through a flower while you shape it.",
             android = "Under the blocks: the flower key opens Flowers and the green key opens the Clip Launcher.",
             ios = "➜ (on the left, or ☰) opens the Clip Launcher and ✿ opens Flowers."),
         Step("Mixer, arranging and tracks",
