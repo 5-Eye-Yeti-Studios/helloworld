@@ -95,7 +95,9 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
             refresh()
         }
         side.addView(row(c, padsBtn, secondBtn, recBtn).apply { for (b in listOf(padsBtn, secondBtn, recBtn)) b.layoutParams = lp(0, Px.dp(38), 1f) }, lp(MATCH, WRAP))
-        side.addView(row(c, Knob(c, h.volume, Y, classic = true), Knob(c, h.swing, HollowsLook.WHITE, classic = true), Knob(c, h.human, HollowsLook.WHITE, classic = true)), lp(MATCH, WRAP))
+        val ks = listOf(Knob(c, h.volume, Y, classic = true), Knob(c, h.swing, HollowsLook.WHITE, classic = true), Knob(c, h.human, HollowsLook.WHITE, classic = true))
+        // the three share the row evenly, so on a narrow side column none is cut off
+        side.addView(row(c, *ks.toTypedArray()).apply { ks.forEach { it.layoutParams = lp(0, WRAP, 1f) } }, lp(MATCH, WRAP))
         val sc = android.widget.ScrollView(c).apply { isVerticalScrollBarEnabled = false; addView(panel, android.widget.FrameLayout.LayoutParams(MATCH, WRAP)) }
         side.addView(sc, lp(MATCH, 0, 1f))
         addView(side, lp(Px.dp(214), MATCH))
@@ -144,7 +146,8 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
         // like Minds: play it, shape its sound; plus copy it onto another and rename it
         fun b(text: String, height: Int, lit: Boolean = false, go: () -> Unit) =
             panel.addView(Btn(context, text, Y).white().apply { on = lit; onClick = go }, lp(MATCH, Px.dp(height)).apply { topMargin = Px.dp(4) })
-        b("▶ " + h.names[selected], 42, lit = true) { hit(selected) }
+        val dm0 = context.resources.displayMetrics
+        b("▶ " + h.names[selected], if (dm0.heightPixels / dm0.density < 400f) 36 else 42, lit = true) { hit(selected) }
         // Copy and Rename share a row, so the whole panel fits on phones without a cut-off button;
         // on a short phone Sound joins them, all three on one row
         val dm = context.resources.displayMetrics
@@ -152,7 +155,7 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
         val copy = Btn(context, if (short) "Copy…" else "Copy to…", Y).white().apply { onClick = { copyTo() } }
         val ren = Btn(context, "Rename…", Y).white().apply { onClick = { rename() } }
         val btns = if (short) listOf(Btn(context, "Sound…", Y).white().apply { onClick = { soundPopup() } }, copy, ren) else { b("Sound design…", 42) { soundPopup() }; listOf(copy, ren) }
-        panel.addView(row(context, *btns.toTypedArray()).apply { btns.forEachIndexed { k, v -> v.layoutParams = lp(0, Px.dp(42), 1f).apply { if (k > 0) leftMargin = Px.dp(3) } } }, lp(MATCH, WRAP).apply { topMargin = Px.dp(4) })
+        panel.addView(row(context, *btns.toTypedArray()).apply { btns.forEachIndexed { k, v -> v.layoutParams = lp(0, Px.dp(if (short) 38 else 42), 1f).apply { if (k > 0) leftMargin = Px.dp(3) } } }, lp(MATCH, WRAP).apply { topMargin = Px.dp(4) })
     }
 
     private fun rename() {

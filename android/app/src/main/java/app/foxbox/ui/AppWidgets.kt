@@ -21,7 +21,8 @@ class Knob(c: Context, val param: Param, var accent: Int, classic: Boolean = fal
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); param.listeners.add(listener) }
     override fun onDetachedFromWindow() { param.listeners.remove(listener); super.onDetachedFromWindow() }
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(Px.dp(70), Px.dp(90))
+    // 70dp wide where there's room; in a tight row it narrows (never under 54dp, the ring's width) instead of being cut off
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(maxOf(Px.dp(54), resolveSize(Px.dp(70), w)), Px.dp(90))
 
     private val face = KnobFace(classic)
     override fun paint(c: Canvas) {

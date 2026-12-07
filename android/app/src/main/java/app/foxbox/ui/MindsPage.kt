@@ -57,7 +57,8 @@ class MindsPage(c: Context, @Suppress("unused") private val host: Host? = null) 
         side.addView(row(c, onBtn, latchBtn).apply { onBtn.layoutParams = lp(0, Px.dp(44), 1f); latchBtn.layoutParams = lp(Px.dp(76), Px.dp(44)) }, lp(MATCH, WRAP))
         if (short) {
             // a short phone: the three knobs share a row and the pattern buttons another, so all of it fits
-            side.addView(row(c, Knob(c, minds.generative, Pal.ORANGE, classic = true), Knob(c, minds.volume, Pal.ORANGE, classic = true), Knob(c, minds.swing, Pal.AQUA, classic = true)), lp(MATCH, WRAP))
+            val ks = listOf(Knob(c, minds.generative, Pal.ORANGE, classic = true), Knob(c, minds.volume, Pal.ORANGE, classic = true), Knob(c, minds.swing, Pal.AQUA, classic = true))
+            side.addView(row(c, *ks.toTypedArray()).apply { ks.forEach { it.layoutParams = lp(0, WRAP, 1f) } }, lp(MATCH, WRAP))
             side.addView(row(c, gen, keep, clear).apply { for ((k, b) in listOf(gen, keep, clear).withIndex()) b.layoutParams = lp(0, Px.dp(38), if (k == 0) 1.3f else 1f).apply { if (k > 0) leftMargin = Px.dp(3) } }, lp(MATCH, WRAP).apply { topMargin = Px.dp(2) })
         } else {
             val btns = LinearLayout(c).apply { orientation = VERTICAL; addView(gen, lp(MATCH, Px.dp(40))); addView(row(c, keep, clear).apply { keep.layoutParams = lp(0, Px.dp(40), 1f); clear.layoutParams = lp(0, Px.dp(40), 1f) }, lp(MATCH, WRAP)) }
