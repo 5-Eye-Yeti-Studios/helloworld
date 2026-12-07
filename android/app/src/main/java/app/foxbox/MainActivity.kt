@@ -533,12 +533,6 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         val playing = Studio.isPlaying(clip)
         val lengths = listOf(1, 2, 3, 4, 6, 8, 12, 16)
         fun length() = choose("Length (now ${clip.lengthTicks / Ticks.BAR} bars)", lengths.map { "$it bar" + if (it > 1) "s" else "" }) { i -> Studio.setClipBars(clip, lengths[i]) }
-        if (clip.jam) {
-            choose(clip.name, listOf(if (playing) "Stop" else "Play", "Keep it as a clip for the Clip Launcher", "Loop length…", "Delete")) { which ->
-                when (which) { 0 -> Studio.toggleClip(clip); 1 -> Studio.keepLoop(clip); 2 -> length(); 3 -> Studio.deleteClip(clip) }
-            }
-            return
-        }
         val items = listOf(if (playing) "Stop" else "Play", if (clip.inClibbins) "Take out of the Clip Launcher" else "Send to the Clip Launcher", "Clip length…", "Rename", "Save MIDI file again", "Delete")
         choose(clip.name, items) { which ->
             when (which) {

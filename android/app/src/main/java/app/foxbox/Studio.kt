@@ -114,7 +114,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         if (p.flowers.isEmpty()) p.flowers += Flower(name = "Dewdrop")
         Blocks.types.forEach { b -> p.clips.filter { it.engine == b.id && it.inClibbins }.drop(MAX_CLIPS).forEach { it.inClibbins = false } }
         p.flowers.filter { it.inClibbins }.drop(MAX_PLANTED).forEach { it.inClibbins = false }
-        // the Studio no longer has a jam: loops from older projects become ordinary clips
+        // Jam loops from older projects become ordinary clips
         p.clips.filter { it.jam }.forEach { c ->
             val e = Audio.engine(c.engine)
             val n = p.clips.count { it.engine == c.engine && !it.jam } + 1
@@ -309,34 +309,21 @@ object Studio : Transport.Listener, MidiInput.Sink {
     fun togglePlay() = Audio.post { if (t.playing) t.stop() else t.play() }
 
     /**
-     * The Studio's two ways of working:
-     *  - JAM: ● Loop records the block in front for the loop length; it keeps
-     *    looping right away, so you can switch blocks and layer more loops on top.
-     *    Jam loops stay out of Clibbins (keep one to send it there).
-     *  - CLIPS: ● Record clip records a clip to prepare for Clibbins: preview it,
-     *    set its length, rename it, then send it to Clibbins.
+     * ● Record clip records the block in front into a clip to prepare for the Clip Launcher:
+     * preview it, set its length, rename it, then send it to the Clip Launcher.
      */
-    enum class Mode { JAM, CLIPS }
-    var mode = Mode.CLIPS
-        private set
-    fun setMode(m: Mode) { mode = m; changed() }
-    /** The mode the take in progress was started in. */
-    private var recMode = Mode.CLIPS
-    const val MAX_JAM = 8
     const val MAX_TRAY = 8
-    /** The clip most recently recorded or tapped in Clips mode (what "Send to the Clip Launcher" sends). */
+    /** The clip most recently recorded or tapped (what "Send to the Clip Launcher" sends). */
     var selectedClip: Clip? = null
         private set
     fun selectClip(c: Clip?) { selectedClip = c; changed() }
 
-    /** ● in the Studio: records the block in front (Jam loop or clip, by mode). Again to finish early. */
+    /** ● in the Studio: records the block in front into a clip. Again to finish early. */
     fun recordMidi() {
         val e = if (page == FLOWERS) melodic else current
         val recording = t.rec != Transport.Rec.OFF
         if (!recording) {
-            if (mode == Mode.JAM && jamLoops.size >= MAX_JAM) return message("The jam holds $MAX_JAM loops. Clear it, or keep or delete a loop first.")
-            if (mode == Mode.CLIPS && clipsFor(e).size >= MAX_TRAY) return message("${e.title} holds $MAX_TRAY clips. Delete one (hold it) to record another.")
-            recMode = mode
+            if (clipsFor(e).size >= MAX_TRAY) return message("${e.title} holds $MAX_TRAY clips. Delete one (hold it) to record another.")
         }
         Audio.post { t.record(e, barsFor(e) * Ticks.BAR) }
     }
@@ -439,48 +426,18 @@ object Studio : Transport.Listener, MidiInput.Sink {
 
     override fun onRecorded(clips: List<Clip>) {
         main.post {
-            val jam = recMode == Mode.JAM
             clips.forEach { c ->
                 val e = engine(c.engine)
-                c.jam = jam; c.inClibbins = false
-                if (jam) {
-                    c.name = "${e.title} loop ${jamLoops.count { it.engine == c.engine } + 1}"
-                } else {
-                    val n = clipsFor(e).size + 1
-                    c.name = "${e.title} $n"; c.variant = n - 1
-                    selectedClip = c
-                    ProjectStore.saveClipMidi(project, c)
-                }
+                c.jam = false; c.inClibbins = false
+                val n = clipsFor(e).size + 1
+                c.name = "${e.title} $n"; c.variant = n - 1
+                selectedClip = c
+                ProjectStore.saveClipMidi(project, c)
                 project.clips += c
             }
-            if (clips.isNotEmpty()) message(if (jam) "Looping " + clips.joinToString { it.name } + ": switch blocks and ● Loop again to layer"
-                else "Recorded " + clips.joinToString { it.name } + ": tap ➜ Launcher to send it")
+            if (clips.isNotEmpty()) message("Recorded " + clips.joinToString { it.name } + ": tap ➜ Launcher to send it")
             save(); changed()
         }
-    }
-
-    // ---- jam loops
-
-    val jamLoops get() = project.clips.filter { it.jam && it.engine in project.blocks }
-
-    /** Turn a jam loop into a clip for Clibbins. */
-    fun keepLoop(c: Clip) {
-        val e = engine(c.engine)
-        if (clipsFor(e).size >= MAX_TRAY) return message("${e.title} already holds $MAX_TRAY clips")
-        if (inClibbinsFor(e) >= MAX_CLIPS) return message("${e.title} already has $MAX_CLIPS clips in the Clip Launcher. Take one out first (Clips mode).")
-        val n = clipsFor(e).size + 1
-        c.jam = false; c.inClibbins = true; c.name = "${e.title} $n"; c.variant = n - 1
-        ProjectStore.saveClipMidi(project, c)
-        message("${c.name} is in the Clip Launcher"); save(); changed()
-    }
-
-    /** Stop and delete every jam loop. */
-    fun clearJam() {
-        val loops = jamLoops
-        if (loops.isEmpty()) return
-        Audio.post { loops.forEach { t.stopClip(it.id) } }
-        project.clips.removeAll(loops.toSet())
-        message("Jam cleared"); save(); changed()
     }
 
     // ---- clips for Clibbins
@@ -609,7 +566,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
     // ------------------------------------------------------------------ clips
 
     fun engine(id: String): Engine = Audio.engine(id)
-    /** The clips prepared on a block (jam loops are listed separately). */
+    /** The clips prepared on a block. */
     fun clipsFor(e: Engine) = project.clips.filter { it.engine == e.id && !it.jam && !it.arr }
     fun isPlaying(id: String) = id in t.playing_ids
     fun isPlaying(c: Clip) = isPlaying(c.id)

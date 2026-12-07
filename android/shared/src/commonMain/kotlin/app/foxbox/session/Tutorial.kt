@@ -42,7 +42,7 @@ object Tutorial {
             "Sound opens the block in front: all of its knobs, and Presets with over 20 ready-made sounds for " +
                 "each instrument. Save your own sounds as presets too.", icon = "minds"),
         Step("Clips",
-            "Under the block: choose Jam or Clips and the loop length, then ● records what you play " +
+            "Under the block: choose the clip length, then ● records what you play " +
                 "into a clip after a count-in. Your clips line up there to play back.", icon = "pickup"),
         Step("Clip Launcher and Flowers",
             "The Clip Launcher has a column for each block: tap clips to queue a scene, then ▶ plays it. " +
