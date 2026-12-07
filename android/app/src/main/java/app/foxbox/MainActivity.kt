@@ -113,6 +113,20 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         return false
     }
 
+    /** Screenshot runs only: give the check project a few clips and one daisy chain. */
+    private fun seedClips() {
+        val p = Studio.project
+        p.clips.clear(); p.chains.clear(); p.queued.clear()
+        for (id in listOf("gusts", "minds")) if (id !in p.blocks && Studio.canAddBlock) Studio.addBlock(id)
+        val bar = app.foxbox.seq.Ticks.BAR; val q = bar / 4
+        val gusts = Studio.engine("gusts"); val minds = Studio.engine("minds")
+        val a = Studio.addNoodleClip(gusts, (0 until 4).map { app.foxbox.seq.Clip.Note(it * q, q, 60 + it * 3, 0.8f) }, bar)
+        Studio.addNoodleClip(gusts, (0 until 4).map { app.foxbox.seq.Clip.Note(it * q, q, 67 - it * 2, 0.8f) }, bar)
+        Studio.addNoodleClip(minds, (0 until 4).map { app.foxbox.seq.Clip.Note(it * q, q / 2, 36, 0.9f) }, bar)
+        val f = p.flowers.first()
+        if (a != null) Studio.makeChain(f.id, listOf(a.id), emptyList())
+    }
+
     private fun openForCheck(): Boolean {
         val target = intent?.getStringExtra("screen") ?: return false
         val p = ProjectStore.list().firstOrNull { it.name == "Beta check" } ?: ProjectStore.create("Beta check")
@@ -127,6 +141,9 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                     }
                     runCatching { Studio.select(pg) }
                 }
+                // `--es demo clips` (screenshot runs): two clips on Gusts and one on Minds, the first Gusts
+                // clip daisy-chained to the first flower, so the launcher and the chain can be checked
+                if (intent.getStringExtra("demo") == "clips") runCatching { seedClips() }
                 studio = StudioScreen(this, this); showStudio()
                 if (target == "clibbins") showClibbins()
                 if (target == "fireescape") showFireEscape()
@@ -134,6 +151,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 intent.getStringExtra("hold")?.toIntOrNull()?.let { d -> main.postDelayed({ holdChord(window.decorView, d) }, 1500) }
                 // `--es tutorial 3` (screenshot runs): that page of the tour
                 intent.getStringExtra("tutorial")?.toIntOrNull()?.let { k -> main.postDelayed({ app.foxbox.ui.TutorialDialog.show(this, k.coerceIn(0, app.foxbox.session.Tutorial.count() - 1)) }, 1500) }
+                // `--es menu 1` (screenshot runs): the ☰ menu
+                if (intent.getStringExtra("menu") != null) main.postDelayed({ mainMenu() }, 1500)
             }
             "notebook" -> openNotebook()
             // Noodle Forge and the Noodler's settings, for checking their text fits

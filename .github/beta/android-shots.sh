@@ -32,9 +32,13 @@ start --es screen studio --es page gusts; shot 02-studio-gusts 6
 start --es screen studio --es page gusts --es hold 0; shot 02b-studio-gusts-strum 6
 for pg in reflections leaves minds bumble pickup hollows flowers; do start --es screen studio --es page $pg; shot 03-studio-$pg 5; done
 start --es screen clibbins; shot 04-clibbins 6
+# the same with clips: every recorded clip is in the Clip Launcher, one of them daisy-chained to a flower
+start --es screen clibbins --es demo clips; shot 04c-clibbins-clips 6
+start --es screen studio --es page gusts --es demo clips; shot 04d-studio-clips 6
+start --es screen studio --es page gusts --es menu 1; shot 07a-menu 4
 start --es screen fireescape; shot 04b-fireescape 7
 start --es screen notebook; shot 05-notebook 6
-for t in 0 2 4 9 10 12; do start --es screen studio --es page gusts --es tutorial $t; shot 05t-tutorial-$t 5; done
+for t in 0 2 4 5 8 9 10 12; do start --es screen studio --es page gusts --es tutorial $t; shot 05t-tutorial-$t 5; done
 # Noodle Forge (each step) and the Noodler's settings
 start --es screen forge --es forge intro; shot 08a-forge-intro 6
 for st in ready count idea working result done fail; do
