@@ -119,6 +119,29 @@ class Gusts : Engine("gusts", "Gusts") {
         val r = routes.copyOf(); r[side * 4 + source] = id?.takeIf { canPlug(it) }; routes = r
     }
     fun routeOf(side: Int, source: Int) = routes[side * 4 + source]
+
+    /**
+     * Turning Binaural on: the right side starts as an exact copy of the left, every knob and choice and the
+     * left's cords (a cord into a left setting plugs into the same setting on the right).
+     */
+    fun copyLeftToRight() {
+        for ((id, q) in p.all) {
+            if (id.endsWith("R")) continue
+            val r = p.all[id + "R"] ?: continue
+            r.set(q.value)
+        }
+        val left = sides[0].targets.map { it.id }.toSet()
+        val rt = routes.copyOf()
+        for (src in 0..3) {
+            val to = rt[src]
+            rt[4 + src] = when {
+                to == null -> null
+                to in left -> (to + "R").takeIf { canPlug(it) }
+                else -> to
+            }
+        }
+        routes = rt
+    }
     /** The cords plugged into a param, as side * 4 + source. */
     fun cordsInto(id: String) = routes.indices.filter { routes[it] == id }
 

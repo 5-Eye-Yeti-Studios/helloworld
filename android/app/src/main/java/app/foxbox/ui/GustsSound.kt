@@ -46,7 +46,11 @@ class GustsSound(c: Context, private val g: Gusts, private val onClose: () -> Un
         val keys = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         keys.addView(Btn(c, "✕ Close", accent).apply { onClick = { onClose() } }, lp(Px.dp(96), Px.dp(44)))
         keys.addView(Btn(c, "Presets", accent).apply { onClick = { onPresets() } }, lp(Px.dp(96), Px.dp(44)).apply { topMargin = Px.dp(6) })
-        binBtn.onClick = { g.binaural.set(if (g.binaural.on) 0f else 1f); Studio.save(); build() }
+        binBtn.onClick = {
+            // switching on: the right side starts with all the same settings as the left
+            if (!g.binaural.on) { g.copyLeftToRight(); g.binaural.set(1f) } else g.binaural.set(0f)
+            Studio.save(); build()
+        }
         keys.addView(binBtn, lp(Px.dp(96), Px.dp(52)).apply { topMargin = Px.dp(6) })
         first.addView(keys, lp(WRAP, WRAP).apply { rightMargin = Px.dp(6) })
         first.addView(rows, lp(WRAP, WRAP))
