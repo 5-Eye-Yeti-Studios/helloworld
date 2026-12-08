@@ -29,7 +29,8 @@ import kotlin.math.sin
 import kotlin.math.tanh
 
 /**
- * Gusts — virtual analog subtractive synth (wind theme).
+ * Gusts — a semi-modular, binaural, analog-modelling subtractive synth (wind theme), with a little grit in its
+ * drive stage.
  *
  * Binaural: a second, fully independent set of voices plays every note too; the first set goes hard left and the
  * second hard right, each with its own oscillators, phase, ring mod, filter, envelopes, LFOs and delay.
@@ -58,6 +59,8 @@ class Gusts : Engine("gusts", "Gusts") {
         val phase = p.num("phase$sfx", "Phase$ns", 0f, 360f, 0f)
         /** Warm: drifting, saturated, rounded like an old analog; Cold: exact and clean, still full-bodied. */
         val character = p.choice("character$sfx", "Character$ns", listOf("Warm", "Cold"), 0)
+        /** Analog grit: an uneven drive into the filter (even harmonics, like a hot transistor stage) and a little hiss riding the wave. */
+        val grit = p.num("grit$sfx", "Grit$ns", 0f, 1f, 0.3f, Fmt.PCT)
         val glide = p.num("glide$sfx", "Glide$ns", 0f, 1f, 0f, Fmt.SEC)
         init { p.section("Ring Mod$ns") }
         val ringMix = p.num("ringMix$sfx", "Ring Mod$ns", 0f, 1f, 0f, Fmt.PCT)
@@ -94,7 +97,7 @@ class Gusts : Engine("gusts", "Gusts") {
         /** Where each of this side's four cords can plug in. */
         val targets: List<Param> = listOf(oscMix, detune, sub, noise, noiseRes, phase, ringMix, ringRatio,
             env.cutoff, env.res, env.envAmt, env.attack, env.decay, env.sustain, env.release,
-            lfoRate, lfo2Rate, delayMix, delayFb, delayMs, delayTone, glide)
+            lfoRate, lfo2Rate, delayMix, delayFb, delayMs, delayTone, glide, grit)
 
         // audio-thread state of the side as a whole
         var lfoPh = 0f; var lfo2Ph = 0f; var lfo2Hold = 0f; var lfo2Last = 0f
@@ -330,6 +333,7 @@ class Gusts : Engine("gusts", "Gusts") {
                 if (warm) sv.warmLp.set(7500f)
                 var mix = 0f; var dt = 1f; var spread = 0f; var subL = 0f; var nz = 0f; var ringMix = 0f; var ringR = 1f; var poT = 0f; var po = sv.po
                 var lc = 0f; var lfoNow = 0f; var inc = 0f; var d1 = 1e-6f; var d2 = 1e-6f
+                var grit = 0f; var gDrive = 1f; var gBias = 0f; var gZero = 0f; var gOut = 1f
                 for (i in 0 until n) {
                     if (i and 15 == 0) {
                         cachedLfos(i)
@@ -344,6 +348,9 @@ class Gusts : Engine("gusts", "Gusts") {
                         ringMix = mv(sd.ringMix, o, b0 + T_RINGMIX); ringR = mv(sd.ringRatio, o, b0 + T_RINGRATIO)
                         // Phase (knob, XY pad or a cord) shifts the oscillators' phase live as it plays
                         poT = mv(sd.phase, o, b0 + T_PHASE) / 360f
+                        grit = mv(sd.grit, o, b0 + T_GRIT)
+                        gDrive = 1f + grit * 2.4f; gBias = grit * 0.35f; gZero = softClip(gBias)
+                        gOut = (1f + grit * 0.3f) / gDrive
                         lc = v(sd.lfoCut); lfoNow = l1[k]
                         sv.freq = sv.target + (sv.freq - sv.target) * gl
                         if (warm) { sv.driftV = sv.driftV * 0.98f + rng.bi() * 0.02f; sv.drift = (sv.drift + sv.driftV * 0.02f).coerceIn(-1f, 1f) } else sv.drift = 0f
@@ -378,6 +385,8 @@ class Gusts : Engine("gusts", "Gusts") {
                     sv.subPh += inc * 0.5f; if (sv.subPh >= 1f) sv.subPh -= 1f
                     sv.bp.process(rng.bi())
                     var x = o * 0.5f + fastSin(sv.subPh + po * 0.5f) * subL + sv.bp.band * nz
+                    // grit: driven through an off-centre curve (even harmonics, no DC at rest), with hiss that follows the wave
+                    if (grit > 0.001f) x = (softClip(x * gDrive + gBias) - gZero) * gOut + rng.bi() * abs(o) * grit * 0.03f
                     // Warm: rounded top and a soft drive into the filter; Cold: exact and clean
                     x = if (warm) softClip(sv.warmLp.process(x) * 1.5f) * 0.75f else x
                     out[i] += sv.tail.process(x) * vo.vel * 0.32f * (1f + vo.pressure * 0.5f)
@@ -448,6 +457,7 @@ class Gusts : Engine("gusts", "Gusts") {
         private const val T_NOISERES = 4; private const val T_PHASE = 5; private const val T_RINGMIX = 6; private const val T_RINGRATIO = 7
         private const val T_CUTOFF = 8; private const val T_RES = 9; private const val T_ENVAMT = 10
         private const val T_DELAYMIX = 17; private const val T_DELAYFB = 18; private const val T_DELAYMS = 19; private const val T_DELAYTONE = 20
+        private const val T_GRIT = 22
         private const val SUPER = 5
         private val SPREAD = floatArrayOf(0f, -0.011f, 0.011f, -0.023f, 0.023f)
         val NOTE_NAMES = listOf("1/32", "1/16", "1/16 dot", "1/8 trip", "1/8", "1/8 dot", "1/4", "1/4 dot", "1/2", "1 bar")

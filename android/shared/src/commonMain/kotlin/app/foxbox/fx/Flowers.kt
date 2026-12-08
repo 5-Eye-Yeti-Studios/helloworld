@@ -124,7 +124,7 @@ class Flower(val id: String = app.foxbox.audio.newId(), var name: String = "Flow
     /** 0 = closed bud, 1 = full bloom. Set from Clibbins. */
     @Volatile var bloom = 0.6f
     /** The flower's bus volume (0..1): how loud everything on its bus is. */
-    @Volatile var grow = 0.8f
+    @Volatile var grow = 1f
     /** On the Fire Escape: the bus silenced, or the only buses heard (with everything else silenced). */
     @Volatile var mute = false
     @Volatile var solo = false
@@ -145,7 +145,7 @@ class Flower(val id: String = app.foxbox.audio.newId(), var name: String = "Flow
             p.load(o.optJSONObject("params"))
             o.optJSONArray("gate")?.let { a -> for (i in 0 until minOf(16, a.length())) gate[i] = a.getBoolean(i) }
             inClibbins = o.optBoolean("valley"); bloom = o.optDouble("bloom", 0.6).toFloat(); variant = o.optInt("variant")
-            grow = o.optDouble("grow", 0.8).toFloat(); mute = o.optBoolean("mute"); solo = o.optBoolean("solo")
+            grow = o.optDouble("grow", 1.0).toFloat(); mute = o.optBoolean("mute"); solo = o.optBoolean("solo")
         }
     }
 }

@@ -2,11 +2,93 @@ package app.foxbox.session
 
 /** The factory sounds for each block (the same as on Android): name, then param id → value. */
 object FactoryPresets {
-    class Preset(val block: String, val name: String, val values: Map<String, Double>)
-    val ALL: List<Preset> = listOf(
-        Preset("gusts", "Breeze Pad", mapOf("wave1" to 1.0, "wave2" to 3.0, "oscMix" to 0.5, "detune" to 14.0, "cutoff" to 1400.0, "res" to 0.2, "attack" to 0.6, "decay" to 1.2, "sustain" to 0.8, "release" to 2.0, "envAmt" to 0.2, "lfoRate" to 0.3)),
-        Preset("gusts", "Squall Lead", mapOf("wave1" to 2.0, "wave2" to 1.0, "detune" to 6.0, "cutoff" to 3200.0, "res" to 0.45, "envAmt" to 0.6, "decay" to 0.3, "sustain" to 0.5, "release" to 0.3, "glide" to 0.08)),
-        Preset("gusts", "Chimney Bass", mapOf("sub" to 0.8, "cutoff" to 380.0, "res" to 0.4, "envAmt" to 0.7, "decay" to 0.25, "sustain" to 0.2, "release" to 0.15)),
+    /** [cords]: Gusts' patch cords, slot (side × 4 + source: LFO 1, LFO 2, mod envelope, amp envelope) → the setting it plugs into. */
+    class Preset(val block: String, val name: String, val values: Map<String, Double>, val cords: Map<Int, String> = emptyMap())
+
+    /** Gusts settings that each side has (the right side's add "R"). */
+    private val SIDED = setOf("wave1", "wave2", "oscMix", "detune", "sub", "noise", "noiseRes", "phase", "character", "grit", "glide",
+        "ringMix", "ringRatio", "attack", "decay", "sustain", "release", "cutoff", "res", "envAmt", "keyTrack", "fAttack", "fDecay", "fSustain", "fRelease",
+        "ampAmt", "lfoRate", "lfoCut", "lfoAmt", "lfo2Rate", "lfo2Shape", "lfo2Amt", "mAttack", "mDecay", "mSustain", "mRelease", "mAmt",
+        "delayMix", "delayFb", "delaySync", "delayNote", "delayMs", "delayTone")
+
+    /** A Gusts sound on the left (centre) voices. */
+    private fun g(name: String, v: Map<String, Double>, cords: Map<Int, String> = emptyMap()) = Preset("gusts", name, v, cords)
+
+    /**
+     * A binaural Gusts sound: the right voices start as an exact copy of the left (settings and cords), then
+     * [right] changes what differs, and [rightCords] plugs in the right side's own cords.
+     */
+    private fun bin(name: String, v: Map<String, Double>, right: Map<String, Double>, cords: Map<Int, String> = emptyMap(), rightCords: Map<Int, String> = emptyMap()): Preset {
+        val all = LinkedHashMap<String, Double>(v)
+        for ((k, x) in v) if (k in SIDED) all[k + "R"] = x
+        all.putAll(right); all["binaural"] = 1.0
+        val cs = LinkedHashMap<Int, String>(cords)
+        for ((slot, to) in cords) if (slot < 4) cs[slot + 4] = if (to in SIDED) to + "R" else to
+        cs.putAll(rightCords)
+        return Preset("gusts", name, all, cs)
+    }
+
+    // waves: 0 Super Saw, 1 Saw, 2 Square, 3 Triangle, 4 Sine. LFO 2 shapes: 0 Sine, 1 Triangle, 2 Square, 3 Saw, 4 Random.
+    // Delay notes: 4 1/8, 5 1/8 dot, 6 1/4, 7 1/4 dot. Cord sources: 0 LFO 1, 1 LFO 2, 2 mod envelope, 3 amp envelope.
+    private val GUSTS = listOf(
+        g("Breeze Pad", mapOf("wave1" to 1.0, "wave2" to 3.0, "oscMix" to 0.5, "detune" to 14.0, "cutoff" to 1400.0, "res" to 0.2, "attack" to 0.6, "decay" to 1.2, "sustain" to 0.8, "release" to 2.0, "envAmt" to 0.2, "lfoRate" to 0.3)),
+        g("Android Strings", mapOf("wave1" to 1.0, "wave2" to 1.0, "oscMix" to 0.5, "detune" to 22.0, "sub" to 0.15, "noise" to 0.02, "cutoff" to 2400.0, "res" to 0.1, "envAmt" to 0.15, "attack" to 0.9, "decay" to 1.0, "sustain" to 0.85, "release" to 1.6, "lfoRate" to 0.4, "lfoCut" to 0.15, "reverb" to 0.4)),
+        g("Gravel Bass", mapOf("wave1" to 1.0, "wave2" to 2.0, "oscMix" to 0.4, "detune" to 6.0, "sub" to 0.75, "noise" to 0.0, "grit" to 0.65, "cutoff" to 420.0, "res" to 0.35,
+            "envAmt" to 0.7, "attack" to 0.002, "decay" to 0.3, "sustain" to 0.45, "release" to 0.15, "fDecay" to 0.22, "fSustain" to 0.1,
+            "lfo2Shape" to 4.0, "lfo2Rate" to 0.5, "lfo2Amt" to 0.12), mapOf(1 to "detune")),
+        g("Rust Lead", mapOf("wave1" to 2.0, "wave2" to 1.0, "oscMix" to 0.45, "detune" to 7.0, "sub" to 0.2, "noise" to 0.03, "grit" to 0.55, "cutoff" to 2400.0, "res" to 0.5,
+            "envAmt" to 0.45, "attack" to 0.005, "decay" to 0.4, "sustain" to 0.7, "release" to 0.25, "glide" to 0.06, "lfoRate" to 5.5, "lfoAmt" to 0.18, "vibrato" to 0.1), mapOf(0 to "cutoff")),
+        g("Patch Bay Pluck", mapOf("wave1" to 1.0, "wave2" to 4.0, "oscMix" to 0.3, "detune" to 4.0, "sub" to 0.2, "noise" to 0.0, "grit" to 0.35, "cutoff" to 900.0, "res" to 0.4,
+            "envAmt" to 0.8, "attack" to 0.001, "decay" to 0.7, "sustain" to 0.2, "release" to 0.4, "fDecay" to 0.2, "fSustain" to 0.0,
+            "ringRatio" to 3.5, "mAttack" to 0.001, "mDecay" to 0.15, "mSustain" to 0.0, "mRelease" to 0.1, "mAmt" to 0.6, "reverb" to 0.3), mapOf(2 to "ringMix")),
+        g("Voltage Sweep", mapOf("wave1" to 0.0, "wave2" to 1.0, "oscMix" to 0.4, "detune" to 18.0, "sub" to 0.3, "noise" to 0.05, "grit" to 0.4, "cutoff" to 700.0, "res" to 0.55,
+            "envAmt" to 0.15, "attack" to 0.3, "decay" to 1.5, "sustain" to 0.85, "release" to 1.4, "lfo2Shape" to 1.0, "lfo2Rate" to 0.07, "lfo2Amt" to 0.7, "reverb" to 0.4), mapOf(1 to "cutoff")),
+        g("Sample & Hold", mapOf("wave1" to 2.0, "wave2" to 2.0, "oscMix" to 0.0, "detune" to 0.0, "sub" to 0.1, "noise" to 0.0, "grit" to 0.3, "cutoff" to 1100.0, "res" to 0.65,
+            "envAmt" to 0.3, "attack" to 0.003, "decay" to 0.5, "sustain" to 0.6, "release" to 0.3, "lfo2Shape" to 4.0, "lfo2Rate" to 7.0, "lfo2Amt" to 0.55,
+            "delayMix" to 0.25, "delayNote" to 5.0, "delayFb" to 0.4), mapOf(1 to "cutoff")),
+        g("Tape Brass", mapOf("wave1" to 1.0, "wave2" to 1.0, "oscMix" to 0.5, "detune" to 10.0, "sub" to 0.2, "noise" to 0.02, "grit" to 0.5, "cutoff" to 850.0, "res" to 0.15,
+            "envAmt" to 0.65, "attack" to 0.06, "decay" to 0.5, "sustain" to 0.75, "release" to 0.3, "fAttack" to 0.09, "fDecay" to 0.6, "fSustain" to 0.5, "vibrato" to 0.08)),
+        g("Valve Organ", mapOf("wave1" to 4.0, "wave2" to 2.0, "oscMix" to 0.35, "detune" to 2.0, "sub" to 0.6, "noise" to 0.0, "grit" to 0.45, "cutoff" to 4200.0, "res" to 0.0,
+            "envAmt" to 0.0, "attack" to 0.005, "decay" to 0.1, "sustain" to 1.0, "release" to 0.08, "vibrato" to 0.22, "lfoRate" to 6.2)),
+        g("Ring Circuit", mapOf("wave1" to 4.0, "wave2" to 4.0, "oscMix" to 0.0, "sub" to 0.0, "noise" to 0.0, "character" to 1.0, "grit" to 0.1, "ringMix" to 0.7, "ringRatio" to 2.76,
+            "cutoff" to 7000.0, "res" to 0.1, "envAmt" to 0.2, "attack" to 0.002, "decay" to 1.4, "sustain" to 0.0, "release" to 1.6, "keyTrack" to 1.0,
+            "mAttack" to 0.001, "mDecay" to 0.6, "mSustain" to 0.0, "mAmt" to 0.15, "reverb" to 0.45), mapOf(2 to "ringRatio")),
+        g("Dust Storm", mapOf("wave1" to 0.0, "wave2" to 3.0, "oscMix" to 0.3, "detune" to 30.0, "sub" to 0.3, "noise" to 0.5, "noiseRes" to 0.7, "grit" to 0.5, "cutoff" to 800.0, "res" to 0.45,
+            "envAmt" to 0.2, "attack" to 2.2, "decay" to 3.0, "sustain" to 0.8, "release" to 3.5, "lfoRate" to 0.15, "lfoAmt" to 0.5, "reverb" to 0.6), mapOf(0 to "noiseRes")),
+        g("Acid Wire", mapOf("wave1" to 1.0, "wave2" to 2.0, "oscMix" to 0.0, "detune" to 0.0, "sub" to 0.25, "noise" to 0.0, "grit" to 0.7, "cutoff" to 450.0, "res" to 0.75,
+            "envAmt" to 0.8, "attack" to 0.001, "decay" to 0.22, "sustain" to 0.3, "release" to 0.12, "fDecay" to 0.18, "fSustain" to 0.0, "glide" to 0.05)),
+        g("Cold Glass", mapOf("character" to 1.0, "wave1" to 4.0, "wave2" to 3.0, "oscMix" to 0.4, "detune" to 4.0, "sub" to 0.0, "noise" to 0.0, "grit" to 0.05, "cutoff" to 5500.0, "res" to 0.15,
+            "envAmt" to 0.3, "attack" to 0.002, "decay" to 1.6, "sustain" to 0.0, "release" to 1.8, "keyTrack" to 1.0, "reverb" to 0.45)),
+        g("Wobble Rig", mapOf("wave1" to 1.0, "wave2" to 2.0, "oscMix" to 0.5, "detune" to 8.0, "sub" to 0.6, "noise" to 0.0, "grit" to 0.55, "cutoff" to 380.0, "res" to 0.55,
+            "envAmt" to 0.2, "sustain" to 0.9, "release" to 0.2, "lfo2Shape" to 0.0, "lfo2Rate" to 2.0, "lfo2Amt" to 0.75), mapOf(1 to "cutoff")),
+        // binaural: the left voices go hard left, the right voices hard right
+        bin("Phase Garden", mapOf("wave1" to 1.0, "wave2" to 1.0, "oscMix" to 0.5, "detune" to 6.0, "sub" to 0.3, "noise" to 0.02, "grit" to 0.3, "cutoff" to 1600.0, "res" to 0.2,
+            "envAmt" to 0.15, "attack" to 0.5, "decay" to 1.5, "sustain" to 0.85, "release" to 2.0, "reverb" to 0.5),
+            right = mapOf("phaseR" to 90.0, "lfoRateR" to 0.12, "lfoAmtR" to 0.8), rightCords = mapOf(4 to "phaseR")),
+        bin("Phase Choir", mapOf("wave1" to 0.0, "wave2" to 0.0, "oscMix" to 0.5, "detune" to 14.0, "sub" to 0.2, "noise" to 0.03, "grit" to 0.25, "cutoff" to 2200.0, "res" to 0.1,
+            "envAmt" to 0.1, "attack" to 0.8, "decay" to 2.0, "sustain" to 0.9, "release" to 2.5, "lfo2Shape" to 1.0, "lfo2Rate" to 0.09, "lfo2Amt" to 0.0, "reverb" to 0.55),
+            right = mapOf("lfo2AmtR" to 0.9), rightCords = mapOf(5 to "phaseR")),
+        bin("Stereo Comb", mapOf("wave1" to 4.0, "wave2" to 1.0, "oscMix" to 0.35, "detune" to 3.0, "sub" to 0.5, "noise" to 0.0, "grit" to 0.35, "cutoff" to 1900.0, "res" to 0.25,
+            "envAmt" to 0.25, "attack" to 0.02, "decay" to 0.9, "sustain" to 0.7, "release" to 0.8, "lfoRate" to 0.3, "lfoAmt" to 0.5, "reverb" to 0.35),
+            right = mapOf("phaseR" to 180.0, "lfoRateR" to 0.23), cords = mapOf(0 to "phase")),
+        bin("Binaural Drift", mapOf("wave1" to 4.0, "wave2" to 3.0, "oscMix" to 0.3, "detune" to 3.0, "sub" to 0.2, "noise" to 0.05, "grit" to 0.2, "cutoff" to 1600.0, "res" to 0.15,
+            "attack" to 1.5, "decay" to 2.0, "sustain" to 0.9, "release" to 3.0, "reverb" to 0.6),
+            right = mapOf("detuneR" to 9.0, "cutoffR" to 1500.0, "attackR" to 1.8, "releaseR" to 3.2, "phaseR" to 90.0)),
+        bin("Binaural Beat", mapOf("wave1" to 4.0, "wave2" to 4.0, "oscMix" to 0.0, "detune" to 0.0, "sub" to 0.2, "noise" to 0.0, "grit" to 0.15, "cutoff" to 2500.0, "res" to 0.0,
+            "envAmt" to 0.0, "attack" to 1.2, "decay" to 1.0, "sustain" to 1.0, "release" to 2.5, "reverb" to 0.3),
+            right = mapOf("detuneR" to 6.0)),
+        bin("Split Wind", mapOf("wave1" to 1.0, "wave2" to 1.0, "detune" to 12.0, "noise" to 0.15, "noiseRes" to 0.6, "grit" to 0.35, "cutoff" to 1100.0, "res" to 0.4,
+            "lfoRate" to 0.3, "lfoCut" to 0.5, "attack" to 0.4, "release" to 1.5, "reverb" to 0.4),
+            right = mapOf("wave1R" to 2.0, "wave2R" to 2.0, "detuneR" to 7.0, "cutoffR" to 1800.0, "resR" to 0.3, "lfoRateR" to 0.45, "delayMixR" to 0.3, "delayNoteR" to 7.0)),
+        bin("Twin Engines", mapOf("wave1" to 2.0, "wave2" to 1.0, "oscMix" to 0.3, "detune" to 5.0, "sub" to 0.3, "noise" to 0.0, "grit" to 0.5, "cutoff" to 1300.0, "res" to 0.45,
+            "envAmt" to 0.55, "attack" to 0.003, "decay" to 0.4, "sustain" to 0.5, "release" to 0.35, "delayMix" to 0.25, "delayNote" to 5.0, "delayFb" to 0.35),
+            right = mapOf("wave1R" to 1.0, "wave2R" to 1.0, "detuneR" to 11.0, "cutoffR" to 1700.0, "delayNoteR" to 6.0, "delayFbR" to 0.45)),
+        bin("Mirror Pluck", mapOf("wave1" to 3.0, "wave2" to 1.0, "oscMix" to 0.35, "detune" to 4.0, "sub" to 0.15, "noise" to 0.0, "grit" to 0.3, "cutoff" to 1200.0, "res" to 0.35,
+            "envAmt" to 0.75, "attack" to 0.001, "decay" to 0.8, "sustain" to 0.2, "release" to 0.5, "fDecay" to 0.25, "fSustain" to 0.0, "reverb" to 0.35),
+            right = mapOf("phaseR" to 45.0, "delayMixR" to 0.35, "delayNoteR" to 5.0, "delayFbR" to 0.4, "cutoffR" to 1500.0)),
+    )
+
+    val ALL: List<Preset> = GUSTS + listOf(
         Preset("reflections", "Clear Water", mapOf()),
         Preset("reflections", "Slow Stretch", mapOf("stretch" to 1.0, "speed" to 0.5, "grain" to 0.12, "attack" to 0.3, "release" to 1.5)),
         Preset("reflections", "Muffled Keys", mapOf("cutoff" to 2500.0, "res" to 0.25, "release" to 0.8)),
@@ -42,34 +124,6 @@ object FactoryPresets {
         Preset("leaves", "Wandering", mapOf("drift" to 1.0, "wobble" to 0.4, "density" to 22.0, "size" to 0.2, "spray" to 0.1, "attack" to 1.0, "release" to 3.0, "reverb" to 0.6)),
         Preset("leaves", "Fern Shimmer", mapOf("match" to 0.5, "density" to 28.0, "size" to 0.1, "spray" to 0.25, "pitchSpray" to 12.0, "octave" to 0.5, "vibrato" to 0.2, "attack" to 0.6, "release" to 3.0, "reverb" to 0.8)),
         Preset("leaves", "Mulch", mapOf("density" to 40.0, "size" to 0.2, "spray" to 0.4, "cutoff" to 900.0, "res" to 0.4, "envAmt" to 0.3, "attack" to 0.2, "release" to 1.5)),
-        Preset("gusts", "Glass Bells", mapOf("wave1" to 4.0, "wave2" to 3.0, "oscMix" to 0.4, "detune" to 3.0, "sub" to 0.0, "noise" to 0.0, "cutoff" to 6000.0, "res" to 0.15, "envAmt" to 0.3, "attack" to 0.002, "decay" to 1.6, "sustain" to 0.0, "release" to 1.8, "keyTrack" to 1.0, "reverb" to 0.45)),
-        Preset("gusts", "Android Strings", mapOf("wave1" to 1.0, "wave2" to 1.0, "oscMix" to 0.5, "detune" to 22.0, "sub" to 0.15, "noise" to 0.02, "cutoff" to 2400.0, "res" to 0.1, "envAmt" to 0.15, "attack" to 0.9, "decay" to 1.0, "sustain" to 0.85, "release" to 1.6, "lfoRate" to 0.4, "lfoCut" to 0.15, "reverb" to 0.4)),
-        Preset("gusts", "Hollow Flute", mapOf("wave1" to 3.0, "wave2" to 4.0, "oscMix" to 0.3, "detune" to 4.0, "sub" to 0.0, "noise" to 0.25, "noiseRes" to 0.8, "cutoff" to 1800.0, "res" to 0.3, "envAmt" to 0.1, "attack" to 0.12, "sustain" to 0.9, "release" to 0.4, "vibrato" to 0.15, "lfoRate" to 5.0)),
-        Preset("gusts", "Fuzzy Pluck", mapOf("wave1" to 2.0, "wave2" to 1.0, "oscMix" to 0.5, "detune" to 12.0, "sub" to 0.3, "noise" to 0.0, "cutoff" to 600.0, "res" to 0.55, "envAmt" to 0.85, "attack" to 0.001, "decay" to 0.28, "sustain" to 0.0, "release" to 0.25, "fDecay" to 0.18, "fSustain" to 0.0)),
-        Preset("gusts", "Brass Section", mapOf("wave1" to 1.0, "wave2" to 1.0, "oscMix" to 0.5, "detune" to 10.0, "sub" to 0.2, "noise" to 0.0, "cutoff" to 900.0, "res" to 0.15, "envAmt" to 0.65, "attack" to 0.06, "decay" to 0.5, "sustain" to 0.75, "release" to 0.3, "fAttack" to 0.08, "fDecay" to 0.6, "fSustain" to 0.5)),
-        Preset("gusts", "Old Organ", mapOf("wave1" to 4.0, "wave2" to 2.0, "oscMix" to 0.35, "detune" to 2.0, "sub" to 0.6, "noise" to 0.0, "cutoff" to 4200.0, "res" to 0.0, "envAmt" to 0.0, "attack" to 0.005, "decay" to 0.1, "sustain" to 1.0, "release" to 0.08, "vibrato" to 0.25, "lfoRate" to 6.5)),
-        Preset("gusts", "Storm Front", mapOf("wave1" to 1.0, "wave2" to 2.0, "oscMix" to 0.5, "detune" to 35.0, "sub" to 0.4, "noise" to 0.45, "noiseRes" to 0.7, "cutoff" to 700.0, "res" to 0.5, "envAmt" to 0.2, "attack" to 2.5, "decay" to 3.0, "sustain" to 0.8, "release" to 4.0, "lfoRate" to 0.12, "lfoCut" to 0.6, "reverb" to 0.6)),
-        Preset("gusts", "Kite String", mapOf("wave1" to 2.0, "wave2" to 2.0, "oscMix" to 0.5, "detune" to 18.0, "sub" to 0.0, "noise" to 0.0, "cutoff" to 2800.0, "res" to 0.35, "envAmt" to 0.4, "attack" to 0.004, "decay" to 0.35, "sustain" to 0.4, "release" to 0.5, "glide" to 0.12)),
-        Preset("gusts", "Sine Whistle", mapOf("wave1" to 4.0, "wave2" to 4.0, "oscMix" to 0.0, "detune" to 0.0, "sub" to 0.0, "noise" to 0.05, "cutoff" to 9000.0, "res" to 0.0, "envAmt" to 0.0, "attack" to 0.05, "sustain" to 1.0, "release" to 0.3, "glide" to 0.15, "vibrato" to 0.3, "lfoRate" to 5.5)),
-        Preset("gusts", "Rubber Bass", mapOf("wave1" to 2.0, "wave2" to 3.0, "oscMix" to 0.3, "detune" to 4.0, "sub" to 0.9, "noise" to 0.0, "cutoff" to 320.0, "res" to 0.6, "envAmt" to 0.75, "attack" to 0.001, "decay" to 0.22, "sustain" to 0.3, "release" to 0.12, "fDecay" to 0.15, "fSustain" to 0.1, "glide" to 0.04)),
-        Preset("gusts", "Saw Stack", mapOf("wave1" to 1.0, "wave2" to 1.0, "oscMix" to 0.5, "detune" to 40.0, "sub" to 0.35, "noise" to 0.0, "cutoff" to 5200.0, "res" to 0.2, "envAmt" to 0.2, "attack" to 0.01, "decay" to 0.6, "sustain" to 0.8, "release" to 0.6, "reverb" to 0.3)),
-        Preset("gusts", "Night Choir", mapOf("wave1" to 3.0, "wave2" to 1.0, "oscMix" to 0.25, "detune" to 16.0, "sub" to 0.0, "noise" to 0.2, "noiseRes" to 0.9, "cutoff" to 1500.0, "res" to 0.4, "envAmt" to 0.1, "attack" to 1.2, "decay" to 1.0, "sustain" to 0.85, "release" to 2.5, "lfoRate" to 0.25, "lfoCut" to 0.2, "reverb" to 0.7)),
-        Preset("gusts", "Chip Lead", mapOf("wave1" to 2.0, "wave2" to 2.0, "oscMix" to 0.0, "detune" to 0.0, "sub" to 0.0, "noise" to 0.0, "cutoff" to 18000.0, "res" to 0.0, "envAmt" to 0.0, "attack" to 0.001, "decay" to 0.1, "sustain" to 0.9, "release" to 0.05, "vibrato" to 0.1, "lfoRate" to 7.0)),
-        Preset("gusts", "Weather Radio", mapOf("wave1" to 2.0, "wave2" to 4.0, "oscMix" to 0.5, "detune" to 25.0, "sub" to 0.1, "noise" to 0.6, "noiseRes" to 0.2, "cutoff" to 1100.0, "res" to 0.65, "envAmt" to 0.3, "decay" to 0.8, "sustain" to 0.6, "release" to 0.6, "lfoRate" to 9.0, "lfoCut" to 0.5)),
-        Preset("gusts", "Soft Keys", mapOf("wave1" to 3.0, "wave2" to 1.0, "oscMix" to 0.2, "detune" to 6.0, "sub" to 0.2, "noise" to 0.0, "cutoff" to 1600.0, "res" to 0.1, "envAmt" to 0.45, "attack" to 0.003, "decay" to 0.9, "sustain" to 0.25, "release" to 0.7, "keyTrack" to 0.8)),
-        Preset("gusts", "Wobble", mapOf("wave1" to 1.0, "wave2" to 2.0, "oscMix" to 0.5, "detune" to 8.0, "sub" to 0.6, "noise" to 0.0, "cutoff" to 500.0, "res" to 0.55, "envAmt" to 0.2, "attack" to 0.01, "sustain" to 0.9, "release" to 0.2, "lfoRate" to 3.0, "lfoCut" to 0.8)),
-        Preset("gusts", "Dust Devil", mapOf("wave1" to 1.0, "wave2" to 3.0, "oscMix" to 0.4, "detune" to 30.0, "sub" to 0.0, "noise" to 0.5, "noiseRes" to 0.95, "cutoff" to 3000.0, "res" to 0.7, "envAmt" to -0.5, "attack" to 0.4, "decay" to 1.5, "sustain" to 0.5, "release" to 1.2, "fAttack" to 1.0, "fDecay" to 2.0)),
-        Preset("gusts", "Sync Sweep", mapOf("wave1" to 1.0, "wave2" to 2.0, "oscMix" to 0.6, "detune" to 50.0, "sub" to 0.2, "noise" to 0.0, "cutoff" to 400.0, "res" to 0.7, "envAmt" to 0.9, "attack" to 0.005, "decay" to 0.6, "sustain" to 0.4, "release" to 0.4, "fAttack" to 0.3, "fDecay" to 1.2, "fSustain" to 0.1)),
-        Preset("gusts", "Calm Sea", mapOf("wave1" to 4.0, "wave2" to 3.0, "oscMix" to 0.5, "detune" to 8.0, "sub" to 0.25, "noise" to 0.15, "noiseRes" to 0.3, "cutoff" to 1200.0, "res" to 0.1, "envAmt" to 0.05, "attack" to 3.0, "decay" to 2.0, "sustain" to 1.0, "release" to 5.0, "lfoRate" to 0.08, "lfoCut" to 0.35, "reverb" to 0.75)),
-        Preset("gusts", "Stab", mapOf("wave1" to 1.0, "wave2" to 2.0, "oscMix" to 0.5, "detune" to 14.0, "sub" to 0.3, "noise" to 0.0, "cutoff" to 1800.0, "res" to 0.3, "envAmt" to 0.7, "attack" to 0.001, "decay" to 0.18, "sustain" to 0.0, "release" to 0.15, "fDecay" to 0.12, "fSustain" to 0.0)),
-        Preset("gusts", "Hyper Saw", mapOf("wave1" to 0.0, "wave2" to 0.0, "oscMix" to 0.5, "detune" to 22.0, "sub" to 0.35, "noise" to 0.0, "cutoff" to 3800.0, "res" to 0.2, "envAmt" to 0.35, "attack" to 0.01, "decay" to 0.6, "sustain" to 0.8, "release" to 0.5, "reverb" to 0.3)),
-        Preset("gusts", "Cold Glass", mapOf("character" to 1.0, "wave1" to 4.0, "wave2" to 3.0, "oscMix" to 0.4, "detune" to 4.0, "sub" to 0.2, "noise" to 0.0, "cutoff" to 6000.0, "res" to 0.15, "envAmt" to 0.2, "attack" to 0.005, "decay" to 1.4, "sustain" to 0.3, "release" to 1.2, "delayMix" to 0.25, "delayNote" to 5.0, "reverb" to 0.45)),
-        Preset("gusts", "Ring Bell", mapOf("wave1" to 4.0, "wave2" to 4.0, "ringMix" to 0.7, "ringRatio" to 2.76, "sub" to 0.0, "noise" to 0.0, "cutoff" to 7000.0, "envAmt" to 0.0, "attack" to 0.002, "decay" to 2.2, "sustain" to 0.0, "release" to 1.8, "reverb" to 0.5)),
-        Preset("gusts", "Echo Pluck", mapOf("wave1" to 1.0, "wave2" to 2.0, "oscMix" to 0.4, "cutoff" to 900.0, "res" to 0.35, "envAmt" to 0.7, "attack" to 0.001, "decay" to 0.25, "sustain" to 0.0, "release" to 0.25, "fDecay" to 0.2, "fSustain" to 0.0, "delayMix" to 0.45, "delayFb" to 0.55, "delayNote" to 5.0)),
-        Preset("gusts", "Binaural Drift", mapOf("binaural" to 1.0, "wave1" to 4.0, "wave2" to 3.0, "oscMix" to 0.3, "detune" to 3.0, "sub" to 0.2, "noise" to 0.05, "cutoff" to 1600.0, "attack" to 1.5, "decay" to 2.0, "sustain" to 0.9, "release" to 3.0,
-            "wave1R" to 4.0, "wave2R" to 3.0, "oscMixR" to 0.3, "detuneR" to 9.0, "subR" to 0.2, "noiseR" to 0.05, "cutoffR" to 1500.0, "attackR" to 1.8, "decayR" to 2.0, "sustainR" to 0.9, "releaseR" to 3.2, "phaseR" to 90.0, "lfoRateR" to 0.2, "reverb" to 0.6)),
-        Preset("gusts", "Split Wind", mapOf("binaural" to 1.0, "wave1" to 1.0, "wave2" to 1.0, "detune" to 12.0, "cutoff" to 1100.0, "res" to 0.4, "lfoRate" to 0.3, "lfoCut" to 0.5, "attack" to 0.4, "release" to 1.5,
-            "wave1R" to 2.0, "wave2R" to 2.0, "detuneR" to 7.0, "cutoffR" to 1800.0, "resR" to 0.3, "lfoRateR" to 0.45, "lfoCutR" to 0.5, "attackR" to 0.6, "releaseR" to 1.8, "delayMixR" to 0.3, "delayNoteR" to 7.0, "reverb" to 0.4)),
         Preset("reflections", "Underwater", mapOf("cutoff" to 700.0, "res" to 0.35, "attack" to 0.05, "release" to 1.0, "reverb" to 0.6, "vibrato" to 0.2)),
         Preset("reflections", "Backwards Tide", mapOf("reverse" to 1.0, "attack" to 0.4, "release" to 0.6, "reverb" to 0.5)),
         Preset("reflections", "Glacier", mapOf("stretch" to 1.0, "speed" to 0.25, "grain" to 0.2, "attack" to 1.5, "sustain" to 1.0, "release" to 4.0, "reverb" to 0.7, "cutoff" to 3500.0)),

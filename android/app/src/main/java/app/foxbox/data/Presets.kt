@@ -55,7 +55,8 @@ object Presets {
         // Only the params the preset names change (factory presets leave the XY pad and patterns alone).
         p.params.keys().forEach { k -> e.p.all[k]?.set(p.params.getDouble(k).toFloat()) }
         if (!p.factory) e.loadExtra(p.extra)
-        else if (e is app.foxbox.engines.Gusts) e.routes = arrayOfNulls(8)   // a factory sound starts with its cords coiled up
+        // a factory sound plugs in its own patch cords (most start with them coiled up)
+        else if (e is app.foxbox.engines.Gusts) { val a = p.extra.optJSONArray("cords"); e.routes = Array(8) { k -> a?.optString(k)?.takeIf { it.isNotEmpty() && e.canPlug(it) } } }
         // Hollows' factory sounds are its kits: all eight instruments and their names
         if (p.factory && e is app.foxbox.engines.Hollows) app.foxbox.engines.Hollows.KITS.indexOfFirst { it.first == p.name }.takeIf { it >= 0 }?.let { e.applyKit(it) }
         when (e) {
@@ -114,16 +115,18 @@ object Presets {
 
     // ------------------------------------------------------------------ factory sounds
 
-    private fun f(blockId: String, name: String, vararg values: Pair<String, Double>): Preset {
+    private fun f(blockId: String, name: String, vararg values: Pair<String, Double>, cords: Map<Int, String> = emptyMap()): Preset {
         val e = Audio.engine(blockId)
         val params = JSONObject().apply {
             e.p.all.values.filter { !it.id.startsWith("xy") && !it.id.startsWith("seq") && it.id != "padSeq" && it.id != "on" && it.id != "latch" && it.id != "padLatch" }.forEach { put(it.id, it.def.toDouble()) }
             values.forEach { (k, v) -> put(k, v) }
         }
-        return Preset(name, blockId, params, JSONObject().put("keep", true), factory = true)
+        val extra = JSONObject().put("keep", true)
+        if (cords.isNotEmpty()) extra.put("cords", org.json.JSONArray((0 until 8).map { cords[it] ?: "" }))
+        return Preset(name, blockId, params, extra, factory = true)
     }
 
     /** The factory sounds come from the shared list, so Android and iPhone have the same ones. */
     fun factory(blockId: String): List<Preset> =
-        app.foxbox.session.FactoryPresets.forBlock(blockId).map { p -> f(blockId, p.name, *p.values.map { it.key to it.value }.toTypedArray()) }
+        app.foxbox.session.FactoryPresets.forBlock(blockId).map { p -> f(blockId, p.name, *p.values.map { it.key to it.value }.toTypedArray(), cords = p.cords) }
 }
