@@ -796,7 +796,7 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
         faderTop = top + Px.dp(6f); faderH = fh - Px.dp(12f)
         // pan (a flower's bloom: how much of its effect), horizontal, underneath
         val pw = maxOf(hit.r - hit.l, Px.dp(110f)); val pl = (hit.cx - pw / 2).coerceIn(Px.dp(8f), w - pw - Px.dp(8f))
-        var pt = hit.b + Px.dp(if (isFlower) 30f else 8f)
+        var pt = hit.b + Px.dp(if (isFlower) 50f else 8f)   // a flower's clears its name tag, bloom's label included
         if (pt + Px.dp(24f) > h - Px.dp(4f)) pt = hit.t - Px.dp(32f)
         ClipField.box(c, pl, pt, pl + pw, pt + Px.dp(24f), 1f, white)
         c.fill(pl + Px.dp(12f), pt + Px.dp(11f), pl + pw - Px.dp(12f), pt + Px.dp(13f), 0xFF3A3A3A.toInt())
