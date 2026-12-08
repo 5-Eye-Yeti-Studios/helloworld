@@ -146,7 +146,8 @@ class Gusts : Engine("gusts", "Gusts") {
         val offs = FloatArray(targets.size)
         override val active get() = s[0].active() || s[1].active()
     }
-    private val pool = VoicePool(10) { NV() }
+    /** 8 notes at once (in Binaural each note is a left and a right voice: 16 voices). */
+    private val pool = VoicePool(MAX_NOTES) { NV() }
     private val rng = Rng(77)
     private var lastFreq = 0f
     /** Modulation of settings that belong to the whole side (delay, reverb), from the newest voice and the LFOs. */
@@ -162,10 +163,13 @@ class Gusts : Engine("gusts", "Gusts") {
             if (!sv.on) { sv.tail.kill(); continue }
             sv.target = target
             sv.freq = if (sd.glide.value > 0f && lastFreq > 0f) lastFreq else target
-            // the Phase knob sets where every oscillator starts (in binaural, left against right)
-            val ph = v(sd.phase) / 360f
-            sv.ph1 = ph; sv.ph2 = ph; sv.subPh = ph * 0.5f; sv.ringPh = 0f
-            for (j in 0 until SUPER) { sv.sup1[j] = (ph + j * 0.137f) % 1f; sv.sup2[j] = (ph + j * 0.291f) % 1f }
+            // the Phase knob sets where every oscillator starts (in binaural, left against right). A voice that's
+            // still sounding keeps running: jumping its waveform mid-sound would click.
+            if (!sv.tail.active || sv.tail.amp.level < 0.002f) {
+                val ph = v(sd.phase) / 360f
+                sv.ph1 = ph; sv.ph2 = ph; sv.subPh = ph * 0.5f; sv.ringPh = 0f
+                for (j in 0 until SUPER) { sv.sup1[j] = (ph + j * 0.137f) % 1f; sv.sup2[j] = (ph + j * 0.291f) % 1f }
+            }
             sv.tail.start(sd.env, xy)
             sv.menv.attack = v(sd.mAttack); sv.menv.decay = v(sd.mDecay); sv.menv.sustain = v(sd.mSustain); sv.menv.release = v(sd.mRelease)
             sv.menv.gateOn()
@@ -194,7 +198,6 @@ class Gusts : Engine("gusts", "Gusts") {
         val o = offs[i]
         return if (o == 0f) base else q.valueAt(q.normOf(base) + o)
     }
-    private fun ti(q: Param) = targetIndex[q.id] ?: 0
 
     private fun lfo2(sd: Side, ph: Float): Float = when (sd.lfo2Shape.index) {
         0 -> sin(TAU * ph)
@@ -275,38 +278,39 @@ class Gusts : Engine("gusts", "Gusts") {
                 val sv = vo.s[k]
                 if (!sv.active()) continue
                 val sd = sides[k]
+                val b0 = k * sd.targets.size
                 val out = sd.buf
                 val w1 = sd.wave1.index; val w2 = sd.wave2.index
                 val warm = sd.character.index == 0
                 val gl = if (sd.glide.value > 0f) exp(-16f / (maxOf(0.001f, v(sd.glide)) * SRF * 0.3f)) else 0f
                 if (warm) sv.warmLp.set(7500f)
                 var mix = 0f; var dt = 1f; var spread = 0f; var subL = 0f; var nz = 0f; var ringMix = 0f; var ringR = 1f; var po = 0f
-                var lc = 0f; var lfoNow = 0f
+                var lc = 0f; var lfoNow = 0f; var inc = 0f
                 for (i in 0 until n) {
                     if (i and 15 == 0) {
                         sampleLfos(i)
                         modulate(vo.offs, vo, l1, l2)
                         val o = vo.offs
-                        mix = mv(sd.oscMix, o, ti(sd.oscMix))
-                        val det = mv(sd.detune, o, ti(sd.detune))
+                        mix = mv(sd.oscMix, o, b0 + T_OSCMIX)
+                        val det = mv(sd.detune, o, b0 + T_DETUNE)
                         dt = semis(det / 100f); spread = 0.15f + det / 50f * 0.85f
-                        subL = mv(sd.sub, o, ti(sd.sub)) * 0.6f
-                        val nres = mv(sd.noiseRes, o, ti(sd.noiseRes))
-                        nz = mv(sd.noise, o, ti(sd.noise)) * (1f + nres * 3f)
-                        ringMix = mv(sd.ringMix, o, ti(sd.ringMix)); ringR = mv(sd.ringRatio, o, ti(sd.ringRatio))
+                        subL = mv(sd.sub, o, b0 + T_SUB) * 0.6f
+                        val nres = mv(sd.noiseRes, o, b0 + T_NOISERES)
+                        nz = mv(sd.noise, o, b0 + T_NOISE) * (1f + nres * 3f)
+                        ringMix = mv(sd.ringMix, o, b0 + T_RINGMIX); ringR = mv(sd.ringRatio, o, b0 + T_RINGRATIO)
                         // a cord into Phase sweeps the oscillators' phase as it plays
-                        po = (mv(sd.phase, o, ti(sd.phase)) - v(sd.phase)) / 360f
+                        po = (mv(sd.phase, o, b0 + T_PHASE) - v(sd.phase)) / 360f
                         lc = v(sd.lfoCut); lfoNow = l1[k]
                         sv.freq = sv.target + (sv.freq - sv.target) * gl
                         if (warm) { sv.driftV = sv.driftV * 0.98f + rng.bi() * 0.02f; sv.drift = (sv.drift + sv.driftV * 0.02f).coerceIn(-1f, 1f) } else sv.drift = 0f
                         val e = sd.env
-                        sv.tail.updateRaw(mv(e.cutoff, o, ti(e.cutoff)), mv(e.res, o, ti(e.res)), mv(e.envAmt, o, ti(e.envAmt)), v(e.keyTrack),
+                        sv.tail.updateRaw(mv(e.cutoff, o, b0 + T_CUTOFF), mv(e.res, o, b0 + T_RES), mv(e.envAmt, o, b0 + T_ENVAMT), v(e.keyTrack),
                             vo.note, vo.pressure * 1.5f + (vo.slide - 0.5f) * 3f + lfoNow * lc * 2f)
                         sv.bp.set(sv.freq * 2f, 0.3f + nres * 0.65f)
+                        // pitch (glide, bend, warm drift, vibrato) changes at control rate: no costly power per sample
+                        inc = sv.freq * semis(vo.bend + bend + sv.drift * 0.06f) * (1f + lfoNow * vib0) / SRF
                     }
                     sv.menv.next()
-                    val f = sv.freq * semis(vo.bend + bend + sv.drift * 0.06f) * (1f + lfoNow * vib0)
-                    val inc = f / SRF
                     val d1 = (inc * dt).coerceIn(1e-6f, 0.5f); val d2 = (inc / dt).coerceIn(1e-6f, 0.5f)
                     var t1 = sv.ph1 + po; t1 -= floor(t1)
                     var t2 = sv.ph2 + po; t2 -= floor(t2)
@@ -317,13 +321,13 @@ class Gusts : Engine("gusts", "Gusts") {
                     var o = a * (1f - mix) + b * mix
                     if (ringMix > 0f) {
                         sv.ringPh += inc * ringR; if (sv.ringPh >= 1f) sv.ringPh -= floor(sv.ringPh)
-                        o = o * (1f - ringMix) + o * sin(TAU * sv.ringPh) * ringMix * 1.4f
+                        o = o * (1f - ringMix) + o * fastSin(sv.ringPh) * ringMix * 1.4f
                     }
                     sv.subPh += inc * 0.5f; if (sv.subPh >= 1f) sv.subPh -= 1f
                     sv.bp.process(rng.bi())
-                    var x = o * 0.5f + sin(TAU * (sv.subPh + po * 0.5f)) * subL + sv.bp.band * nz
+                    var x = o * 0.5f + fastSin(sv.subPh + po * 0.5f) * subL + sv.bp.band * nz
                     // Warm: rounded top and a soft drive into the filter; Cold: exact and clean
-                    x = if (warm) tanh(sv.warmLp.process(x) * 1.5f) * 0.75f else x
+                    x = if (warm) softClip(sv.warmLp.process(x) * 1.5f) * 0.75f else x
                     out[i] += sv.tail.process(x) * vo.vel * 0.32f * (1f + vo.pressure * 0.5f)
                 }
             }
@@ -331,15 +335,16 @@ class Gusts : Engine("gusts", "Gusts") {
         // each side's delay, then left / right (binaural) or the first side in the middle
         val bpm = maxOf(20f, Core.transport.bpm)
         for (k in 0..1) {
-            if (k == 1 && !bin) { sides[1].delay.clear(); continue }
+            if (k == 1 && !bin) { if (sides[1].delayTime > 0f) { sides[1].delay.clear(); sides[1].delayTime = 0f }; continue }
             val sd = sides[k]; val o = blockOffs
-            val mixD = mv(sd.delayMix, o, ti(sd.delayMix))
+            val b0 = k * sd.targets.size
+            val mixD = mv(sd.delayMix, o, b0 + T_DELAYMIX)
             val buf = sd.buf
             if (mixD > 0.001f || sd.delayTime > 0f) {
-                val fb = mv(sd.delayFb, o, ti(sd.delayFb))
-                sd.tone.set(mv(sd.delayTone, o, ti(sd.delayTone)))
+                val fb = mv(sd.delayFb, o, b0 + T_DELAYFB)
+                sd.tone.set(mv(sd.delayTone, o, b0 + T_DELAYTONE))
                 val want = if (sd.delaySync.index == 0) SRF * 60f / bpm * NOTE_BEATS[sd.delayNote.index.coerceIn(0, NOTE_BEATS.size - 1)]
-                    else mv(sd.delayMs, o, ti(sd.delayMs)) / 1000f * SRF
+                    else mv(sd.delayMs, o, b0 + T_DELAYMS) / 1000f * SRF
                 val target = want.coerceIn(16f, SRF * 2f)
                 if (sd.delayTime <= 0f) sd.delayTime = target
                 for (i in 0 until n) {
@@ -364,7 +369,25 @@ class Gusts : Engine("gusts", "Gusts") {
         activeVoices = count
     }
 
+    /** Sine of a phase in turns (0..1, wraps), to about 0.1%: cheap enough for every voice's sub and ring. */
+    private fun fastSin(ph: Float): Float {
+        var t = ph - floor(ph)
+        val x = if (t < 0.5f) t * 2f else (t - 0.5f) * 2f        // half a turn, 0..1
+        val y = 4f * x * (1f - x)
+        val s = y * (0.775f + 0.225f * y)
+        return if (t < 0.5f) s else -s
+    }
+    /** A smooth saturation curve (close to tanh, much cheaper). */
+    private fun softClip(x: Float): Float { val c = x.coerceIn(-3f, 3f); return c * (27f + c * c) / (27f + 9f * c * c) }
+
     companion object {
+        /** The most notes Gusts plays at once. */
+        const val MAX_NOTES = 8
+        // where each setting sits in a side's cord targets (see Side.targets)
+        private const val T_OSCMIX = 0; private const val T_DETUNE = 1; private const val T_SUB = 2; private const val T_NOISE = 3
+        private const val T_NOISERES = 4; private const val T_PHASE = 5; private const val T_RINGMIX = 6; private const val T_RINGRATIO = 7
+        private const val T_CUTOFF = 8; private const val T_RES = 9; private const val T_ENVAMT = 10
+        private const val T_DELAYMIX = 17; private const val T_DELAYFB = 18; private const val T_DELAYMS = 19; private const val T_DELAYTONE = 20
         private const val SUPER = 5
         private val SPREAD = floatArrayOf(0f, -0.011f, 0.011f, -0.023f, 0.023f)
         val NOTE_NAMES = listOf("1/32", "1/16", "1/16 dot", "1/8 trip", "1/8", "1/8 dot", "1/4", "1/4 dot", "1/2", "1 bar")
