@@ -44,6 +44,12 @@ class Arrangement {
     val armed = mutableSetOf<String>()
     /** The audio tracks added to the Fire Escape (0..2): only these get lanes. */
     val tracks = mutableSetOf<Int>()
+    /** Which flower's bus each lane plays through (lane id → flower id); the master never does. */
+    val flowerBus = mutableMapOf<String, String>()
+    /** Flower automation: "flowerId/param" (bloom, grow, mute, solo) → its points, in tick order. */
+    val auto = mutableMapOf<String, MutableList<AutoPoint>>()
+    /** Whether the automation plays. */
+    var autoOn = true
 
     val lengthTicks get() = items.maxOfOrNull { it.end } ?: 0
 
@@ -53,11 +59,19 @@ class Arrangement {
         put("muted", JSONArray().apply { muted.forEach { put(it) } })
         put("armed", JSONArray().apply { armed.forEach { put(it) } })
         put("tracks", JSONArray().apply { tracks.forEach { put(it) } })
+        put("bus", JSONObject().apply { flowerBus.forEach { (k, v) -> put(k, v) } })
+        put("auto", JSONObject().apply { auto.forEach { (k, pts) -> put(k, JSONArray().apply { pts.forEach { put(it.tick); put(it.value.toDouble()) } }) } })
+        put("autoOn", autoOn)
     }
 
     fun load(o: JSONObject?) {
-        items.clear(); muted.clear(); armed.clear(); tracks.clear()
+        items.clear(); muted.clear(); armed.clear(); tracks.clear(); flowerBus.clear(); auto.clear(); autoOn = true
         if (o == null) { loopOn = false; loopStart = 0; loopEnd = Ticks.BAR * 4; snap = 3; playhead = 0; return }
+        o.optJSONObject("bus")?.let { b -> for (k in b.keys()) flowerBus[k] = b.getString(k) }
+        o.optJSONObject("auto")?.let { b ->
+            for (k in b.keys()) { val a = b.getJSONArray(k); val pts = ArrayList<AutoPoint>(); var i = 0; while (i + 1 < a.length()) { pts += AutoPoint(a.getInt(i), a.getDouble(i + 1).toFloat()); i += 2 }; if (pts.isNotEmpty()) auto[k] = pts }
+        }
+        autoOn = o.optBoolean("autoOn", true)
         o.optJSONArray("items")?.let { a -> for (i in 0 until a.length()) items += ArrItem.fromJson(a.getJSONObject(i)) }
         loopOn = o.optBoolean("loopOn"); loopStart = o.optInt("loopStart"); loopEnd = o.optInt("loopEnd", Ticks.BAR * 4)
         snap = o.optInt("snap", 3); playhead = o.optInt("playhead")
@@ -74,6 +88,29 @@ class Arrangement {
         fun snapTo(t: Int, snap: Int): Int {
             val g = SNAP_TICKS[snap.coerceIn(0, 3)]
             return if (g <= 1) t else Math.round(t / g.toFloat()) * g
+        }
+    }
+}
+
+/** One point of flower automation: from `tick`, the value (faders 0..1, mute and solo 0 or 1). */
+class AutoPoint(val tick: Int, val value: Float)
+
+/**
+ * Plays flower automation on the audio thread: each lane sets its flower's
+ * bloom or grow (gliding between points) or mute or solo (switching at them).
+ * An immutable snapshot, rebuilt whenever the automation changes.
+ */
+class FlowerAutoPlayer(private val lanes: Array<Lane>) {
+    class Lane(val set: (Float) -> Unit, val step: Boolean, val ticks: IntArray, val values: FloatArray)
+    fun apply(t: Double) {
+        for (l in lanes) {
+            val n = l.ticks.size
+            if (n == 0) continue
+            var i = 0
+            while (i + 1 < n && l.ticks[i + 1] <= t) i++
+            val v = if (l.step || i + 1 >= n || t <= l.ticks[i]) l.values[i]
+            else { val a = l.ticks[i]; val b = l.ticks[i + 1]; val k = ((t - a) / maxOf(1, b - a)).toFloat().coerceIn(0f, 1f); l.values[i] + (l.values[i + 1] - l.values[i]) * k }
+            l.set(v)
         }
     }
 }

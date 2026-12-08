@@ -61,7 +61,7 @@ class LaunchModel(
 object ClipField {
     const val K_CLIP = 0; const val K_TAKE = 1; const val K_FLOWER = 2; const val K_ARM = 3
     const val K_PLAY = 4; const val K_STOP = 5; const val K_REC = 6; const val K_BACK = 7; const val K_INPUT = 8; const val K_ARRANGER = 18
-    const val K_SHUFFLE = 9; const val K_POEM = 10; const val K_MASTER = 11; const val K_MASTER_ARM = 12; const val K_PEAK = 13; const val K_MON = 14; const val K_FX = 15; const val K_FADER = 16; const val K_CLICK = 17
+    const val K_SHUFFLE = 9; const val K_POEM = 10; const val K_MASTER = 11; const val K_MASTER_ARM = 12; const val K_PEAK = 13; const val K_MON = 14; const val K_FX = 15; const val K_FADER = 16; const val K_CLICK = 17; const val K_SCENE = 19
     const val POEM_ID = "poem-stone"
     /** Daisy-chain tracer colours: red, yellow, blue. */
     val CHAIN = intArrayOf(0xFFE0533F.toInt(), 0xFFF0C23B.toInt(), 0xFF4A8FD8.toInt())
@@ -183,7 +183,7 @@ object ClipField {
         val topH = Px.dp(40f)
         var x = pad
         // on narrow screens the buttons shrink together so they never run under the radio/notebook keys
-        val fit = minOf(1f, (w - pad * 2 - TopKeys.WIDTH - NoodlerKey.WIDTH) / Px.dp(690f))
+        val fit = minOf(1f, (w - pad * 2 - TopKeys.WIDTH - NoodlerKey.WIDTH) / Px.dp(806f))
         fun top(id: String, kind: Int, text: String, wd0: Float, color: Int, lit: Boolean = false) {
             val wd = wd0 * fit
             box(c, x, pad, x + wd, pad + topH, 1f, if (lit) color else EDGE)
@@ -201,6 +201,8 @@ object ClipField {
         val recLit = m.audioRec == Transport.Rec.RECORDING || ((m.audioRec == Transport.Rec.ARMED || m.armedAny) && blink)
         top("rec", K_REC, if (m.audioRec == Transport.Rec.ARMED) "● ${m.beat}" else "● Rec", Px.dp(92f), REC, recLit)
         top("shuffle", K_SHUFFLE, "⤨ Shuffle", Px.dp(106f), WHITE)
+        // the scene playing (or queued) laid at the end of the song in the Arranger
+        top("scene", K_SCENE, "Scene → Song", Px.dp(110f), WHITE)
         val sr = w - pad - TopKeys.WIDTH - NoodlerKey.WIDTH   // the top right corner holds the Noodler, radio and notebook keys
         // the status line, only where it can be read: on two lines if need be, else a shorter form, else not at all
         val status = if (m.taping) "● Mixing down to tape  ·  ${m.status}" else m.status
@@ -587,7 +589,8 @@ object ClipField {
  *    Playing clips sparkle; the countdown to the next scene is on the stone.
  *  - Hold a clip, take or flower to pick it up: drag it anywhere (it stays
  *    there), or onto R.I.P. to lay it to rest. Let go and its mixer opens
- *    (volume, pan, rename; bloom for a flower).
+ *    (volume, pan, rename; for a flower, grow is its bus's volume
+ *    and bloom how much of its effect).
  *  - ▶ Play starts the queued clips (when the current loop comes round),
  *    ■ Stop stops, ● Rec counts in two bars and records the armed tracks.
  *  - The mixer: arm and pick the input for each track; the master fader sets
@@ -775,8 +778,9 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
         val hit = hits.firstOrNull { it.id == id && (it.kind == ClipField.K_CLIP || it.kind == ClipField.K_TAKE || it.kind == ClipField.K_FLOWER) } ?: return
         val isFlower = hit.kind == ClipField.K_FLOWER
         val white = 0xFFFFFFFF.toInt()
-        // volume (or bloom), vertical, to the right
-        val value = if (isFlower) Studio.project.flowers.firstOrNull { it.id == id }?.bloom ?: 0f else Studio.volumeOf(id)
+        // volume (a flower's grow: its bus's volume), vertical, to the right
+        val fl = if (isFlower) Studio.project.flowers.firstOrNull { it.id == id } else null
+        val value = if (fl != null) fl.grow else Studio.volumeOf(id)
         val fh = Px.dp(90f)
         var fx = hit.r + Px.dp(6f)
         if (fx > w - Px.dp(30f)) fx = hit.l - Px.dp(28f)
@@ -784,28 +788,36 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
         ClipField.box(c, fx - Px.dp(4f), top - Px.dp(6f), fx + Px.dp(22f), top + fh + Px.dp(6f), 1f, white)
         c.fill(fx + Px.dp(7f), top + Px.dp(6f), fx + Px.dp(11f), top + fh - Px.dp(6f), 0xFF3A3A3A.toInt())
         val ky = top + fh - Px.dp(6f) - value * (fh - Px.dp(12f))
-        c.fill(fx + Px.dp(7f), ky, fx + Px.dp(11f), top + fh - Px.dp(6f), if (isFlower) Pal.ROSE else Pal.AQUA)
+        c.fill(fx + Px.dp(7f), ky, fx + Px.dp(11f), top + fh - Px.dp(6f), if (isFlower) Pal.GREEN else Pal.AQUA)
         c.fill(fx - Px.dp(1f), ky - Px.dp(4f), fx + Px.dp(19f), ky + Px.dp(4f), white)
         ClipField.box(c, fx - Px.dp(8f), top - Px.dp(24f), fx + Px.dp(26f), top - Px.dp(9f), 1f)
-        small.color = white; c.textCentered(if (isFlower) "bloom" else "vol", fx + Px.dp(9f), top - Px.dp(16f), small)
+        small.color = white; c.textCentered(if (isFlower) "grow" else "vol", fx + Px.dp(9f), top - Px.dp(16f), small)
         fader[0] = fx - Px.dp(14f); fader[1] = top - Px.dp(14f); fader[2] = fx + Px.dp(32f); fader[3] = top + fh + Px.dp(14f)
         faderTop = top + Px.dp(6f); faderH = fh - Px.dp(12f)
-        if (isFlower) return
-        // pan, horizontal, underneath
+        // pan (a flower's bloom: how much of its effect), horizontal, underneath
         val pw = maxOf(hit.r - hit.l, Px.dp(110f)); val pl = (hit.cx - pw / 2).coerceIn(Px.dp(8f), w - pw - Px.dp(8f))
-        var pt = hit.b + Px.dp(8f)
+        var pt = hit.b + Px.dp(if (isFlower) 30f else 8f)
         if (pt + Px.dp(24f) > h - Px.dp(4f)) pt = hit.t - Px.dp(32f)
         ClipField.box(c, pl, pt, pl + pw, pt + Px.dp(24f), 1f, white)
         c.fill(pl + Px.dp(12f), pt + Px.dp(11f), pl + pw - Px.dp(12f), pt + Px.dp(13f), 0xFF3A3A3A.toInt())
-        c.fill(pl + pw / 2 - Px.dp(0.5f), pt + Px.dp(6f), pl + pw / 2 + Px.dp(0.5f), pt + Px.dp(18f), 0xFF6A6A6A.toInt())
-        val pan = Studio.panOf(id)
-        val kx = pl + Px.dp(12f) + (pan + 1f) / 2f * (pw - Px.dp(24f))
-        c.fill(kx - Px.dp(4f), pt + Px.dp(5f), kx + Px.dp(4f), pt + Px.dp(19f), white)
-        small.textSize = Px.dp(8f); small.color = 0xFFA8A8A8.toInt()
-        c.textCentered("L", pl + Px.dp(6f), pt + Px.dp(12f), small); c.textCentered("R", pl + pw - Px.dp(6f), pt + Px.dp(12f), small)
+        if (fl != null) {
+            c.fill(pl + Px.dp(12f), pt + Px.dp(11f), pl + Px.dp(12f) + fl.bloom * (pw - Px.dp(24f)), pt + Px.dp(13f), Pal.ROSE)
+            val kx = pl + Px.dp(12f) + fl.bloom * (pw - Px.dp(24f))
+            c.fill(kx - Px.dp(4f), pt + Px.dp(5f), kx + Px.dp(4f), pt + Px.dp(19f), white)
+            small.textSize = Px.dp(8f); small.color = 0xFFA8A8A8.toInt()
+            c.textCentered("bloom", pl + pw / 2, pt - Px.dp(3f), small)
+        } else {
+            c.fill(pl + pw / 2 - Px.dp(0.5f), pt + Px.dp(6f), pl + pw / 2 + Px.dp(0.5f), pt + Px.dp(18f), 0xFF6A6A6A.toInt())
+            val pan = Studio.panOf(id)
+            val kx = pl + Px.dp(12f) + (pan + 1f) / 2f * (pw - Px.dp(24f))
+            c.fill(kx - Px.dp(4f), pt + Px.dp(5f), kx + Px.dp(4f), pt + Px.dp(19f), white)
+            small.textSize = Px.dp(8f); small.color = 0xFFA8A8A8.toInt()
+            c.textCentered("L", pl + Px.dp(6f), pt + Px.dp(12f), small); c.textCentered("R", pl + pw - Px.dp(6f), pt + Px.dp(12f), small)
+        }
         small.textSize = Px.dp(10f)
         panBox[0] = pl; panBox[1] = pt - Px.dp(6f); panBox[2] = pl + pw; panBox[3] = pt + Px.dp(30f)
         panL = pl + Px.dp(12f); panW = pw - Px.dp(24f)
+        if (isFlower) return
         // rename, above
         val rw = Px.dp(76f); val rl = (hit.cx - rw / 2).coerceIn(Px.dp(8f), w - rw - Px.dp(8f))
         var rt = hit.t - Px.dp(28f)
@@ -926,12 +938,16 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
         val v = ((fl[3] - y) / (fl[3] - fl[1]).coerceAtLeast(1f)).coerceIn(0f, 1f)
         if (dragLane == 3) Studio.setAudioMaster(v) else Studio.setTrackLevel(dragLane, v)
     }
-    private fun setPan(x: Float) { selected?.let { Studio.setPan(it, ((x - panL) / panW) * 2f - 1f) } }
+    private fun setPan(x: Float) {
+        val id = selected ?: return
+        val f = Studio.project.flowers.firstOrNull { it.id == id }
+        if (f != null) Studio.setBloom(f, (x - panL) / panW) else Studio.setPan(id, ((x - panL) / panW) * 2f - 1f)
+    }
     private fun setFader(y: Float) {
         val id = selected ?: return
         val v = (1f - (y - faderTop) / faderH).coerceIn(0f, 1f)
         val f = Studio.project.flowers.firstOrNull { it.id == id }
-        if (f != null) Studio.setBloom(f, v) else Studio.setVolume(id, v)
+        if (f != null) Studio.setGrow(f, v) else Studio.setVolume(id, v)
     }
 
     private fun tap(hh: ClipField.Hit?) {
@@ -944,6 +960,11 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
             ClipField.K_CLICK -> Studio.setMetronome(!Audio.transport.metronome)
             ClipField.K_REC -> Studio.recordAudio()
             ClipField.K_SHUFFLE -> { selected = null; Studio.shuffleLayout() }
+            ClipField.K_SCENE -> {
+                val ids = Studio.clibbinsClips.map { it.id } + Studio.clibbinsTakes.map { it.id }
+                val playing = ids.filter { Studio.isPlaying(it) }
+                app.foxbox.FireEscape.addScene(if (playing.isNotEmpty()) playing else ids.filter { Studio.isQueued(it) })
+            }
             ClipField.K_POEM -> { poem = Poems.random(); poemAt = System.currentTimeMillis() }
             ClipField.K_ARM -> Studio.toggleArm(hh.id.toInt())
             ClipField.K_INPUT -> host.channelInput(hh.id.toInt())
@@ -964,7 +985,7 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
                     return
                 }
                 lastTapId = hh.id; lastTapAt = now
-                // single tap: a clip mutes / unmutes; a flower shows its bloom
+                // single tap: a clip mutes / unmutes; a flower shows its grow and bloom
                 val single = Runnable { pendingTap = null; if (hh.kind == ClipField.K_FLOWER) selected = hh.id else { if (selected != hh.id) selected = null; Studio.toggleMute(hh.id) } }
                 pendingTap = single
                 postDelayed(single, 260)

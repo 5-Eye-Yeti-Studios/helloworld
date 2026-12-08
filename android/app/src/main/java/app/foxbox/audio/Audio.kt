@@ -81,7 +81,7 @@ object Audio {
     private val keyLive = BooleanArray(laneIds.size)
     /** Rests each lane's inserts, each audio track's chain and each daisy chain's flower while they're silent. */
     private val laneGate = Array(laneIds.size) { IdleGate() }
-    private val chainGate = Array(3) { IdleGate() }
+    private val chainGate = Array(app.foxbox.fx.FlowerRack.BUSES) { IdleGate() }
     private val trackIdleNow = BooleanArray(3)
 
     @Volatile var masterVolume = 0.7f
@@ -119,7 +119,7 @@ object Audio {
         }
     }
 
-    private val chL = Array(3) { FloatArray(BLOCK) }; private val chR = Array(3) { FloatArray(BLOCK) }
+    private val chL = Array(app.foxbox.fx.FlowerRack.BUSES) { FloatArray(BLOCK) }; private val chR = Array(app.foxbox.fx.FlowerRack.BUSES) { FloatArray(BLOCK) }
     private val audioBus = Array(3) { FloatArray(BLOCK) }
     /** Level of each audio channel (the biplanes). */
     val channelLevel = floatArrayOf(0.9f, 0.9f, 0.9f)
@@ -160,9 +160,12 @@ object Audio {
         while (true) (queue.poll() ?: break).run()
         transport.process(n)
         mixL.fill(0f); mixR.fill(0f); revL.fill(0f); revR.fill(0f)
-        for (k in 0 until 3) { chL[k].fill(0f, 0, n); chR[k].fill(0f, 0, n) }
+        for (k in chL.indices) { chL[k].fill(0f, 0, n); chR[k].fill(0f, 0, n) }
         val rack = flowers
         val chains = rack.chains
+        rack.startBlock()
+        val direct = rack.directGain
+        val nb = minOf(chains.size, chL.size)
         val routes = rack.blockRoute
         val act = active
         val E = engines.size
@@ -222,13 +225,15 @@ object Audio {
                 val g = laneGate[idx]
                 if (fx.wraith.on.on || !g.skip(eL, eR, n)) { fx.process(eL, eR, n, keyFor(fx.compKey), keyFor(fx.bandKey), bpm, tk, mask); g.after(eL, eR, n) }
             } else fx.wraith.idle()
-            val v = e.v(e.volume); val s = e.v(e.reverb) * v
+            val v = e.v(e.volume); val s0 = e.v(e.reverb) * v
             // Blocks tied to a daisy chain go through that chain's flower.
             val c = routes[e.id] ?: -1
-            val dl = if (c >= 0 && chains[c] != null) chL[c] else mixL
-            val dr = if (c >= 0 && chains[c] != null) chR[c] else mixR
+            val bussed = c in 0 until nb && chains[c] != null
+            val dl = if (bussed) chL[c] else mixL
+            val dr = if (bussed) chR[c] else mixR
             val pn = (e.livePan + fx.pan.value).coerceIn(-1f, 1f)
-            val mv = if (laneMuted[idx]) 0f else v
+            val mv = if (laneMuted[idx]) 0f else v * (if (bussed) 1f else direct)
+            val s = s0 * (if (bussed) rack.busGain(c) else direct)
             val pl = mv * minOf(1f, 1f - pn); val pr = mv * minOf(1f, 1f + pn)
             var pk = e.meter * 0.985f
             for (i in 0 until n) {
@@ -242,7 +247,7 @@ object Audio {
         val tw = rack.twins
         for (k in tw.indices) {
             val twin = tw[k]; val c = twin.chain
-            if (c < 0 || c >= 3 || chains[c] == null) continue
+            if (c < 0 || c >= nb || chains[c] == null) continue
             val src = twin.src; val e = twin.engine
             val idx = engineIndex[src] ?: continue
             // a block taken out of the studio takes its twins' sound with it
@@ -274,20 +279,24 @@ object Audio {
                 laneGate[E + ch].after(bl, br, n)
             } else if (!fx.active) fx.wraith.idle()
             val c = rack.channelRoute[ch]
-            val g = if (laneMuted[E + ch]) 0f else channelLevel[ch]
+            val g0 = if (laneMuted[E + ch]) 0f else channelLevel[ch]
             val tp = fx.pan.value
             if (tp != 0f) { val gl = minOf(1f, 1f - tp); val gr = minOf(1f, 1f + tp); for (i in 0 until n) { bl[i] *= gl; br[i] *= gr } }
-            val dl = if (c >= 0 && chains[c] != null) chL[c] else mixL
-            val dr = if (c >= 0 && chains[c] != null) chR[c] else mixR
+            val bussed = c in 0 until nb && chains[c] != null
+            val dl = if (bussed) chL[c] else mixL
+            val dr = if (bussed) chR[c] else mixR
+            val g = g0 * (if (bussed) 1f else direct)
             var pk = channelPeak[ch] * 0.95f
             for (i in 0 until n) { val l = bl[i] * g; val r = br[i] * g; dl[i] += l; dr[i] += r; pk = max(pk, max(abs(l), abs(r))) }
             channelPeak[ch] = pk
         }
-        for (k in 0 until 3) if (chains[k] != null) {
+        for (k in 0 until nb) if (chains[k] != null) {
             val l = chL[k]; val r = chR[k]
             val g = chainGate[k]
             if (!g.skip(l, r, n)) { rack.processChain(k, l, r, n); g.after(l, r, n) }
-            for (i in 0 until n) { mixL[i] += l[i]; mixR[i] += r[i] }
+            // the flower's grow is its bus's volume (silent when muted, or another bus is soloed)
+            val bg = rack.busGain(k)
+            for (i in 0 until n) { mixL[i] += l[i] * bg; mixR[i] += r[i] * bg }
         }
         reverbFx.process(revL, revR, mixL, mixR, n)
         preview.render(mixL, mixR, n)

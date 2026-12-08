@@ -47,7 +47,7 @@ import app.foxbox.ui.SnesDialog
 import app.foxbox.ui.Snes
 
 /** One activity, three screens: projects → studio ⇄ Clibbins. */
-class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui.FireHost {
+class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui.FireHost, app.foxbox.ui.TutorialDialog.Stage {
     private lateinit var midi: MidiInput
     private var screen = 0 // 0 projects, 1 studio, 2 Clibbins, 3 the Fire Escape
     private var fireScreen: app.foxbox.ui.FireEscapeScreen? = null
@@ -496,6 +496,25 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         fireScreen = null
         showClibbins()
     }
+
+    // ------------------------------------------------------------------ the tour shows the screens it explains
+
+    private var tourForge: app.foxbox.ui.NoodleForge? = null
+    override fun tourScreen(which: String) {
+        if (!projectOpen) return
+        if (which.startsWith("forge:")) {
+            val f = tourForge ?: app.foxbox.ui.NoodleForge(this, tour = true).also { tourForge = it; it.show() }
+            f.demo(which.removePrefix("forge:"))
+            return
+        }
+        tourForge?.let { it.dismiss(); tourForge = null }
+        when (which) {
+            "studio" -> when (screen) { 3 -> leaveFireEscape(); 2 -> showStudio() }
+            "clips" -> when (screen) { 3 -> arrangerToLauncher(); 1 -> showClibbins() }
+            "arrange" -> if (screen != 3) showFireEscape()
+        }
+    }
+    override fun tourEnded() { tourScreen("studio") }
 
     override fun leaveFireEscape() {
         FireEscape.leave()

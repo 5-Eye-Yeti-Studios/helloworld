@@ -28,7 +28,7 @@ import app.foxbox.ui.Snes.plate
  * (the scale), choose the scale and keep it. Nothing in the song changes until
  * "Keep it". The ✕ leaves at any time.
  */
-class NoodleForge(private val a: Activity) {
+class NoodleForge(private val a: Activity, private val tour: Boolean = false) {
     private enum class St { READY, COUNT, IDEA, WORKING, RESULT, FAIL, DONE }
     private var st = St.READY
     private var stSince = System.nanoTime()
@@ -88,7 +88,7 @@ class NoodleForge(private val a: Activity) {
         suspendAll()
         Immersive.show(dialog)
         val prefs = a.getSharedPreferences("noodler", Activity.MODE_PRIVATE)
-        if (!prefs.getBoolean("forge_intro", false)) {
+        if (!tour && !prefs.getBoolean("forge_intro", false)) {
             prefs.edit().putBoolean("forge_intro", true).apply()
             SnesDialog(a, "Welcome to Noodle Forge", wide = 0.8f)
                 .message("Noodle Forge sets up your song from a quick idea. Everything else waits while you're here.\n\n" +
@@ -108,6 +108,7 @@ class NoodleForge(private val a: Activity) {
             .filter { it.second < Theory.SCALES.size }
         result = Noodler.ForgeResult(96, notes, Ticks.BAR * 2, cands, setOf(9, 0, 4, 2, 11), false, -23, e)
         when (which) {
+            "ready" -> go(St.READY)
             "result" -> go(St.RESULT)
             "done" -> { doneText = listOf("96 BPM", "A Minor", "Your idea is saved as the clip \"Gusts noodle 1\" on Gusts."); go(St.DONE) }
             "fail" -> { failWhy = "Got the beat, but no notes after it. The loudest sound was -51 dB, but Noodler only listens to sounds above -42 dB. Sing closer, or lower the threshold (hold NOODLE)."; go(St.FAIL) }
@@ -116,6 +117,9 @@ class NoodleForge(private val a: Activity) {
             "working" -> go(St.WORKING)
         }
     }
+
+    /** Close it (the tour moving on). */
+    fun dismiss() = close()
 
     private fun close() {
         stopPlaying()

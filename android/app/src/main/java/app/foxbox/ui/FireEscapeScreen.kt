@@ -61,6 +61,12 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
     private lateinit var fxBtn: Btn
     private lateinit var crateBtn: Btn
     private lateinit var mixBtn: Btn
+    private lateinit var undoBtn: Btn
+    private lateinit var redoBtn: Btn
+    /** Starts and ends flower automation passes (whichever view is showing). */
+    private val autoTick = object : Runnable { override fun run() { FireEscape.pollAuto(); postDelayed(this, 40) } }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); post(autoTick) }
+    override fun onDetachedFromWindow() { removeCallbacks(autoTick); super.onDetachedFromWindow() }
     private val mixer = MixerView(c)
     private var mixing = false
 
@@ -126,6 +132,9 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
         add(Btn(c, "Dup", Pal.AQUA).apply { onClick = { sel()?.let { FireEscape.duplicate(it) } ?: Studio.message("Tap a clip first") } })
         add(Btn(c, "Split", Pal.AQUA).apply { onClick = { sel()?.let { FireEscape.split(it, FireEscape.arr.playhead) } ?: Studio.message("Tap a clip, put the playhead in it, then Split") } })
         add(Btn(c, "✕", Snes.RED, 40).apply { onClick = { sel()?.let { FireEscape.delete(it) } ?: Studio.message("Tap a clip to remove it") } })
+        b.addView(spacer(c, Px.dp(6), 0f))
+        undoBtn = Btn(c, "↶ Undo", Pal.BROWN_L).apply { short = "↶"; onClick = { FireEscape.undo() } }.also { add(it) }
+        redoBtn = Btn(c, "↷ Redo", Pal.BROWN_L).apply { short = "↷"; onClick = { FireEscape.redo() } }.also { add(it) }
         return b
     }
 
@@ -154,6 +163,8 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
         loopBtn.on = FireEscape.arr.loopOn
         crateBtn.on = drawerKind == "crate"; keysBtn.on = drawerKind == "keys"; fxBtn.on = drawerKind == "fx"
         mixBtn.on = mixing
+        undoBtn.accent = if (FireEscape.canUndo) Pal.BROWN_L else 0xFF5A5060.toInt(); redoBtn.accent = if (FireEscape.canRedo) Pal.BROWN_L else 0xFF5A5060.toInt()
+        undoBtn.invalidate(); redoBtn.invalidate()
         listOf(playBtn, recBtn, loopBtn, crateBtn, keysBtn, fxBtn, mixBtn).forEach { it.requestLayout(); it.invalidate() }
         mixer.invalidate()
         if (drawerKind == "crate") buildCrate()
@@ -759,6 +770,16 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
     }
 
     /** Pick where the lane's compressor (or multiband) listens. */
+    /** Put a lane on one flower's bus (or none): a dropdown of the garden's flowers. */
+    private fun chooseBus(lane: FireEscape.Lane) {
+        val fs = FireEscape.flowers()
+        if (fs.isEmpty()) return Studio.message("Grow a flower first: each flower is a bus")
+        val cur = FireEscape.busOf(lane.id)
+        fire.choose("${lane.title}: flower bus", listOf("No bus (straight to the master)") + fs.map { "✿ " + it.name }, if (cur == null) 0 else fs.indexOf(cur) + 1) { i ->
+            FireEscape.setBus(lane.id, if (i <= 0) null else fs[i - 1].id)
+        }
+    }
+
     private fun chooseSidechain(lane: FireEscape.Lane, band: Boolean = false, then: () -> Unit = {}) {
         val fx = Audio.laneFx(lane.id)
         val others = Audio.laneIds.indices.filter { Audio.laneIds[it] != lane.id && FireEscape.lane(Audio.laneIds[it]) != null }
@@ -876,12 +897,118 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
             hits.clear()
             p.color = 0xD8141018.toInt(); c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
             val ls: List<FireEscape.Lane?> = FireEscape.lanes() + listOf<FireEscape.Lane?>(null)
-            scroll = scroll.coerceIn(0f, max(0f, ls.size * stripW - width))
+            val fw = flowerAreaW()
+            scroll = scroll.coerceIn(0f, max(0f, ls.size * stripW + fw - width))
             for ((i, lane) in ls.withIndex()) {
                 val x0 = i * stripW - scroll; val x1 = x0 + stripW - Px.dp(4f)
                 if (x1 < 0 || x0 > width) continue
                 strip(c, lane, x0 + Px.dp(2f), x1)
             }
+            flowerArea(c, ls.size * stripW - scroll + Px.dp(6f))
+        }
+
+        // ---- the flowers: to the right of the mixer, a box each (bloom across, grow up and down, M and S),
+        // with Automate Flower, the automation switch and Clear beside them
+        private val boxW get() = Px.dp(214f)
+        private val boxH get() = Px.dp(84f)
+        private val autoW get() = Px.dp(88f)
+        private fun rows() = max(1, ((height - Px.dp(8f)) / (boxH + Px.dp(6f))).toInt())
+        private fun flowerAreaW(): Float {
+            val n = FireEscape.flowers().size
+            val cols = (n + rows() - 1) / rows()
+            return autoW + Px.dp(12f) + cols * (boxW + Px.dp(6f))
+        }
+
+        private fun flowerArea(c: Canvas, x0: Float) {
+            val h = height.toFloat()
+            if (x0 > width) return
+            val fs = FireEscape.flowers()
+            val arr = FireEscape.arr
+            val blink = (System.currentTimeMillis() / 300) % 2 == 0L
+            // Automate Flower: the two words stacked, sized to the button
+            val al = x0; val ar = x0 + autoW
+            val top = Px.dp(4f); val gap = Px.dp(5f)
+            val keyH = Px.dp(34f)
+            val bigB = max(Px.dp(60f), h - Px.dp(8f) - (keyH + gap) * 2)
+            val pass = FireEscape.autoPass
+            val counting = pass && Audio.transport.tick < 0
+            c.pixelBox(al, top, ar, top + bigB, if (pass && (blink || !counting)) Snes.RED else 0xFF6A3A7A.toInt())
+            val w1 = "AUTOMATE"; val w2 = "FLOWER"
+            tp.textSize = Px.dp(10f)
+            val k = minOf((ar - al - Px.dp(10f)) / max(1f, tp.measureText(w1)), (bigB * 0.36f) / Px.dp(10f))
+            tp.textSize = Px.dp(10f) * k; tp.color = Pal.CREAM
+            val cy = top + bigB / 2
+            c.drawText(w1, (al + ar) / 2, cy - tp.textSize * 0.15f, tp)
+            c.drawText(w2, (al + ar) / 2, cy + tp.textSize * 0.95f, tp)
+            if (pass) {
+                tp.textSize = Px.dp(9f)
+                c.drawText(if (counting) "counting in…" else "recording · tap to stop", (al + ar) / 2, top + bigB - Px.dp(8f), tp)
+            }
+            hits += MixHit(al, top, ar, top + bigB, 13, null)
+            var ky = top + bigB + gap
+            val has = FireEscape.hasAutomation
+            c.pixelBox(al, ky, ar, ky + keyH, if (arr.autoOn && has) Pal.GREEN else 0xFF4A4256.toInt())
+            tp.textSize = Px.dp(10f); tp.color = Pal.CREAM
+            c.textFit(if (arr.autoOn) "Auto: ON" else "Auto: OFF", (al + ar) / 2, ky + keyH / 2 + Px.dp(3.5f), autoW - Px.dp(8f), tp)
+            hits += MixHit(al, ky, ar, ky + keyH, 14, null)
+            ky += keyH + gap
+            c.pixelBox(al, ky, ar, ky + keyH, if (has) 0xFF8A3A3A.toInt() else 0xFF4A4256.toInt())
+            c.textFit("Clear auto", (al + ar) / 2, ky + keyH / 2 + Px.dp(3.5f), autoW - Px.dp(8f), tp)
+            hits += MixHit(al, ky, ar, ky + keyH, 15, null)
+            // a box per flower
+            val rows = rows()
+            for ((i, f) in fs.withIndex()) {
+                val l = x0 + autoW + Px.dp(10f) + (i / rows) * (boxW + Px.dp(6f)); val r = l + boxW
+                val t = Px.dp(4f) + (i % rows) * (boxH + Px.dp(6f)); val b = t + boxH
+                if (r < 0 || l > width) continue
+                flowerBox(c, f, l, t, r, b)
+            }
+            if (fs.isEmpty()) { tp.textSize = Px.dp(10f); tp.color = Pal.CREAM; c.drawText("Grow a flower to get a bus", x0 + autoW + Px.dp(110f), h / 2, tp) }
+        }
+
+        private fun flowerBox(c: Canvas, f: app.foxbox.fx.Flower, l: Float, t: Float, r: Float, b: Float) {
+            val col = flowerColor(f)
+            val auto = FireEscape.arr.autoOn
+            fun autoMark(p: String) = auto && FireEscape.isAutomated(f, p)
+            c.pixelBox(l, t, r, b, 0xFF262030.toInt())
+            // name
+            p.color = col; c.drawRect(l + u * 2, t + u * 2, r - u * 2, t + Px.dp(18f), p)
+            tp.textSize = Px.dp(10f); tp.color = textOn(col)
+            val busN = FireEscape.arr.flowerBus.values.count { it == f.id }
+            c.textFit("✿ ${f.name}" + if (busN > 0) "  ·  $busN on bus" else "", (l + r) / 2 - Px.dp(14f), t + Px.dp(10f), r - l - Px.dp(36f), tp)
+            // M and S
+            val kt = t + Px.dp(24f); val kb = kt + Px.dp(24f)
+            fun key(kl: Float, kr: Float, text: String, lit: Boolean, litCol: Int, kind: Int, param: String) {
+                c.pixelBox(kl, kt, kr, kb, if (lit) litCol else 0xFF4A4256.toInt())
+                tp.textSize = Px.dp(12f); tp.color = if (lit) textOn(litCol) else Pal.CREAM
+                c.drawText(text, (kl + kr) / 2, (kt + kb) / 2 + Px.dp(4f), tp)
+                if (autoMark(param)) { p.color = Snes.YELLOW; c.drawRect(kl + Px.dp(2f), kb - Px.dp(4f), kr - Px.dp(2f), kb - Px.dp(2f), p) }
+                hits += MixHit(kl, kt, kr, kb, kind, null, f)
+            }
+            key(l + Px.dp(6f), l + Px.dp(32f), "M", f.mute, Snes.YELLOW, 11, "mute")
+            key(l + Px.dp(36f), l + Px.dp(62f), "S", f.solo, Pal.AQUA, 12, "solo")
+            // bloom: across (how much of the effect)
+            val gl = r - Px.dp(40f)
+            val bl = l + Px.dp(70f); val br = gl - Px.dp(8f)
+            val by = (kt + kb) / 2
+            tp.textSize = Px.dp(8.5f); tp.color = Pal.alpha(Pal.CREAM, 0.75f)
+            c.drawText("bloom" + if (autoMark("bloom")) " · auto" else "", (bl + br) / 2, kt - Px.dp(1f), tp)
+            p.color = 0xFF0A080E.toInt(); c.drawRect(bl, by - Px.dp(2f), br, by + Px.dp(2f), p)
+            p.color = Pal.ROSE; c.drawRect(bl, by - Px.dp(2f), bl + (br - bl) * f.bloom, by + Px.dp(2f), p)
+            val bx = bl + (br - bl) * f.bloom
+            c.pixelBox(bx - Px.dp(6f), by - Px.dp(9f), bx + Px.dp(6f), by + Px.dp(9f), if (autoMark("bloom")) Snes.YELLOW else Pal.PAPER)
+            hits += MixHit(bl - Px.dp(4f), kt - Px.dp(8f), br + Px.dp(4f), b - Px.dp(4f), 9, null, f)
+            tp.textSize = Px.dp(8.5f); tp.color = Pal.alpha(Pal.CREAM, 0.6f)
+            c.drawText("${(f.bloom * 100).toInt()}%", (bl + br) / 2, b - Px.dp(8f), tp)
+            // grow: up and down (the bus's volume)
+            val gt = t + Px.dp(24f); val gb = b - Px.dp(8f); val gx = (gl + r - Px.dp(6f)) / 2
+            tp.textSize = Px.dp(8.5f); tp.color = Pal.alpha(Pal.CREAM, 0.75f)
+            c.drawText(if (autoMark("grow")) "grow·A" else "grow", gx, gt - Px.dp(1f), tp)
+            p.color = 0xFF0A080E.toInt(); c.drawRect(gx - Px.dp(2f), gt + Px.dp(4f), gx + Px.dp(2f), gb, p)
+            val gy = gb - (gb - gt - Px.dp(4f)) * f.grow
+            p.color = Pal.GREEN; c.drawRect(gx - Px.dp(2f), gy, gx + Px.dp(2f), gb, p)
+            c.pixelBox(gx - Px.dp(10f), gy - Px.dp(5f), gx + Px.dp(10f), gy + Px.dp(5f), if (autoMark("grow")) Snes.YELLOW else Pal.PAPER)
+            hits += MixHit(gl, gt, r, gb, 10, null, f)
         }
 
         private fun strip(c: Canvas, lane: FireEscape.Lane?, l: Float, r: Float) {
@@ -919,6 +1046,13 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
                 c.pixelBox(l + Px.dp(3f), y, r - Px.dp(3f), y + Px.dp(20f), if (sc != "Off") 0xFF5A4A8A.toInt() else 0xFF4A4256.toInt())
                 c.textFit("SC: $sc", (l + r) / 2, y + Px.dp(10f), r - l - Px.dp(10f), tp)
                 hits += MixHit(l, y, r, y + Px.dp(20f), 5, lane); y += Px.dp(23f)
+                // the flower bus this lane plays through (a dropdown of the garden's flowers)
+                val bus = FireEscape.busOf(lane.id)
+                c.pixelBox(l + Px.dp(3f), y, r - Px.dp(3f), y + Px.dp(20f), if (bus != null) flowerColor(bus) else 0xFF4A4256.toInt())
+                tp.color = if (bus != null) textOn(flowerColor(bus)) else Pal.CREAM
+                c.textFit("✿ " + (bus?.name ?: "No bus") + " ▾", (l + r) / 2, y + Px.dp(10f), r - l - Px.dp(10f), tp)
+                tp.color = Pal.CREAM
+                hits += MixHit(l, y, r, y + Px.dp(20f), 8, lane); y += Px.dp(23f)
                 // pan
                 val pan = fx.pan.value
                 p.color = 0xFF0E0C14.toInt(); c.drawRect(l + Px.dp(6f), y + Px.dp(6f), r - Px.dp(6f), y + Px.dp(12f), p)
@@ -929,7 +1063,7 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
                 tp.textSize = Px.dp(8.5f); tp.color = Pal.alpha(Pal.CREAM, 0.7f)
                 c.drawText(if (abs(pan) < 0.01f) "C" else (if (pan < 0) "L" else "R") + (abs(pan) * 100).toInt(), (l + r) / 2, y + Px.dp(6f), tp)
                 y += Px.dp(10f)
-            } else y += Px.dp(119f)
+            } else y += Px.dp(142f)
             // fader (left) and meter (right), with dB readings
             val top = y + Px.dp(14f); val bot = h - Px.dp(26f)
             if (bot - top < Px.dp(30f)) return
@@ -980,9 +1114,11 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
                 MotionEvent.ACTION_DOWN -> { downX = e.x; lastX = e.x; moved = false; dragHit = hits.lastOrNull { e.x in it.l..it.r && e.y in it.t..it.b }; parent?.requestDisallowInterceptTouchEvent(true) }
                 MotionEvent.ACTION_MOVE -> {
                     val hh = dragHit
-                    if (abs(e.x - downX) > Px.dp(6f)) moved = true
+                    if (abs(e.x - downX) > Px.dp(6f) || (hh != null && hh.kind in 9..10)) moved = true
                     when {
                         hh != null && hh.kind == 7 -> { val (t, b) = faderBounds(hh); setFader(hh.lane, ((b - e.y) / (b - t)).coerceIn(0f, 1f)) }
+                        hh != null && hh.kind == 9 && hh.flower != null -> setBloom(hh, e.x)
+                        hh != null && hh.kind == 10 && hh.flower != null -> setGrow(hh, e.y)
                         hh != null && hh.kind == 6 && hh.lane != null -> { val mid = (hh.l + hh.r) / 2; var v = ((e.x - mid) / ((hh.r - hh.l) / 2 - Px.dp(8f))).coerceIn(-1f, 1f); if (abs(v) < 0.05f) v = 0f; Audio.laneFx(hh.lane.id).pan.set(v) }
                         else -> { scroll -= e.x - lastX }
                     }
@@ -998,12 +1134,33 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
                         4 -> hh.lane?.let { FireEscape.selectedLane = it.id; val n = Audio.laneFx(it.id).effects.count { e2 -> e2.second.on } + if (it.isTrack && Audio.amps[it.channel].on.on) 1 else 0; if (n == 0) openLanePopup(it) else if (drawerKind == "fx") buildFxAgain() else toggleDrawer("fx") }
                         5 -> hh.lane?.let { chooseSidechain(it) }
                         7 -> { val (t, b) = faderBounds(hh); setFader(hh.lane, ((b - e.y) / (b - t)).coerceIn(0f, 1f)) }
+                        8 -> hh.lane?.let { chooseBus(it) }
+                        9 -> setBloom(hh, e.x)
+                        10 -> setGrow(hh, e.y)
+                        11 -> hh.flower?.let { FireEscape.flowerSet(it, "mute", if (it.mute) 0f else 1f) }
+                        12 -> hh.flower?.let { FireEscape.flowerSet(it, "solo", if (it.solo) 0f else 1f) }
+                        13 -> FireEscape.automate()
+                        14 -> if (FireEscape.hasAutomation) FireEscape.toggleAuto() else Studio.message("Nothing automated yet: tap Automate Flower")
+                        15 -> if (FireEscape.hasAutomation) SnesDialog.ask(context as android.app.Activity, "Clear automation?",
+                            "Are you sure you want to clear all flower automation? Every recorded bloom, grow, mute and solo move goes.",
+                            "Keep it" to null, "Clear it" to { FireEscape.clearAutomation() }) else Studio.message("Nothing automated to clear")
                     }
-                    if (hh?.kind == 6 || hh?.kind == 7) Studio.save()
+                    if ((hh?.kind ?: -1) in 6..12) Studio.save()
                     dragHit = null; invalidate()
                 }
             }
             return true
+        }
+
+        private fun setBloom(hh: MixHit, x: Float) {
+            val f = hh.flower ?: return
+            val l = hh.l + Px.dp(4f); val r = hh.r - Px.dp(4f)
+            FireEscape.flowerSet(f, "bloom", ((x - l) / (r - l)).coerceIn(0f, 1f))
+        }
+        private fun setGrow(hh: MixHit, y: Float) {
+            val f = hh.flower ?: return
+            val t = hh.t + Px.dp(4f); val b = hh.b
+            FireEscape.flowerSet(f, "grow", ((b - y) / (b - t)).coerceIn(0f, 1f))
         }
 
         private fun setFader(lane: FireEscape.Lane?, v: Float) {
@@ -1055,7 +1212,10 @@ fun mixColor(a: Int, b: Int, t: Float): Int {
 }
 
 /** A touchable spot on the mixer: what kind of control, on which lane (null = master). */
-private class MixHit(val l: Float, val t: Float, val r: Float, val b: Float, val kind: Int, val lane: FireEscape.Lane?)
+private class MixHit(val l: Float, val t: Float, val r: Float, val b: Float, val kind: Int, val lane: FireEscape.Lane?, val flower: app.foxbox.fx.Flower? = null)
+
+/** Each flower's colour on the Fire Escape (by its look in the garden). */
+fun flowerColor(f: app.foxbox.fx.Flower): Int = intArrayOf(0xFFE0533F.toInt(), 0xFFF0C23B.toInt(), 0xFF4A8FD8.toInt(), 0xFFB060F0.toInt(), 0xFF3FB8AF.toInt())[Math.floorMod(f.variant, 5)]
 
 /** The compressor's readouts: input and output level and gain reduction, in dB. */
 @SuppressLint("ViewConstructor")

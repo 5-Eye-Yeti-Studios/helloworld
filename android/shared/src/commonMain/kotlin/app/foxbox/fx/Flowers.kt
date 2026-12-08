@@ -123,6 +123,11 @@ class Flower(val id: String = app.foxbox.audio.newId(), var name: String = "Flow
 
     /** 0 = closed bud, 1 = full bloom. Set from Clibbins. */
     @Volatile var bloom = 0.6f
+    /** The flower's bus volume (0..1): how loud everything on its bus is. */
+    @Volatile var grow = 0.8f
+    /** On the Fire Escape: the bus silenced, or the only buses heard (with everything else silenced). */
+    @Volatile var mute = false
+    @Volatile var solo = false
     var inClibbins = false
     var variant = 0
 
@@ -131,6 +136,7 @@ class Flower(val id: String = app.foxbox.audio.newId(), var name: String = "Flow
     fun toJson() = JSONObject().apply {
         put("id", id); put("name", name); put("params", p.save()); put("gate", JSONArray(gate.toList()))
         put("valley", inClibbins); put("bloom", bloom.toDouble()); put("variant", variant)
+        put("grow", grow.toDouble()); put("mute", mute); put("solo", solo)
     }
 
     companion object {
@@ -139,6 +145,7 @@ class Flower(val id: String = app.foxbox.audio.newId(), var name: String = "Flow
             p.load(o.optJSONObject("params"))
             o.optJSONArray("gate")?.let { a -> for (i in 0 until minOf(16, a.length())) gate[i] = a.getBoolean(i) }
             inClibbins = o.optBoolean("valley"); bloom = o.optDouble("bloom", 0.6).toFloat(); variant = o.optInt("variant")
+            grow = o.optDouble("grow", 0.8).toFloat(); mute = o.optBoolean("mute"); solo = o.optBoolean("solo")
         }
     }
 }
@@ -356,17 +363,34 @@ class FlowerDsp(private val f: Flower) {
 
 /**
  * Runs the flowers: the one being auditioned in the studio over the master
- * mix, and up to three daisy chains, each with its own copy of a flower
+ * mix, and up to five buses (three daisy chains in the Clip Launcher, or one
+ * bus per flower on the Fire Escape), each with its own copy of a flower
  * applied to the blocks and audio channels routed to it.
  */
 class FlowerRack {
+    companion object { const val BUSES = 5 }
+    /** True on the Fire Escape: flower mutes and solos count. */
+    @Volatile var mixing = false
+    /** Set at the start of each block: is any bus soloed (on the Fire Escape)? */
+    var soloAny = false; private set
+    fun startBlock() { var s = false; if (mixing) for (c in chains) if (c != null && c.flower.solo) s = true; soloAny = s }
+    /** What a bus is heard at: its grow, unless it's muted or another bus is soloed. */
+    fun busGain(k: Int): Float {
+        val c = chains.getOrNull(k) ?: return 0f
+        val f = c.flower
+        if (mixing && (f.mute || (soloAny && !f.solo))) return 0f
+        return f.grow
+    }
+    /** What a lane on no bus is heard at: silent while a bus is soloed. */
+    val directGain get() = if (soloAny) 0f else 1f
+
     class Chain(val flower: Flower) { val dsp = FlowerDsp(flower) }
 
     @Volatile var audition: Flower? = null
         set(v) { field = v; auditionDsp = v?.let { FlowerDsp(it) } }
     @Volatile private var auditionDsp: FlowerDsp? = null
     /** Daisy chains (index 0..2). */
-    @Volatile var chains: Array<Chain?> = arrayOfNulls(3)
+    @Volatile var chains: Array<Chain?> = arrayOfNulls(BUSES)
     /** Which chain each block (by engine id) and audio channel feeds, or -1. */
     @Volatile var blockRoute: Map<String, Int> = emptyMap()
     @Volatile var channelRoute = IntArray(3) { -1 }

@@ -104,6 +104,8 @@ class Transport {
     /** The arrangement being played (the Fire Escape is open), or null. Set through the host's post. */
     var arrangement: ArrangementPlayer? = null
         set(v) { field?.releaseAll(); field = v }
+    /** Flower automation on the Fire Escape, or null. Set through the host's post. */
+    var flowerAuto: FlowerAutoPlayer? = null
     /** The Fire Escape's loop region, in ticks (loops while [loopOn]). */
     @Volatile var loopOn = false
     @Volatile var loopStart = 0.0
@@ -339,6 +341,7 @@ class Transport {
         for (i in players.indices) players[i].process(t0, t1)
         val arr = arrangement
         arr?.process(t0, t1)
+        if (arr != null && t0 >= 0) flowerAuto?.apply(t0)
         // Each block takes the pan of the clips playing on it.
         for (i in engines.indices) { engines[i].panSum = 0f; engines[i].panCount = 0 }
         for (i in players.indices) { val p = players[i]; if (!p.clip.muted) { p.home.panSum += p.clip.pan; p.home.panCount++ } }

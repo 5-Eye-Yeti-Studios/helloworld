@@ -140,8 +140,8 @@ class Mixer(private val block: Int) {
         }
         for (k in 0 until 3) if (chains[k] != null) {
             rack.processChain(k, chL[k], chR[k], n)
-            val l = chL[k]; val r = chR[k]
-            for (i in 0 until n) { mixL[i] += l[i]; mixR[i] += r[i] }
+            val l = chL[k]; val r = chR[k]; val g = rack.busGain(k)
+            for (i in 0 until n) { mixL[i] += l[i] * g; mixR[i] += r[i] * g }
         }
         reverb.process(revL, revR, mixL, mixR, n)
         rack.processAudition(mixL, mixR, n)

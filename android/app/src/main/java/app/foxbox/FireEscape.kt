@@ -177,12 +177,199 @@ object FireEscape {
     /** Something changed: rebuild what the audio thread plays and save (now, or soon). */
     fun changed(save: Boolean = true) {
         rebuild()
-        if (save) Studio.save()
+        if (save) { remember(); Studio.save() }
         Studio.changed()
     }
 
     /** After a drag ends. */
-    fun committed() { Studio.save(); Studio.changed() }
+    fun committed() { remember(); Studio.save(); Studio.changed() }
+
+    // ------------------------------------------------------------------ undo and redo
+
+    private val undoStack = ArrayDeque<String>()
+    private val redoStack = ArrayDeque<String>()
+    private var lastSnap: String? = null
+    val canUndo get() = undoStack.isNotEmpty()
+    val canRedo get() = redoStack.isNotEmpty()
+
+    /** The song as undo sees it: everything but where the playhead is, the loop, the snap and what's armed. */
+    private fun snapshot(): String {
+        val o = arr.toJson()
+        for (k in listOf("playhead", "armed", "loopOn", "loopStart", "loopEnd", "snap")) o.remove(k)
+        return o.toString()
+    }
+
+    /** After every finished edit: the song before it goes on the undo stack. */
+    private fun remember() {
+        val now = snapshot(); val prev = lastSnap
+        if (prev != null && prev != now) {
+            undoStack.addLast(prev); while (undoStack.size > 80) undoStack.removeFirst()
+            redoStack.clear()
+        }
+        lastSnap = now
+    }
+
+    fun undo() {
+        if (autoPass) return
+        val s = undoStack.removeLastOrNull() ?: return Studio.message("Nothing to undo")
+        lastSnap?.let { redoStack.addLast(it) }
+        restore(s)
+    }
+
+    fun redo() {
+        if (autoPass) return
+        val s = redoStack.removeLastOrNull() ?: return Studio.message("Nothing to redo")
+        lastSnap?.let { undoStack.addLast(it) }
+        restore(s)
+    }
+
+    private fun restore(s: String) {
+        val ph = arr.playhead; val armed = arr.armed.toList()
+        val lo = arr.loopOn; val ls = arr.loopStart; val le = arr.loopEnd; val sn = arr.snap
+        arr.load(app.foxbox.json.parseJson(s))
+        arr.playhead = ph; arr.armed.clear(); arr.armed += armed
+        arr.loopOn = lo; arr.loopStart = ls; arr.loopEnd = le; arr.snap = sn
+        lastSnap = s
+        if (item(selected) == null) selected = null
+        Studio.syncRack()
+        rebuild(); Studio.save(); Studio.changed()
+    }
+
+    // ------------------------------------------------------------------ scenes from the Clip Launcher
+
+    /**
+     * Lay a Clip Launcher scene at the end of the song, as it plays: one block as long as its longest
+     * clip, with the shorter clips repeated to fill it (a 2-bar and an 8-bar clip: four of the 2-bar,
+     * one of the 8-bar). Flower buses and their effects stay behind. Muted clips are left out.
+     */
+    fun addScene(ids: List<String>): Boolean {
+        val clips = ids.mapNotNull { Studio.clipById(it) }.filter { it.engine in Studio.project.blocks && !it.muted }
+        val takes = ids.mapNotNull { Studio.takeById(it) }.filter { !it.muted && it.data.isNotEmpty() }
+        if (clips.isEmpty() && takes.isEmpty()) { Studio.message("Nothing in the scene to copy (queue or play some clips first)"); return false }
+        val parts = clips.map { Triple(it.engine, it.id, it.lengthTicks.coerceAtLeast(Ticks.STEP)) } +
+            takes.map { Triple("track${it.channel}", it.id, takeTicks(it).coerceAtLeast(Ticks.STEP)) }
+        val len = parts.maxOf { it.third }
+        val start = ((arr.lengthTicks + Ticks.BAR - 1) / Ticks.BAR) * Ticks.BAR
+        for (a in takes) arr.tracks += a.channel
+        for ((lane, ref, l) in parts) {
+            var at = 0
+            while (at < len) { arr.items += ArrItem(lane = lane, ref = ref, start = start + at, length = minOf(l, len - at)); at += l }
+        }
+        Studio.message("Scene laid at bar ${start / Ticks.BAR + 1} of the Arranger (${len / Ticks.BAR} bars)")
+        changed()
+        return true
+    }
+
+    // ------------------------------------------------------------------ flower buses and automation
+
+    /** The flowers in the garden: each one a bus on the Fire Escape. */
+    fun flowers(): List<app.foxbox.fx.Flower> = Studio.clibbinsFlowers.take(app.foxbox.fx.FlowerRack.BUSES)
+    fun busOf(laneId: String): app.foxbox.fx.Flower? = arr.flowerBus[laneId]?.let { id -> flowers().firstOrNull { it.id == id } }
+
+    /** Put a lane on a flower's bus (null: straight to the master). A lane is on one bus at most. */
+    fun setBus(laneId: String, flowerId: String?) {
+        if (flowerId == null) arr.flowerBus.remove(laneId) else arr.flowerBus[laneId] = flowerId
+        Studio.syncRack()
+        changed()
+    }
+
+    val PARAMS = listOf("bloom", "grow", "mute", "solo")
+    fun valueOf(f: app.foxbox.fx.Flower, p: String) = when (p) { "bloom" -> f.bloom; "grow" -> f.grow; "mute" -> if (f.mute) 1f else 0f; else -> if (f.solo) 1f else 0f }
+    private fun put(f: app.foxbox.fx.Flower, p: String, v: Float) { when (p) { "bloom" -> f.bloom = v.coerceIn(0f, 1f); "grow" -> f.grow = v.coerceIn(0f, 1f); "mute" -> f.mute = v >= 0.5f; else -> f.solo = v >= 0.5f } }
+    fun isAutomated(f: app.foxbox.fx.Flower, p: String) = arr.auto.containsKey("${f.id}/$p")
+    val hasAutomation get() = arr.auto.isNotEmpty()
+
+    /** The flower automation passes over the song: counting in (4 beats), then recording to the end. */
+    var autoPass = false; private set
+    private var passStarted = false
+    private var passAt = 0L
+    private val passRec = LinkedHashMap<String, MutableList<app.foxbox.seq.AutoPoint>>()
+    private val passStart = HashMap<String, Float>()
+    private var lockedSaidAt = 0L
+
+    /** Move a flower's bloom, grow, mute or solo from the mixer (recorded during an automation pass). */
+    fun flowerSet(f: app.foxbox.fx.Flower, p: String, v: Float) {
+        if (arr.autoOn && isAutomated(f, p) && (t.playing || autoPass)) {
+            val now = System.currentTimeMillis()
+            if (now - lockedSaidAt > 2500) { lockedSaidAt = now; Studio.message("${f.name}'s $p is automated: it moves by itself (Clear automation to redo it)") }
+            return
+        }
+        put(f, p, v)
+        if (autoPass && passStarted) record(f, p, valueOf(f, p))
+        Studio.changed()
+    }
+
+    private fun record(f: app.foxbox.fx.Flower, p: String, v: Float) {
+        val key = "${f.id}/$p"
+        if (arr.auto.containsKey(key)) return
+        val tick = t.tick.toInt().coerceAtLeast(0)
+        val pts = passRec.getOrPut(key) { mutableListOf(app.foxbox.seq.AutoPoint(0, passStart[key] ?: v)) }
+        val last = pts.last()
+        if (tick <= last.tick) { pts[pts.size - 1] = app.foxbox.seq.AutoPoint(last.tick, v); return }
+        if (last.value == v) return
+        // held still since the last move: hold there, then move (no slow glide across the gap)
+        if (tick - last.tick > Ticks.STEP / 2) pts += app.foxbox.seq.AutoPoint(tick - 1, last.value)
+        pts += app.foxbox.seq.AutoPoint(tick, v)
+    }
+
+    /** Automate Flower: four counts in, then the whole song plays once while flower moves are recorded. Again to stop. */
+    fun automate() {
+        if (autoPass) { endPass(); return }
+        if (arr.items.isEmpty()) return Studio.message("Lay some clips on the Fire Escape first: the whole song plays while you automate")
+        if (flowers().isEmpty()) return Studio.message("Grow a flower first")
+        if (recording) return Studio.message("Stop recording first")
+        autoPass = true; passStarted = false; passAt = System.currentTimeMillis(); passRec.clear(); passStart.clear()
+        if (!arr.autoOn) { arr.autoOn = true; rebuild() }
+        Audio.post { t.stop(); t.loopOn = false; t.countIn() }
+        Studio.message("Four counts in, then the whole song plays: move the flowers' bloom, grow, M and S to record them")
+        Studio.changed()
+    }
+
+    /** Called every frame while the Fire Escape is on screen: starts and ends the automation pass. */
+    fun pollAuto() {
+        if (!autoPass || System.currentTimeMillis() - passAt < 250) return
+        if (!passStarted) {
+            if (!t.playing) { endPass(); return }
+            if (t.tick >= 0) {
+                passStarted = true
+                for (f in flowers()) for (p in PARAMS) passStart["${f.id}/$p"] = valueOf(f, p)
+                Studio.changed()
+            }
+            return
+        }
+        if (!t.playing || t.tick >= arr.lengthTicks) endPass()
+    }
+
+    private fun endPass() {
+        autoPass = false; passStarted = false
+        Audio.post { t.stop() }
+        syncLoop()
+        val names = ArrayList<String>()
+        for ((k, pts) in passRec) {
+            arr.auto[k] = pts
+            val f = flowers().firstOrNull { k.startsWith(it.id + "/") }
+            names += (f?.name ?: "?") + " " + k.substringAfter('/')
+        }
+        passRec.clear()
+        Studio.message(if (names.isEmpty()) "No flower moves were recorded" else "Automation recorded: " + names.joinToString())
+        changed()
+    }
+
+    fun toggleAuto() { arr.autoOn = !arr.autoOn; Studio.message(if (arr.autoOn) "Flower automation on" else "Flower automation off: the flowers stay where you put them"); changed() }
+
+    fun clearAutomation() { arr.auto.clear(); Studio.message("Flower automation cleared"); changed() }
+
+    private fun buildAuto(): app.foxbox.seq.FlowerAutoPlayer? {
+        if (!arr.autoOn || arr.auto.isEmpty()) return null
+        val fl = flowers().associateBy { it.id }
+        val lanes = arr.auto.mapNotNull { (k, pts) ->
+            val f = fl[k.substringBefore('/')] ?: return@mapNotNull null
+            val p = k.substringAfter('/')
+            val set: (Float) -> Unit = when (p) { "bloom" -> { v -> f.bloom = v }; "grow" -> { v -> f.grow = v }; "mute" -> { v -> f.mute = v >= 0.5f }; else -> { v -> f.solo = v >= 0.5f } }
+            app.foxbox.seq.FlowerAutoPlayer.Lane(set, p == "mute" || p == "solo", pts.map { it.tick }.toIntArray(), pts.map { it.value }.toFloatArray())
+        }
+        return if (lanes.isEmpty()) null else app.foxbox.seq.FlowerAutoPlayer(lanes.toTypedArray())
+    }
 
     // ------------------------------------------------------------------ playing
 
@@ -204,12 +391,14 @@ object FireEscape {
         builtSig = signature()
         syncMutes()
         // the daisy-chain route is looked up on the audio thread, after any chain change posted before it
-        Audio.post { p.midi.forEach { it.engine = Audio.transport.route(it.clip, it.home) }; t.arrangement = p }
+        val auto = buildAuto()
+        Audio.post { p.midi.forEach { it.engine = Audio.transport.route(it.clip, it.home) }; t.arrangement = p; t.flowerAuto = auto }
     }
 
     private fun signature() = arr.items.joinToString { it.id + it.lane + it.ref + it.start + it.length + it.offset } + arr.muted.joinToString() + arr.tracks.joinToString() +
         Studio.project.blocks.joinToString() + Studio.project.bpm +
-        Studio.project.chains.joinToString { it.flowerId + it.clipIds.joinToString() }
+        Studio.project.chains.joinToString { it.flowerId + it.clipIds.joinToString() } +
+        arr.flowerBus.toString() + arr.autoOn + arr.auto.entries.joinToString { it.key + it.value.size } + flowers().joinToString { it.id }
 
     /** Keep the player in step after undo, a tempo change and the like (call on every Studio change). */
     fun sync() { if (open && signature() != builtSig) rebuild() }
@@ -218,16 +407,18 @@ object FireEscape {
         open = true
         selected = null
         Audio.post { t.stop() }
-        // daisy chains rest in the arranger (each lane has its own FX); they're back in the Clip Launcher
+        // daisy chains rest in the arranger: here each lane goes on a flower's bus from the mixer
         Studio.syncRack()
-        if (Studio.project.chains.isNotEmpty()) Studio.message("Daisy chains rest while you arrange: each lane has its own FX. They come back in the Clip Launcher.")
+        if (Studio.project.chains.isNotEmpty()) Studio.message("Daisy chains rest while you arrange: put lanes on a flower's bus in the Mixer instead. They come back in the Clip Launcher.")
+        undoStack.clear(); redoStack.clear(); lastSnap = snapshot()
         rebuild(); syncLoop()
     }
 
     fun leave() {
         if (!open) return
         open = false
-        Audio.post { t.stop(); t.arrangement = null; t.loopOn = false }
+        if (autoPass) { autoPass = false; passStarted = false; passRec.clear() }
+        Audio.post { t.stop(); t.arrangement = null; t.flowerAuto = null; t.loopOn = false }
         Studio.syncRack()
         syncMutes()
     }

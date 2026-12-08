@@ -628,6 +628,8 @@ object Studio : Transport.Listener, MidiInput.Sink {
     }
 
     fun setBloom(f: Flower, b: Float) { f.bloom = b.coerceIn(0f, 1f) }
+    /** A flower's grow: its bus's volume. */
+    fun setGrow(f: Flower, g: Float) { f.grow = g.coerceIn(0f, 1f) }
 
     // ------------------------------------------------------------------ Clibbins
 
@@ -670,6 +672,9 @@ object Studio : Transport.Listener, MidiInput.Sink {
         project.arrangement.items.removeAll { it.ref == id }
         project.chains.removeAll { it.flowerId == id }
         project.chains.forEach { it.clipIds.remove(id) }
+        // a flower gone: lanes on its bus go straight to the master, and its automation goes with it
+        project.arrangement.flowerBus.values.removeAll { it == id }
+        project.arrangement.auto.keys.removeAll { it.startsWith("$id/") }
         syncRack()
     }
 
@@ -713,11 +718,23 @@ object Studio : Transport.Listener, MidiInput.Sink {
     fun syncRack() {
         val rack = Audio.flowers
         val old = rack.chains
-        val chains = arrayOfNulls<FlowerRack.Chain>(3)
+        val chains = arrayOfNulls<FlowerRack.Chain>(FlowerRack.BUSES)
         val channel = IntArray(3) { -1 }
         val twins = ArrayList<FlowerRack.Twin>()
         val clipRoute = HashMap<String, Engine>()
-        if (!FireEscape.open) project.chains.take(3).forEachIndexed { k, ch ->
+        val blockRoute = HashMap<String, Int>()
+        val mixing = FireEscape.open
+        if (mixing) {
+            // on the Fire Escape every flower is a bus, and each lane plays through the one it's put on
+            val buses = project.flowers.filter { it.inClibbins }.take(FlowerRack.BUSES)
+            buses.forEachIndexed { k, f -> chains[k] = old.firstOrNull { it?.flower === f } ?: FlowerRack.Chain(f) }
+            for ((lane, fid) in project.arrangement.flowerBus) {
+                val k = buses.indexOfFirst { it.id == fid }
+                if (k < 0) continue
+                if (lane.startsWith("track")) lane.removePrefix("track").toIntOrNull()?.takeIf { it in 0..2 }?.let { channel[it] = k }
+                else if (lane in project.blocks) blockRoute[lane] = k
+            }
+        } else project.chains.take(3).forEachIndexed { k, ch ->
             val f = project.flowers.firstOrNull { it.id == ch.flowerId && it.inClibbins } ?: return@forEachIndexed
             chains[k] = old.firstOrNull { it?.flower === f } ?: FlowerRack.Chain(f)
             ch.clipIds.forEach { id ->
@@ -732,7 +749,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
             }
         }
         val tw = twins.toTypedArray()
-        Audio.post { rack.chains = chains; rack.blockRoute = emptyMap(); rack.channelRoute = channel; rack.twins = tw; rack.clipRoute = clipRoute; t.reroute() }
+        Audio.post { rack.chains = chains; rack.blockRoute = blockRoute; rack.channelRoute = channel; rack.twins = tw; rack.clipRoute = clipRoute; rack.mixing = mixing; t.reroute() }
     }
 
     /** Shuffle: everything in Clibbins moves to new spots. */
