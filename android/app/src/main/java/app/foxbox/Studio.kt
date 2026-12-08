@@ -666,20 +666,29 @@ object Studio : Transport.Listener, MidiInput.Sink {
     /** A deleted clip or take disappears everywhere: the queue, daisy chains and the arranger. */
     private fun dropFromClibbins(id: String) {
         project.queued.remove(id)
+        project.spots.remove(id)
         project.arrangement.items.removeAll { it.ref == id }
         project.chains.removeAll { it.flowerId == id }
         project.chains.forEach { it.clipIds.remove(id) }
         syncRack()
     }
 
-    /** A daisy chain: the line drawn from a flower ties every clip it passed through to that flower. */
+    /**
+     * A daisy chain: each flower is a bus, and the line drawn from it adds every clip it passed through to
+     * that bus. A clip belongs to one flower only, the last it was chained to: it leaves any other bus
+     * (and a bus left with nothing on it is undone).
+     */
     fun makeChain(flowerId: String, clipIds: List<String>, path: List<FloatArray>) {
-        project.chains.removeAll { it.flowerId == flowerId }
-        if (clipIds.isEmpty()) { syncRack(); save(); changed(); return }
-        if (project.chains.size >= MAX_CHAINS) return message("The garden holds $MAX_CHAINS daisy chains. Double-tap a flower to undo its chain.")
-        project.chains += DaisyChain(flowerId, clipIds.distinct().toMutableList(), path.toMutableList())
+        val add = clipIds.distinct()
+        if (add.isEmpty()) return
+        val existing = project.chains.firstOrNull { it.flowerId == flowerId }
+        if (existing == null && project.chains.size >= MAX_CHAINS) return message("The garden holds $MAX_CHAINS daisy chains. Double-tap a flower to undo its chain.")
+        for (ch in project.chains) if (ch !== existing) ch.clipIds.removeAll(add)
+        project.chains.removeAll { it !== existing && it.clipIds.isEmpty() }
+        val bus = existing ?: DaisyChain(flowerId, mutableListOf(), path.toMutableList()).also { project.chains += it }
+        add.forEach { if (it !in bus.clipIds) bus.clipIds += it }
         val f = project.flowers.first { it.id == flowerId }
-        message("${f.name} now colours " + clipIds.distinct().mapNotNull { clipById(it)?.name ?: takeById(it)?.name }.joinToString())
+        message("${f.name} now colours " + bus.clipIds.mapNotNull { clipById(it)?.name ?: takeById(it)?.name }.joinToString())
         syncRack(); save(); changed()
     }
 
@@ -727,24 +736,44 @@ object Studio : Transport.Listener, MidiInput.Sink {
     }
 
     /** Shuffle: everything in Clibbins moves to new spots. */
-    fun shuffleLayout() { project.layoutSeed = kotlin.random.Random.nextInt(1, 1_000_000); save(); changed() }
+    fun shuffleLayout() { project.layoutSeed = kotlin.random.Random.nextInt(1, 1_000_000); project.spots.clear(); spotsVersion++; save(); changed() }
+
+    /** Bumped whenever an item's spot changes, so the Clip Launcher lays itself out again. */
+    var spotsVersion = 0; private set
+    /** An item placed or moved in the Clip Launcher: its centre, 0..1 across and down the field. */
+    fun setSpot(id: String, cx: Float, cy: Float, persist: Boolean = true) {
+        project.spots[id] = floatArrayOf(cx.coerceIn(0f, 1f), cy.coerceIn(0f, 1f)); spotsVersion++
+        if (persist) save()
+    }
 
     val sceneQueued get() = t.queuedAt >= 0
 
     /** The roof: play what's queued. Starts now if stopped, or when the current loop comes round. */
     fun playScene() {
-        if (sceneQueued) { Audio.post { t.cancelScene() }; message("Next scene cancelled"); return }
+        if (sceneQueued) { launching = null; Audio.post { t.cancelScene() }; message("Next scene cancelled"); return }
         val clips = clibbinsClips.filter { it.id in project.queued }
         val takes = clibbinsTakes.filter { it.id in project.queued }
         if (clips.isEmpty() && takes.isEmpty()) {
-            if (!t.playing) { play(); message("Playing. Tap clips to queue them, then tap ▶ Play again.") }
-            else message("Tap clips to queue them first")
+            if (!t.playing) { play(); message("Playing. Double-tap clips to queue them, then tap ▶ Play again.") }
+            else message("Double-tap clips to queue them first")
             return
         }
         val pairs = clips.map { it to engine(it.engine) }
+        launching = (clips.map { it.id } + takes.map { it.id }).toSet(); launchedAt = System.currentTimeMillis()
         Audio.post { t.queueScene(pairs, false, null, takes) }
-        if (t.playing) message("Next scene starts when this loop comes round")
         changed()
+    }
+
+    /** The clips of the scene waiting to start: they stay queued until they're playing. */
+    private var launching: Set<String>? = null
+    private var launchedAt = 0L
+    /** Called every frame by the Clip Launcher: once the queued scene has started, its clips are no longer queued. */
+    fun sceneTick() {
+        val l = launching ?: return
+        // (the scene reaches the audio thread a moment after ▶ Play)
+        if (sceneQueued || System.currentTimeMillis() - launchedAt < 400) return
+        launching = null
+        if (project.queued.removeAll { it in l && isPlaying(it) }) { save(); changed() }
     }
 
     /**

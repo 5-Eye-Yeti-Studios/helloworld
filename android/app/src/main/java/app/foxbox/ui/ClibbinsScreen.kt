@@ -39,6 +39,11 @@ class LaunchModel(
     val taping: Boolean = false,
     /** The metronome (the studio's Click). */
     val click: Boolean = false,
+    /** Beats until the queued scene starts (-1: none waiting): shown on the poetry stone. */
+    val countdown: Int = -1,
+    /** Saved spots (item id → centre, 0..1 of the field) and their version (bumped on every change). */
+    val spots: Map<String, FloatArray> = emptyMap(),
+    val spotsVersion: Int = 0,
 ) {
     /** A clip box. `wave` is set for audio takes: the box is drawn in the shape of its waveform. */
     class Box(val id: String, val name: String, val block: String, val accent: Int, val queued: Boolean, val playing: Boolean, val muted: Boolean, val volume: Float,
@@ -65,6 +70,8 @@ object ClipField {
     private const val WHITE = 0xFFFFFFFF.toInt()
     private const val GREY = 0xFFA8A8A8.toInt()
     private const val QUEUED = 0xFF3FB8AF.toInt()
+    /** Queued clips flicker like an exotic's name in Wildwood Hall: violet, teal, sky. */
+    fun exotic(time: Float, k: Int = 0): Int = when (((time * 4).toInt() + k) % 3) { 0 -> 0xFFB060F0.toInt(); 1 -> 0xFF20C0B0.toInt(); else -> 0xFF60E0F0.toInt() }
     private const val PLAYING = 0xFFE8742C.toInt()
     private const val REC = 0xFFFF4A3A.toInt()
 
@@ -72,6 +79,13 @@ object ClipField {
     val masterLane = FloatArray(4)
     /** Centre of every clip, take and flower this frame, for routing daisy chains. */
     private val centres = HashMap<String, FloatArray>()
+    /** The item being carried, and where its centre is (screen px): drawn there instead of its spot. */
+    var carryId: String? = null
+    val carryAt = FloatArray(2)
+    /** Spots worked out this frame for items that had none (centre, 0..1 of the field), for the project to keep. */
+    val newSpots = HashMap<String, FloatArray>()
+    /** The field the items lie in (l, t, r, b), to turn a carried item's position into a spot. */
+    val field = FloatArray(4)
 
     class Hit(val id: String, val kind: Int, val l: Float, val t: Float, val r: Float, val b: Float) {
         val cx get() = (l + r) / 2; val cy get() = (t + b) / 2
@@ -92,6 +106,8 @@ object ClipField {
     private val txt by lazy { Px.text(12f, WHITE) }
     private val sub by lazy { Px.text(9f, GREY) }
     private val big by lazy { Px.text(14f, WHITE) }
+    private val stoneSmall by lazy { Px.text(9f, 0xFF14200F.toInt(), headFont = true) }
+    private val stoneBig by lazy { Px.text(30f, 0xFF14200F.toInt(), headFont = true) }
 
     private class Spot(val x: Float, val y: Float, val w: Float, val h: Float, val tilt: Float)
     private val spots = HashMap<String, Spot>()
@@ -311,16 +327,34 @@ object ClipField {
         m.clips.forEach { items += Triple(it.id, Px.dp(100f + hash(it.id, 1) * 28f), Px.dp(38f + hash(it.id, 2) * 8f)) }
         items += Triple(POEM_ID, Px.dp(112f), Px.dp(84f))
         m.flowers.forEach { items += Triple(it.id, Px.dp(56f), Px.dp(98f)) }
-        val sig = "${w.toInt()}x${h.toInt()}:${m.seed}:" + items.joinToString(",") { it.first }
-        if (sig != spotSig) { seed = m.seed; place(items, pad, fieldTop, w - pad, fieldBottom, blocked); spotSig = sig }
+        val sig = "${w.toInt()}x${h.toInt()}:${m.seed}:${m.spotsVersion}:" + items.joinToString(",") { it.first }
+        field[0] = pad; field[1] = fieldTop; field[2] = w - pad; field[3] = fieldBottom
+        if (sig != spotSig) { seed = m.seed; place(items, pad, fieldTop, w - pad, fieldBottom, blocked, m.spots); spotSig = sig }
+        // the carried item follows the finger
+        val cid = carryId
+        val cs = if (cid != null) spots[cid] else null
+        val carried = if (cid != null && cs != null) Spot(carryAt[0] - cs.w / 2, carryAt[1] - cs.h / 2, cs.w, cs.h, cs.tilt) else null
+        fun spotOf(id: String) = if (id == cid && carried != null) carried else spots[id]
 
         spots[POEM_ID]?.let { sp ->
             PoemStone.draw(c, sp.x, sp.y, sp.w, sp.h, Px.u * 0.5f)
             Grass.tuft(c, sp.x + sp.w * 0.3f, sp.y + sp.h * 0.97f, Px.u * 0.5f, 11); Grass.tuft(c, sp.x + sp.w * 0.72f, sp.y + sp.h * 0.98f, Px.u * 0.5f, 23)
+            // the countdown to the next scene, carved into the stone
+            if (m.countdown >= 0) {
+                val cx = sp.x + sp.w / 2
+                stoneSmall.textSize = Px.dp(9f); stoneBig.textSize = Px.dp(30f)
+                for ((p, col) in listOf(stoneSmall to 0xFF14200F.toInt(), stoneBig to 0xFF14200F.toInt())) p.color = col
+                stoneSmall.color = 0xFFDDE3C8.toInt(); c.textCentered("NEXT SCENE", cx + Px.dp(0.7f), sp.y + sp.h * 0.36f + Px.dp(0.7f), stoneSmall)
+                stoneSmall.color = 0xFF14200F.toInt(); c.textCentered("NEXT SCENE", cx, sp.y + sp.h * 0.36f, stoneSmall)
+                val n = m.countdown.toString()
+                stoneBig.color = exotic(time); c.textCentered(n, cx + Px.dp(1.2f), sp.y + sp.h * 0.64f + Px.dp(1.2f), stoneBig)
+                stoneBig.color = 0xFF14200F.toInt(); c.textCentered(n, cx, sp.y + sp.h * 0.64f, stoneBig)
+                stoneSmall.color = 0xFF14200F.toInt(); c.textCentered(if (m.countdown == 1) "beat" else "beats", cx, sp.y + sp.h * 0.84f, stoneSmall)
+            }
             hits += Hit(POEM_ID, K_POEM, sp.x, sp.y, sp.x + sp.w, sp.y + sp.h)
         }
         for (f in m.flowers) {
-            val sp = spots[f.id] ?: continue
+            val sp = spotOf(f.id) ?: continue
             val fx = sp.x + sp.w / 2; val fy = sp.y + sp.h * 0.24f
             c.flower(fx, fy, 1.45f, f.bloom, f.variant, time, f.chain >= 0 && m.playing)
             Grass.tuft(c, fx, sp.y + sp.h, Px.u * 0.5f, f.id.hashCode())
@@ -331,14 +365,14 @@ object ClipField {
         }
 
         for (b in m.clips) {
-            val s = spots[b.id] ?: continue
+            val s = spotOf(b.id) ?: continue
             val alpha = if (b.muted) 0.35f else 0.45f + 0.55f * b.volume
             val pulse = if (b.playing && blink) 1f else 0f
-            val edge = if (selected == b.id) WHITE else if (b.playing) PLAYING else if (b.queued) QUEUED else if (b.wave != null) Pal.alpha(b.accent, 0.7f) else EDGE
+            val edge = if (selected == b.id) WHITE else if (b.playing) PLAYING else if (b.wave != null) Pal.alpha(b.accent, 0.7f) else EDGE
             c.save(); c.rotate(s.tilt, s.x + s.w / 2, s.y + s.h / 2)
-            // selected: a breathing glow; selected or queued for the next scene: sparkles until deselected
+            // selected (its mixer open): a breathing glow; playing: sparkles; queued: a flickering border (below)
             if (selected == b.id) halo(c, s.x, s.y - pulse, s.x + s.w, s.y + s.h - pulse, time)
-            if (selected == b.id || b.queued) sparkles(c, s.x, s.y - pulse, s.x + s.w, s.y + s.h - pulse, time, b.id, selected != b.id)
+            if (b.playing) sparkles(c, s.x, s.y - pulse, s.x + s.w, s.y + s.h - pulse, time, b.id, false)
             val ta = maxOf(alpha, 0.75f)
             val wv = b.wave
             if (wv != null) {
@@ -355,7 +389,14 @@ object ClipField {
                 label(c, b.name, s.x + s.w / 2 + Px.dp(4f), s.y + s.h * 0.4f, txt, Pal.alpha(WHITE, ta), s.w - Px.dp(26f))
                 label(c, b.block.uppercase() + if (b.muted) " · MUTED" else "", s.x + s.w / 2 + Px.dp(4f), s.y + s.h * 0.75f, sub.apply { textSize = Px.dp(8f) }, Pal.alpha(GREY, ta), s.w - Px.dp(26f))
             }
-            if (b.queued || b.playing) c.fill(s.x + Px.dp(3f), s.y + Px.dp(6f), s.x + Px.dp(5f), s.y + s.h - Px.dp(6f), if (b.playing) PLAYING else QUEUED)
+            if (b.playing) c.fill(s.x + Px.dp(3f), s.y + Px.dp(6f), s.x + Px.dp(5f), s.y + s.h - Px.dp(6f), PLAYING)
+            if (b.queued) {
+                // queued for the next scene: a thick border flickering violet, teal and sky, like an exotic
+                val g = Px.dp(2.5f); val o = Px.dp(3f)
+                val l0 = s.x - o; val t0 = s.y - pulse - o; val r0 = s.x + s.w + o; val b0 = s.y + s.h - pulse + o
+                c.fill(l0, t0, r0, t0 + g, exotic(time, 0)); c.fill(l0, b0 - g, r0, b0, exotic(time, 1))
+                c.fill(l0, t0, l0 + g, b0, exotic(time, 2)); c.fill(r0 - g, t0, r0, b0, exotic(time, 1))
+            }
             c.restore()
             hits += Hit(b.id, if (b.wave != null) K_TAKE else K_CLIP, s.x, s.y, s.x + s.w, s.y + s.h)
             centres[b.id] = floatArrayOf(s.x + s.w / 2, s.y + s.h / 2)
@@ -370,7 +411,7 @@ object ClipField {
         }
 
         // ---- daisy chains, routed from wherever things lie now
-        for ((k, chain) in m.chains.withIndex()) tracer(c, (listOf(chain.first) + chain.second).mapNotNull { centres[it] }, CHAIN[k % 3], Px.u * 0.8f, time)
+        for ((k, chain) in m.chains.withIndex()) tracer(c, busLine(chain.first, chain.second, cid, carried), CHAIN[k % 3], Px.u * 0.8f, time)
         if (m.drawing.size > 1) tracer(c, m.drawing, CHAIN[m.chains.size.coerceAtMost(2)], Px.u * 0.8f, time)
 
         // ---- a line of poetry, in white across the top (nothing is placed under it)
@@ -387,11 +428,22 @@ object ClipField {
      * keep the one furthest from everything already placed (spread out, but
      * random), never overlapping when there's room. Same seed, same layout.
      */
-    private fun place(items: List<Triple<String, Float, Float>>, l: Float, t: Float, r: Float, b: Float, blocked: List<FloatArray>) {
-        spots.clear()
+    private fun place(items: List<Triple<String, Float, Float>>, l: Float, t: Float, r: Float, b: Float, blocked: List<FloatArray>, stored: Map<String, FloatArray>) {
+        spots.clear(); newSpots.clear()
         val placed = ArrayList<FloatArray>()
         val gap = Px.dp(12f)
+        // items with a spot of their own lie where they were left (kept on screen, off the mixer)
         for ((id, bw, bh) in items) {
+            val sp = stored[id] ?: continue
+            val x = (l + sp[0] * (r - l) - bw / 2).coerceIn(l, maxOf(l, r - bw))
+            val y = (t + sp[1] * (b - t) - bh / 2).coerceIn(t, maxOf(t, b - bh))
+            var s = floatArrayOf(x, y, x + bw, y + bh)
+            for (k in blocked) if (k[0] < s[2] && s[0] < k[2] && k[1] < s[3] && s[1] < k[3]) { val nx = k[2] + gap; s = floatArrayOf(nx, s[1], nx + bw, s[3]) }
+            placed += s
+            spots[id] = Spot(s[0], s[1], bw, bh, if (id != POEM_ID && bh < Px.dp(60f)) (hash(id, 3) - 0.5f) * 7f else 0f)
+        }
+        for ((id, bw, bh) in items) {
+            if (id in stored) continue
             fun free(cd: FloatArray, gp: Float = gap) = (placed + blocked).none { it[0] < cd[2] + gp && cd[0] < it[2] + gp && it[1] < cd[3] + gp && cd[1] < it[3] + gp }
             fun clearance(cd: FloatArray): Float {
                 var best = Float.MAX_VALUE
@@ -422,7 +474,88 @@ object ClipField {
             for (k in blocked) if (k[0] < s[2] && s[0] < k[2] && k[1] < s[3] && s[1] < k[3]) { val nx = k[2] + gap; s = floatArrayOf(nx, s[1], nx + bw, s[3]) }
             placed += s
             spots[id] = Spot(s[0], s[1], bw, bh, if (id != POEM_ID && bh < Px.dp(60f)) (hash(id, 3) - 0.5f) * 7f else 0f)
+            // from now on it stays here (until it's moved or the garden is shuffled)
+            newSpots[id] = floatArrayOf(((s[0] + bw / 2) - l) / (r - l).coerceAtLeast(1f), ((s[1] + bh / 2) - t) / (b - t).coerceAtLeast(1f))
         }
+    }
+
+    // ---- a flower's bus line: from the flower through everything on its bus, going round whatever isn't on it
+    private val busCache = HashMap<String, Pair<String, List<FloatArray>>>()
+    private fun busLine(flowerId: String, members: List<String>, cid: String?, carried: Spot?): List<FloatArray> {
+        fun rectOf(id: String): FloatArray? { val sp = if (id == cid && carried != null) carried else spots[id] ?: return null; return floatArrayOf(sp.x, sp.y, sp.x + sp.w, sp.y + sp.h) }
+        val start = centres[flowerId] ?: return emptyList()
+        // visit the bus's clips nearest-first from the flower, so the line stays short
+        val left = members.mapNotNull { id -> centres[id]?.let { id to it } }.toMutableList()
+        val pts = ArrayList<FloatArray>(); pts += start
+        var at = start
+        while (left.isNotEmpty()) {
+            val next = left.minByOrNull { hypot(it.second[0] - at[0], it.second[1] - at[1]) }!!
+            left.remove(next); pts += next.second; at = next.second
+        }
+        if (pts.size < 2) return pts
+        val on = members.toHashSet().apply { add(flowerId) }
+        val obstacles = ArrayList<FloatArray>()
+        for (id in spots.keys) if (id !in on) rectOf(id)?.let { obstacles += it }
+        if (mixerBox[2] > mixerBox[0]) obstacles += mixerBox.copyOf()
+        val key = buildString { pts.forEach { append(it[0].toInt()).append(',').append(it[1].toInt()).append(';') }; append('|'); obstacles.forEach { append(it[0].toInt()).append(',').append(it[1].toInt()).append(';') } }
+        busCache[flowerId]?.let { if (it.first == key) return it.second }
+        val out = ArrayList<FloatArray>(); out += pts[0]
+        for (i in 1 until pts.size) { val seg = route(pts[i - 1], pts[i], obstacles); for (k in 1 until seg.size) out += seg[k] }
+        busCache[flowerId] = key to out
+        return out
+    }
+
+    /** A path from a to b on a coarse grid that keeps clear of `obstacles` (A*, eight ways); straight if there's no way round. */
+    private fun route(a: FloatArray, b: FloatArray, obstacles: List<FloatArray>): List<FloatArray> {
+        val cell = Px.dp(10f); val pad = Px.dp(4f)
+        val minX = minOf(a[0], b[0]) - Px.dp(220f); val minY = minOf(a[1], b[1]) - Px.dp(160f)
+        val cols = ((maxOf(a[0], b[0]) + Px.dp(220f) - minX) / cell).toInt() + 1
+        val rows = ((maxOf(a[1], b[1]) + Px.dp(160f) - minY) / cell).toInt() + 1
+        if (cols * rows > 40000) return listOf(a, b)
+        val blocked = BooleanArray(cols * rows)
+        for (o in obstacles) {
+            val c0 = ((o[0] - pad - minX) / cell).toInt().coerceAtLeast(0); val c1 = ((o[2] + pad - minX) / cell).toInt().coerceAtMost(cols - 1)
+            val r0 = ((o[1] - pad - minY) / cell).toInt().coerceAtLeast(0); val r1 = ((o[3] + pad - minY) / cell).toInt().coerceAtMost(rows - 1)
+            for (rr in r0..r1) for (cc in c0..c1) blocked[rr * cols + cc] = true
+        }
+        val sc = ((a[0] - minX) / cell).toInt().coerceIn(0, cols - 1); val sr = ((a[1] - minY) / cell).toInt().coerceIn(0, rows - 1)
+        val gc = ((b[0] - minX) / cell).toInt().coerceIn(0, cols - 1); val gr = ((b[1] - minY) / cell).toInt().coerceIn(0, rows - 1)
+        val start = sr * cols + sc; val goal = gr * cols + gc
+        blocked[start] = false; blocked[goal] = false
+        val gScore = FloatArray(cols * rows) { Float.MAX_VALUE }; val from = IntArray(cols * rows) { -1 }
+        val open = java.util.PriorityQueue<Pair<Float, Int>>(compareBy { it.first })
+        fun h(i: Int): Float { val dx = abs(i % cols - gc).toFloat(); val dy = abs(i / cols - gr).toFloat(); return maxOf(dx, dy) + 0.414f * minOf(dx, dy) }
+        gScore[start] = 0f; open += 0f to start
+        var found = false
+        while (open.isNotEmpty()) {
+            val (_, cur) = open.poll()!!
+            if (cur == goal) { found = true; break }
+            val cx = cur % cols; val cy = cur / cols
+            for (dy in -1..1) for (dx in -1..1) {
+                if (dx == 0 && dy == 0) continue
+                val nx = cx + dx; val ny = cy + dy
+                if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue
+                val ni = ny * cols + nx
+                if (blocked[ni]) continue
+                // no cutting a corner of something in the way
+                if (dx != 0 && dy != 0 && (blocked[cy * cols + nx] || blocked[ny * cols + cx])) continue
+                val g = gScore[cur] + if (dx != 0 && dy != 0) 1.414f else 1f
+                if (g < gScore[ni]) { gScore[ni] = g; from[ni] = cur; open += (g + h(ni)) to ni }
+            }
+        }
+        if (!found) return listOf(a, b)
+        val cells = ArrayList<Int>(); var k = goal
+        while (k != -1) { cells += k; k = from[k] }
+        cells.reverse()
+        // keep only the turns
+        val out = ArrayList<FloatArray>(); out += a
+        for (i in 1 until cells.size - 1) {
+            val p = cells[i - 1]; val q = cells[i]; val n = cells[i + 1]
+            if ((q % cols - p % cols) != (n % cols - q % cols) || (q / cols - p / cols) != (n / cols - q / cols))
+                out += floatArrayOf(minX + (q % cols + 0.5f) * cell, minY + (q / cols + 0.5f) * cell)
+        }
+        out += b
+        return out
     }
 
     fun tracer(c: Canvas, pts: List<FloatArray>, col: Int, g: Float, t: Float) {
@@ -449,15 +582,21 @@ object ClipField {
 
 /**
  * Clibbins (opened from the rail):
- *  - Tap a clip or take to queue it and select it: a volume fader, a pan
- *    slider and a rename button appear. Double-tap to mute.
+ *  - Tap a clip or take to mute / unmute it (muted ones go faint). Double-tap
+ *    to queue it for the next scene (a flickering border), again to unqueue.
+ *    Playing clips sparkle; the countdown to the next scene is on the stone.
+ *  - Hold a clip, take or flower to pick it up: drag it anywhere (it stays
+ *    there), or onto R.I.P. to lay it to rest. Let go and its mixer opens
+ *    (volume, pan, rename; bloom for a flower).
  *  - ▶ Play starts the queued clips (when the current loop comes round),
  *    ■ Stop stops, ● Rec counts in two bars and records the armed tracks.
  *  - The mixer: arm and pick the input for each track; the master fader sets
  *    the overall level, and arming the master records the mix to tape while
  *    playing (stopping exports the song).
- *  - Drag a line from a flower through clips to make a daisy chain (up to 3).
- *  - Hold a clip until it clicks, then drag it to R.I.P. to lay it to rest.
+ *  - Drag a line from a flower through clips to put them on its bus (up to 3
+ *    buses; a clip is only ever on the bus it joined last). The line is
+ *    redrawn round whatever isn't on the bus. Double-tap a flower to undo it.
+ *  - The eye never opens while things are being moved, and shuts if they are.
  */
 @SuppressLint("ViewConstructor")
 class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
@@ -502,23 +641,32 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
         val status = when {
             t.audioRec == Transport.Rec.ARMED -> "Count-in… ${t.beat + 1}"
             t.audioRec == Transport.Rec.RECORDING -> "Recording: tap ● Rec to stop"
-            Studio.sceneQueued -> "Next scene in ${Math.ceil(maxOf(0.0, (t.queuedAt - t.tick) / Ticks.PPQ)).toInt()} beats"
             t.playing -> "${t.bar + 1}.${t.beat + 1}  ·  ${p.bpm.toInt()} BPM"
             boxes.isEmpty() -> "Record clips in Studio View, or arm a track and ● Rec"
-            else -> "Tap clips to queue them, then ▶ Play"
+            else -> "Double-tap clips to queue them, then ▶ Play"
         }
+        Studio.sceneTick()
+        val countdown = if (Studio.sceneQueued) Math.ceil(maxOf(0.0, (t.queuedAt - t.tick) / Ticks.PPQ)).toInt().coerceAtLeast(1) else -1
         val q = poem.takeIf { System.currentTimeMillis() - poemAt < 20_000 }
         return LaunchModel(boxes, strips, flowers, chains, chainPath.toList(), t.playing, Studio.sceneQueued, Studio.armed.any { it }, t.audioRec, (t.beat + 1).toInt(),
-            status, p.layoutSeed, q, p.audioMaster, Audio.peak, Studio.masterArmed, Studio.taping, t.metronome)
+            status, p.layoutSeed, q, p.audioMaster, Audio.peak, Studio.masterArmed, Studio.taping, t.metronome, countdown, p.spots, Studio.spotsVersion)
     }
 
     override fun paint(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         val time = (System.nanoTime() - t0) / 1e9f
+        ClipField.carryId = carrying
+        if (carrying != null) { ClipField.carryAt[0] = curX + carryOff[0]; ClipField.carryAt[1] = curY + carryOff[1] }
         ClipField.draw(c, w, h, model(), time, selected, hits)
+        // things laid out for the first time keep their spots from now on
+        if (ClipField.newSpots.isNotEmpty()) {
+            val fresh = ClipField.newSpots.toList(); ClipField.newSpots.clear()
+            fresh.forEach { (id, s) -> Studio.setSpot(id, s[0], s[1], persist = false) }
+            Studio.save()
+        }
         drawEye(c, w, h)
-        drawControls(c, w, h)
-        if (burying != null) {
+        if (carrying == null) drawControls(c, w, h) else { fader.fill(0f); panBox.fill(0f); renameBox.fill(0f) }
+        if (carrying != null) {
             val sh = minOf(h / 3.2f, Px.dp(190f))
             stone[0] = w / 2 - sh * 0.6f; stone[1] = h - Px.dp(8f) - sh * 1.1f; stone[2] = w / 2 + sh * 0.6f; stone[3] = h - Px.dp(8f)
             with(Iso) { c.tombstone(w / 2, h - Px.dp(8f), sh, overStone(), ripP) }
@@ -542,6 +690,11 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
 
     private fun drawEye(c: Canvas, w: Float, h: Float) {
         val now = System.currentTimeMillis()
+        // it never opens while things are being moved about (and shuts the moment one is picked up)
+        if (busy()) {
+            if (eyeUntil == 0L) eyeNext = maxOf(eyeNext, now + 4_000L)
+            else if (carrying != null && now < eyeUntil) eyeUntil = now - 250L
+        }
         if (eyeUntil == 0L && now >= eyeNext) {
             if (placeEye(w, h)) {
                 eyeFrom = now; eyeUntil = now + 5_000L + rnd.nextLong(10_000L)
@@ -572,6 +725,7 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
     }
 
     private var eyeSore = false
+    private fun busy() = carrying != null || chainFlower != null
     private var eyeOpen = 0f
     private fun onEye(x: Float, y: Float): Boolean {
         if (eyeUntil == 0L || eyeOpen < 0.2f) return false
@@ -667,7 +821,9 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
     private var eyeTouch = false
     private var downX = 0f; private var downY = 0f; private var curX = 0f; private var curY = 0f
     private var moved = false
-    private var burying: String? = null
+    /** The item being carried (picked up by a long press). */
+    private var carrying: String? = null
+    private val carryOff = FloatArray(2)
     private val stone = FloatArray(4)
     private fun overStone() = curX in stone[0]..stone[2] && curY in stone[1]..stone[3]
     private var selected: String? = null
@@ -679,11 +835,15 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
     private var lastTapAt = 0L
     private var pendingTap: Runnable? = null
 
+    /** A long press picks the item up: it follows the finger until it's let go, and then its mixer opens. */
     private val longPress = Runnable {
         val hh = downHit ?: return@Runnable
         if (moved || hh.kind !in listOf(ClipField.K_CLIP, ClipField.K_TAKE, ClipField.K_FLOWER)) return@Runnable
-        burying = hh.id; selected = null
+        pendingTap?.let { removeCallbacks(it) }; pendingTap = null; lastTapId = null
+        carrying = hh.id; selected = null
+        carryOff[0] = hh.cx - curX; carryOff[1] = hh.cy - curY
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        invalidate()
     }
 
     private fun hitAt(x: Float, y: Float) = hits.lastOrNull { it.has(x, y) }
@@ -711,9 +871,9 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
                 when (drag) { 1 -> { setFader(y); return true }; 2 -> { setPan(x); return true }; 3 -> { setLane(y); return true } }
                 if (!moved && hypot(x - downX, y - downY) > Px.dp(10f)) {
                     moved = true
-                    if (burying == null) removeCallbacks(longPress)
+                    if (carrying == null) removeCallbacks(longPress)
                     val hh = downHit
-                    if (burying == null && hh != null && hh.kind == ClipField.K_FLOWER) {
+                    if (carrying == null && hh != null && hh.kind == ClipField.K_FLOWER) {
                         chainFlower = hh.id; chainPath.clear(); chainClips.clear()
                         chainPath += floatArrayOf(hh.cx, hh.cy)
                     }
@@ -731,10 +891,20 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
                     if (hypot(x - downX, y - downY) < Px.dp(14f)) pokeEye()
                     return true
                 }
-                val b = burying
+                val b = carrying
                 when {
                     drag != 0 -> { drag = 0; Studio.save() }
-                    b != null -> { if (overStone()) Studio.bury(b); burying = null }
+                    b != null -> {
+                        carrying = null; ClipField.carryId = null
+                        if (overStone()) Studio.bury(b)
+                        else {
+                            if (moved) {
+                                val f = ClipField.field
+                                Studio.setSpot(b, (x + carryOff[0] - f[0]) / (f[2] - f[0]).coerceAtLeast(1f), (y + carryOff[1] - f[1]) / (f[3] - f[1]).coerceAtLeast(1f))
+                            }
+                            selected = b
+                        }
+                    }
                     chainFlower != null -> {
                         val w = width.toFloat(); val h = height.toFloat()
                         Studio.makeChain(chainFlower!!, chainClips.toList(), chainPath.map { floatArrayOf(it[0] / w, it[1] / h) })
@@ -744,7 +914,7 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
                 }
                 downHit = null
             }
-            MotionEvent.ACTION_CANCEL -> { eyeTouch = false; removeCallbacks(longPress); burying = null; chainFlower = null; chainPath.clear(); drag = 0; downHit = null }
+            MotionEvent.ACTION_CANCEL -> { eyeTouch = false; removeCallbacks(longPress); carrying = null; ClipField.carryId = null; chainFlower = null; chainPath.clear(); drag = 0; downHit = null }
         }
         return true
     }
@@ -789,11 +959,13 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
                 pendingTap?.let { removeCallbacks(it) }; pendingTap = null
                 if (double) {
                     lastTapId = null
-                    if (hh.kind == ClipField.K_FLOWER) { Studio.clearChain(hh.id); Studio.message("Daisy chain undone") } else Studio.toggleMute(hh.id)
+                    // double tap: a clip is queued for the next scene (or unqueued); a flower lets go of its bus
+                    if (hh.kind == ClipField.K_FLOWER) { Studio.clearChain(hh.id); Studio.message("Daisy chain undone") } else Studio.toggleQueued(hh.id)
                     return
                 }
                 lastTapId = hh.id; lastTapAt = now
-                val single = Runnable { pendingTap = null; selected = hh.id; if (hh.kind != ClipField.K_FLOWER) Studio.toggleQueued(hh.id) }
+                // single tap: a clip mutes / unmutes; a flower shows its bloom
+                val single = Runnable { pendingTap = null; if (hh.kind == ClipField.K_FLOWER) selected = hh.id else { if (selected != hh.id) selected = null; Studio.toggleMute(hh.id) } }
                 pendingTap = single
                 postDelayed(single, 260)
             }

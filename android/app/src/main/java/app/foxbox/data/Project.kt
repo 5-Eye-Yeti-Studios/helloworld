@@ -65,6 +65,8 @@ class Project(val dir: File) {
     var engineState = JSONObject()
     /** Seed for where things lie in Clibbins (Shuffle picks a new one). */
     var layoutSeed = 0
+    /** Where each Clip Launcher item lies (its centre, 0..1 across and down the field), once placed or moved. */
+    val spots = mutableMapOf<String, FloatArray>()
     /** Level of the master audio track. */
     var audioMaster = 0.75f
     /** The song laid out on the Fire Escape. */
@@ -87,7 +89,7 @@ class Project(val dir: File) {
         put("queued", JSONArray(queued.toList()))
         put("chains", JSONArray().apply { chains.forEach { put(it.toJson()) } })
         put("flowers", JSONArray().apply { flowers.forEach { put(it.toJson()) } })
-        put("engines", engineState); put("layoutSeed", layoutSeed); put("audioMaster", audioMaster.toDouble())
+        put("engines", engineState); put("layoutSeed", layoutSeed); put("spots", JSONObject().apply { spots.forEach { (k, v) -> put(k, JSONArray(listOf(v[0].toDouble(), v[1].toDouble()))) } }); put("audioMaster", audioMaster.toDouble())
         // the audio tracks' faders and their dynamics / effects, and the master's
         put("trackLevels", JSONArray(Audio.channelLevel.map { it.toDouble() }))
         put("trackFx", JSONArray().apply { Audio.stripFx.forEach { put(it.p.save()) } })
@@ -118,6 +120,7 @@ class Project(val dir: File) {
         chains.clear(); o.optJSONArray("chains")?.let { a -> for (i in 0 until minOf(3, a.length())) chains += DaisyChain.fromJson(a.getJSONObject(i)) }
         flowers.clear(); o.optJSONArray("flowers")?.let { a -> for (i in 0 until a.length()) flowers += Flower.fromJson(a.getJSONObject(i)) }
         engineState = o.optJSONObject("engines") ?: JSONObject()
+        spots.clear(); o.optJSONObject("spots")?.let { so -> so.keys().forEach { k -> so.optJSONArray(k)?.let { a -> if (a.length() >= 2) spots[k] = floatArrayOf(a.getDouble(0).toFloat(), a.getDouble(1).toFloat()) } } }
         layoutSeed = o.optInt("layoutSeed"); audioMaster = o.optDouble("audioMaster", 0.75).toFloat()
         mixState = JSONObject().apply {
             o.optJSONArray("trackLevels")?.let { put("levels", it) }; o.optJSONArray("trackFx")?.let { put("fx", it) }; o.optJSONObject("masterFx")?.let { put("master", it) }
