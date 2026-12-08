@@ -31,7 +31,7 @@ object Blocks {
         BlockType("reflections", "Reflections", BlockKind.MELODIC, "Sampler with time stretch"),
         BlockType("leaves", "Leaves", BlockKind.MELODIC, "Granular synth"),
         BlockType("minds", "Minds", BlockKind.DRUMS, "Generative drums"),
-        BlockType("bumble", "Bumble", BlockKind.MELODIC, "Mono bass synth with sequencer"),
+        BlockType("bumble", "Bumble", BlockKind.MELODIC, "Mono wavetable bass synth with sequencer"),
         BlockType("pickup", "Pickup", BlockKind.PADS, "Vintage 16-pad sampler"),
         BlockType("hollows", "Hollows", BlockKind.DRUMS, "Physically modelled drums and percussion"),
     )

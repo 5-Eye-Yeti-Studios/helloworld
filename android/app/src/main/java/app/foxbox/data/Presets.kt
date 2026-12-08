@@ -54,9 +54,13 @@ object Presets {
         val e = block.engine
         // Only the params the preset names change (factory presets leave the XY pad and patterns alone).
         p.params.keys().forEach { k -> e.p.all[k]?.set(p.params.getDouble(k).toFloat()) }
-        if (!p.factory) e.loadExtra(p.extra)
+        if (!p.factory) {
+            // a Bumble sound saved before its wavetables: move it onto the new ones
+            if (e is app.foxbox.engines.Bumble && p.extra.optInt("bumbleVer", 1) < 2) { e.loadExtra(p.extra); e.migrate(p.params) }
+            else e.loadExtra(p.extra)
+        }
         // a factory sound plugs in its own patch cords (most start with them coiled up)
-        else if (e is app.foxbox.engines.Gusts) { val a = p.extra.optJSONArray("cords"); e.routes = Array(8) { k -> a?.optString(k)?.takeIf { it.isNotEmpty() && e.canPlug(it) } } }
+        else if (e is app.foxbox.audio.Patchable) { val a = p.extra.optJSONArray("cords"); e.routes = Array(e.routes.size) { k -> a?.optString(k)?.takeIf { it.isNotEmpty() && e.canPlug(it) } } }
         // Hollows' factory sounds are its kits: all eight instruments and their names
         if (p.factory && e is app.foxbox.engines.Hollows) app.foxbox.engines.Hollows.KITS.indexOfFirst { it.first == p.name }.takeIf { it >= 0 }?.let { e.applyKit(it) }
         when (e) {

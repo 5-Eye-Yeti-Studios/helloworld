@@ -40,6 +40,8 @@ interface Host {
     fun fileMenu()
     fun audioSettings()
     fun presetMenu(engineId: String)
+    /** Bumble's imported wavetables: import a WAV into a slot, or clear one. */
+    fun wavetableMenu()
     /** Pickup sample banks: load, save, import, share. */
     fun bankMenu()
     /** Chop a Pickup pad's sound across the pads. */
@@ -315,10 +317,11 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
     private fun openDrawer(e: Engine) {
         drawerOpen = true; soundBtn?.on = true
         drawer.removeAllViews()
-        if (e is app.foxbox.engines.Gusts) {
-            // Gusts has its own: scrolling left / right voice sets and patch cords
+        if (e is app.foxbox.audio.Patchable) {
+            // Gusts and Bumble have their own: patch cords (and Gusts' left / right voice sets, Bumble's tables)
             drawer.setBackgroundColor(0)
-            drawer.addView(GustsSound(context, e, { closeDrawer() }, { host.presetMenu(e.id) }), LayoutParams(MATCH, MATCH))
+            val extra = if (e is app.foxbox.engines.Bumble) listOf("Tables…" to { host.wavetableMenu() }) else emptyList()
+            drawer.addView(CordSound(context, e, { closeDrawer() }, { host.presetMenu(e.id) }, extra), LayoutParams(MATCH, MATCH))
             drawer.visibility = VISIBLE; drawer.bringToFront()
             return
         }

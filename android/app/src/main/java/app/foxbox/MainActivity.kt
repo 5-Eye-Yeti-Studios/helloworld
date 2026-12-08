@@ -72,6 +72,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         ProjectStore.init(this)
         Presets.init(this)
         app.foxbox.data.AmpLibrary.init(this)
+        app.foxbox.data.WavetableStore.init(this)
         app.foxbox.data.WraithPresets.init(this)
         Noodler.init(this)
         Noodler.onChange = { noodleKey?.invalidate() }
@@ -944,6 +945,21 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
 
     // ------------------------------------------------------------------ presets
 
+    private var tableSlot = 0
+    override fun wavetableMenu() {
+        val W = app.foxbox.audio.Wavetables
+        val slots = (0 until W.USER_SLOTS).map { k -> "User slot ${k + 1}: " + (W.userName(k) ?: "empty") }
+        choose("Bumble's wavetables: import a WAV (2048-sample frames, as most wavetable synths save them) into a slot", slots, -1) { k ->
+            tableSlot = k
+            if (W.userName(k) == null) { openDocument(REQ_TABLE, "audio/*"); return@choose }
+            choose("Slot ${k + 1}: ${W.userName(k)}", listOf("Replace with another WAV…", "Clear the slot"), -1) { j ->
+                if (j == 0) openDocument(REQ_TABLE, "audio/*")
+                else ask("Clear slot ${k + 1}?", "Sounds that use ${W.userName(k)} will play Basic until you import a table here.",
+                    "Clear" to { app.foxbox.data.WavetableStore.clear(k); Studio.message("Slot ${k + 1} cleared"); Studio.changed() }, "Keep" to null)
+            }
+        }
+    }
+
     override fun presetMenu(engineId: String) {
         val block = Blocks.get(engineId) ?: return
         val list = Presets.list(engineId)
@@ -1270,6 +1286,15 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                     } catch (ex: Exception) { Studio.message("Couldn't read that file: ${ex.message}") }
                 }.start()
             }
+            REQ_TABLE -> {
+                val slot = tableSlot
+                Studio.message("Reading the wavetable…")
+                Thread {
+                    val msg = try { "Wavetable in slot ${slot + 1}: " + app.foxbox.data.WavetableStore.import(this, uri, displayName(uri) ?: "Table", slot) + ". Choose it under Osc 1 or 2 Table." }
+                        catch (ex: Exception) { "Couldn't use that file: ${ex.message ?: "not a wavetable"}" }
+                    runOnUiThread { Studio.message(msg); Studio.changed() }
+                }.start()
+            }
             REQ_PRESET -> Thread {
                 try {
                     val p = Presets.import(this, uri)
@@ -1378,6 +1403,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         private const val REQ_TREE = 6
         private const val REQ_AMP = 30
         private const val REQ_CAB = 31
+        private const val REQ_TABLE = 32
         private const val REQ_AMP_SAVE = 60
         private const val REQ_ANALYZE = 32
         private const val REQ_IMAGE = 33

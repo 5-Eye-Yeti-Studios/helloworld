@@ -37,7 +37,7 @@ import kotlin.math.tanh
  * Patch cords: each side's two LFOs, mod envelope and amp envelope have a cord (and an amount) that can be plugged
  * into any modulatable setting on either side, or the reverb send.
  */
-class Gusts : Engine("gusts", "Gusts") {
+class Gusts : Engine("gusts", "Gusts"), app.foxbox.audio.Patchable {
     /** Super Saw first, then Saw, Square, Triangle, Sine (sounds saved before this order are moved over on load). */
     private val waves = WAVES
 
@@ -114,12 +114,13 @@ class Gusts : Engine("gusts", "Gusts") {
 
     // ------------------------------------------------------------------ patch cords
     /** The cords: [side * 4 + source] → the id of the param it's plugged into (null = coiled up). */
-    @Volatile var routes: Array<String?> = arrayOfNulls(8)
+    @Volatile override var routes: Array<String?> = arrayOfNulls(8)
+    override val cordSides get() = if (binaural.on) 2 else 1
     /** Every setting a cord can plug into, both sides, plus the reverb send. */
     val targets: List<Param> = sides[0].targets + sides[1].targets + reverb
     private val targetIndex = HashMap<String, Int>().apply { targets.forEachIndexed { i, q -> put(q.id, i) } }
-    fun canPlug(id: String) = id in targetIndex
-    fun plug(side: Int, source: Int, id: String?) {
+    override fun canPlug(id: String) = id in targetIndex
+    override fun plug(side: Int, source: Int, id: String?) {
         val r = routes.copyOf(); r[side * 4 + source] = id?.takeIf { canPlug(it) }; routes = r
     }
     fun routeOf(side: Int, source: Int) = routes[side * 4 + source]
@@ -147,7 +148,7 @@ class Gusts : Engine("gusts", "Gusts") {
         routes = rt
     }
     /** The cords plugged into a param, as side * 4 + source. */
-    fun cordsInto(id: String) = routes.indices.filter { routes[it] == id }
+    override fun cordsInto(id: String) = routes.indices.filter { routes[it] == id }
 
     override fun mirror(src: Engine) { super.mirror(src); if (src is Gusts) routes = src.routes }
     override fun saveExtra(o: JSONObject) { super.saveExtra(o); o.put("cords", JSONArray(routes.map { it ?: "" })); o.put("waveOrder", 2) }

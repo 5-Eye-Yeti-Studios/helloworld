@@ -2,7 +2,7 @@ package app.foxbox.session
 
 /** The factory sounds for each block (the same as on Android): name, then param id → value. */
 object FactoryPresets {
-    /** [cords]: Gusts' patch cords, slot (side × 4 + source: LFO 1, LFO 2, mod envelope, amp envelope) → the setting it plugs into. */
+    /** [cords]: Gusts' and Bumble's patch cords, slot (side × 4 + source: LFO 1, LFO 2, mod envelope, amp envelope) → the setting it plugs into. */
     class Preset(val block: String, val name: String, val values: Map<String, Double>, val cords: Map<Int, String> = emptyMap())
 
     /** Gusts settings that each side has (the right side's add "R"). */
@@ -27,6 +27,75 @@ object FactoryPresets {
         cs.putAll(rightCords)
         return Preset("gusts", name, all, cs)
     }
+
+    /** Bumble's starting point: every sound sets the whole voice, so nothing is left over from the last one. */
+    private val BUMBLE_BASE = mapOf("t1" to 0.0, "pos1" to 0.67, "pw1" to 0.5, "t2" to 2.0, "pos2" to 0.3, "semi2" to 0.0, "fine2" to 7.0, "sync" to 0.0,
+        "l1" to 0.8, "l2" to 0.45, "sub" to 0.6, "subOct" to 0.0, "subWave" to 1.0, "noise" to 0.0, "ring" to 0.0,
+        "harm" to 0.3, "harmDrive" to 0.4, "harmEven" to 0.6, "harmOdd" to 0.4, "harmHeight" to 0.0, "harmFocus" to 0.2, "harmPlace" to 0.0,
+        "ftype" to 1.0, "cutoff" to 520.0, "res" to 0.55, "envAmt" to 0.55, "keyTrack" to 0.5, "attack" to 0.002, "decay" to 0.25, "sustain" to 0.35, "release" to 0.12,
+        "fAttack" to 0.005, "fDecay" to 0.22, "fSustain" to 0.0, "fRelease" to 0.5, "ampAmt" to 0.5,
+        "modA" to 0.001, "modD" to 0.2, "modS" to 0.0, "modR" to 0.2, "modPitch" to 0.0, "mAmt" to 0.5,
+        "lfo1" to 5.0, "lfo1Pitch" to 0.0, "lfoAmt" to 0.5, "lfo2" to 0.6, "lfo2Shape" to 0.0, "lfo2Filter" to 0.0, "lfo2Amt" to 0.5, "glide" to 0.05, "accent" to 0.5)
+    private fun b(name: String, v: Map<String, Double>, cords: Map<Int, String> = emptyMap()) = Preset("bumble", name, BUMBLE_BASE + v, cords)
+
+    // Tables: 0 Basic (sine → triangle → saw → square), 1 Honeycomb, 2 Wingbeat, 3 Nectar, 4 Pollen, 5 Hum, 6 Stinger, 7 Hive Voice.
+    // Filters: 0 Velvet 12, 1 Thorn 18, 2 Hive Formant, 3 Comb, 4 Twin Peak. Cords: 0 LFO 1, 1 LFO 2, 2 mod envelope, 3 amp envelope.
+    private val BUMBLE = listOf(
+        b("Honeycomb Bass", mapOf("t1" to 1.0, "pos1" to 0.2, "t2" to 0.0, "pos2" to 0.67, "l2" to 0.3, "cutoff" to 600.0, "res" to 0.4,
+            "harm" to 0.35, "harmEven" to 0.7, "harmOdd" to 0.3)),
+        b("Honey Sub", mapOf("t1" to 3.0, "pos1" to 0.0, "l2" to 0.0, "sub" to 0.9, "subWave" to 0.0, "ftype" to 0.0, "cutoff" to 300.0,
+            "res" to 0.1, "harm" to 0.25, "harmDrive" to 0.3, "harmEven" to 0.8, "harmOdd" to 0.1, "harmFocus" to 0.0, "decay" to 0.5,
+            "sustain" to 0.8)),
+        b("Wingbeat Buzz", mapOf("t1" to 2.0, "pos1" to 0.6, "pos2" to 0.8, "fine2" to 10.0, "l2" to 0.6, "cutoff" to 900.0, "res" to 0.5,
+            "harm" to 0.4, "harmOdd" to 0.7, "harmEven" to 0.3, "lfo1" to 4.5, "lfoAmt" to 0.25), mapOf(0 to "pos1")),
+        b("Hornet", mapOf("t1" to 6.0, "pos1" to 0.4, "t2" to 6.0, "semi2" to 7.0, "l2" to 0.5, "harm" to 0.6, "harmDrive" to 0.7,
+            "harmOdd" to 0.8, "harmHeight" to 0.5, "harmFocus" to 0.5, "harmPlace" to 1.0, "cutoff" to 1400.0, "res" to 0.45, "lfo1" to 6.0,
+            "lfo1Pitch" to 12.0, "modD" to 0.25, "mAmt" to 0.5), mapOf(2 to "pos1")),
+        b("Hive Talk", mapOf("t1" to 7.0, "pos1" to 0.3, "l2" to 0.2, "ftype" to 2.0, "cutoff" to 400.0, "res" to 0.6, "envAmt" to 0.6,
+            "fDecay" to 0.35, "lfo2" to 0.8, "lfo2Filter" to 0.3, "lfo1" to 0.5, "lfoAmt" to 0.4, "sustain" to 0.6), mapOf(0 to "pos1")),
+        b("Comb Pluck", mapOf("l2" to 0.0, "sub" to 0.5, "ftype" to 3.0, "cutoff" to 200.0, "keyTrack" to 1.0, "res" to 0.85, "envAmt" to 0.3,
+            "decay" to 0.5, "sustain" to 0.0, "harm" to 0.2, "l1" to 1.0)),
+        b("Twin Peak Funk", mapOf("t1" to 2.0, "pos1" to 0.3, "l2" to 0.0, "ftype" to 4.0, "cutoff" to 500.0, "res" to 0.7, "envAmt" to 0.8,
+            "fDecay" to 0.12, "accent" to 0.9, "decay" to 0.22, "sustain" to 0.1, "harm" to 0.3, "l1" to 1.0, "sub" to 0.5)),
+        b("Velvet Reese", mapOf("pos2" to 0.67, "t2" to 0.0, "fine2" to 22.0, "l2" to 0.55, "ftype" to 0.0, "cutoff" to 800.0, "res" to 0.3,
+            "harm" to 0.2, "harmEven" to 0.5, "lfo2" to 0.15, "lfo2Amt" to 0.3, "sustain" to 0.9, "release" to 0.3, "l1" to 0.55), mapOf(1 to "fine2")),
+        b("Acid Line", mapOf("l2" to 0.0, "sub" to 0.5, "cutoff" to 260.0, "res" to 0.88, "envAmt" to 0.9, "decay" to 0.2, "fDecay" to 0.18,
+            "accent" to 1.0, "glide" to 0.08, "harm" to 0.5, "harmDrive" to 0.6, "harmOdd" to 0.6, "harmPlace" to 1.0, "l1" to 1.0)),
+        b("Nectar Swell", mapOf("t1" to 3.0, "pos1" to 0.1, "l2" to 0.3, "t2" to 3.0, "pos2" to 0.5, "ftype" to 0.0, "cutoff" to 1100.0,
+            "res" to 0.3, "attack" to 0.05, "sustain" to 0.8, "release" to 0.4, "modA" to 0.3, "modD" to 0.8, "modS" to 0.4,
+            "mAmt" to 0.8), mapOf(2 to "pos1")),
+        b("Pollen Bell", mapOf("t1" to 4.0, "pos1" to 0.5, "t2" to 4.0, "semi2" to 12.0, "pos2" to 0.8, "l2" to 0.4, "ring" to 0.3,
+            "sub" to 0.3, "ftype" to 0.0, "cutoff" to 4000.0, "res" to 0.1, "envAmt" to 0.2, "decay" to 0.7, "sustain" to 0.1,
+            "release" to 0.6, "harm" to 0.15, "harmHeight" to 0.6)),
+        b("Hum Organ Bass", mapOf("t1" to 5.0, "pos1" to 0.6, "l2" to 0.0, "sub" to 0.4, "ftype" to 0.0, "cutoff" to 2500.0, "res" to 0.1,
+            "envAmt" to 0.1, "sustain" to 0.9, "release" to 0.15, "harm" to 0.2, "harmEven" to 0.9, "harmOdd" to 0.2, "l1" to 0.6)),
+        b("Stinger Sync", mapOf("t1" to 6.0, "pos1" to 0.2, "t2" to 0.0, "pos2" to 0.67, "semi2" to 12.0, "sync" to 1.0, "l2" to 0.7,
+            "modD" to 0.3, "mAmt" to 0.7, "cutoff" to 2000.0, "res" to 0.3), mapOf(2 to "pos1")),
+        b("Wasp Nest", mapOf("t1" to 2.0, "pos1" to 0.9, "t2" to 1.0, "semi2" to -5.0, "l2" to 0.6, "ring" to 0.5, "noise" to 0.1,
+            "ftype" to 2.0, "cutoff" to 1200.0, "res" to 0.7, "harm" to 0.6, "harmDrive" to 0.8, "harmFocus" to 0.7, "harmOdd" to 0.9,
+            "harmPlace" to 1.0)),
+        b("Bubble", mapOf("t1" to 3.0, "pos1" to 0.1, "t2" to 0.0, "pos2" to 0.0, "semi2" to 12.0, "l2" to 0.6, "modPitch" to -12.0,
+            "modD" to 0.15, "ftype" to 3.0, "cutoff" to 400.0, "res" to 0.7, "keyTrack" to 1.0, "decay" to 0.3, "sustain" to 0.0,
+            "l1" to 1.0)),
+        b("Wobble Hive", mapOf("t1" to 1.0, "pos1" to 0.5, "l2" to 0.3, "sub" to 0.7, "ftype" to 2.0, "cutoff" to 300.0, "res" to 0.6,
+            "lfo2" to 2.0, "lfo2Filter" to 0.9, "lfo2Amt" to 0.5, "sustain" to 0.9), mapOf(1 to "pos1")),
+        b("Even Glow", mapOf("pos1" to 0.0, "l2" to 0.0, "sub" to 0.3, "harm" to 0.8, "harmDrive" to 0.6, "harmEven" to 1.0, "harmOdd" to 0.0,
+            "harmHeight" to -0.4, "harmFocus" to 0.0, "ftype" to 0.0, "cutoff" to 1800.0, "res" to 0.2, "sustain" to 0.8, "ampAmt" to 0.3), mapOf(3 to "harm")),
+        b("Odd Grind", mapOf("l2" to 0.3, "harm" to 0.9, "harmDrive" to 0.9, "harmEven" to 0.1, "harmOdd" to 1.0, "harmHeight" to 0.6, "harmFocus" to 0.6,
+            "harmPlace" to 1.0, "cutoff" to 900.0, "res" to 0.35, "sustain" to 0.6)),
+        b("Rubber Thorn", mapOf("pos1" to 0.33, "t2" to 0.0, "pos2" to 0.0, "semi2" to -12.0, "l2" to 0.5, "sub" to 0.9, "subOct" to 1.0,
+            "cutoff" to 350.0, "res" to 0.5, "envAmt" to 0.4, "l1" to 1.0)),
+        b("Wing Lead", mapOf("t1" to 2.0, "pos1" to 0.4, "l2" to 0.0, "sub" to 0.0, "ftype" to 4.0, "cutoff" to 900.0, "res" to 0.5,
+            "glide" to 0.15, "lfo1" to 5.0, "lfo1Pitch" to 10.0, "lfoAmt" to 0.15, "sustain" to 0.8), mapOf(0 to "pw1")),
+        b("Sub Rumble", mapOf("pos1" to 0.0, "l2" to 0.0, "sub" to 0.9, "subOct" to 1.0, "ftype" to 0.0, "cutoff" to 300.0, "res" to 0.1,
+            "harm" to 0.2, "harmEven" to 0.8, "harmOdd" to 0.2, "harmFocus" to 0.0)),
+        b("Growl", mapOf("t1" to 6.0, "pos1" to 0.5, "t2" to 2.0, "semi2" to -12.0, "l2" to 0.6, "cutoff" to 700.0, "res" to 0.5,
+            "harm" to 0.5, "harmDrive" to 0.6, "lfo2" to 3.0, "lfo2Amt" to 0.35, "lfo2Filter" to 0.3, "sustain" to 0.7), mapOf(1 to "pos1")),
+        b("Warp Drift", mapOf("pos1" to 1.0, "t2" to 0.0, "pos2" to 1.0, "fine2" to 9.0, "l2" to 0.4, "lfo2" to 0.4, "lfo2Amt" to 0.35,
+            "ftype" to 0.0, "cutoff" to 1100.0, "res" to 0.25, "sustain" to 0.8, "l1" to 0.45), mapOf(1 to "pw1")),
+        b("Zap", mapOf("t1" to 4.0, "pos1" to 0.2, "l2" to 0.0, "sub" to 0.6, "modPitch" to 12.0, "modD" to 0.08, "cutoff" to 800.0,
+            "res" to 0.4, "decay" to 0.2, "sustain" to 0.0, "ampAmt" to 0.6, "l1" to 1.0), mapOf(3 to "pos1")),
+    )
 
     // waves: 0 Super Saw, 1 Saw, 2 Square, 3 Triangle, 4 Sine. LFO 2 shapes: 0 Sine, 1 Triangle, 2 Square, 3 Saw, 4 Random.
     // Delay notes: 4 1/8, 5 1/8 dot, 6 1/4, 7 1/4 dot. Cord sources: 0 LFO 1, 1 LFO 2, 2 mod envelope, 3 amp envelope.
@@ -88,7 +157,7 @@ object FactoryPresets {
             right = mapOf("phaseR" to 45.0, "delayMixR" to 0.35, "delayNoteR" to 5.0, "delayFbR" to 0.4, "cutoffR" to 1500.0)),
     )
 
-    val ALL: List<Preset> = GUSTS + listOf(
+    val ALL: List<Preset> = GUSTS + BUMBLE + listOf(
         Preset("reflections", "Clear Water", mapOf()),
         Preset("reflections", "Slow Stretch", mapOf("stretch" to 1.0, "speed" to 0.5, "grain" to 0.12, "attack" to 0.3, "release" to 1.5)),
         Preset("reflections", "Muffled Keys", mapOf("cutoff" to 2500.0, "res" to 0.25, "release" to 0.8)),
@@ -144,32 +213,9 @@ object FactoryPresets {
         Preset("reflections", "Long Reflection", mapOf("release" to 6.0, "reverb" to 0.85, "cutoff" to 6000.0)),
         Preset("reflections", "Choppy", mapOf("end" to 0.25, "loop" to 1.0, "attack" to 0.001, "sustain" to 1.0, "release" to 0.05, "cutoff" to 8000.0)),
         Preset("reflections", "Fog Bank", mapOf("stretch" to 1.0, "speed" to 0.3, "grain" to 0.18, "reverse" to 1.0, "loop" to 1.0, "attack" to 2.0, "sustain" to 1.0, "release" to 5.0, "cutoff" to 1200.0, "reverb" to 0.8)),
-        Preset("bumble", "Pulse Bass", mapOf("w1" to 3.0, "pw1" to 0.3, "l2" to 0.0, "sub" to 0.5, "ftype" to 1.0, "cutoff" to 600.0, "res" to 0.3, "envAmt" to 0.5, "decay" to 0.2)),
-        Preset("bumble", "Squelch", mapOf("w1" to 2.0, "l2" to 0.0, "sub" to 0.3, "ftype" to 4.0, "cutoff" to 220.0, "res" to 0.9, "envAmt" to 0.95, "decay" to 0.15, "fDecay" to 0.15, "accent" to 1.0, "overdrive" to 0.6, "glide" to 0.08)),
-        Preset("bumble", "Hornet", mapOf("w1" to 2.0, "w2" to 2.0, "semi2" to 7.0, "fine2" to 12.0, "l2" to 0.7, "ftype" to 0.0, "cutoff" to 1400.0, "res" to 0.5, "dist" to 0.6, "lfo1" to 6.0, "lfo1Pitch" to 15.0)),
-        Preset("bumble", "Honey Sub", mapOf("w1" to 0.0, "l2" to 0.0, "sub" to 1.0, "subOct" to 0.0, "subWave" to 0.0, "ftype" to 0.0, "cutoff" to 250.0, "res" to 0.0, "overdrive" to 0.1, "dist" to 0.0, "decay" to 0.5, "sustain" to 0.8)),
-        Preset("bumble", "Reese", mapOf("w1" to 2.0, "w2" to 2.0, "fine2" to 25.0, "l2" to 0.9, "sub" to 0.4, "ftype" to 1.0, "cutoff" to 900.0, "res" to 0.2, "lfo2" to 0.2, "lfo2Filter" to 0.3, "sustain" to 0.9, "release" to 0.3)),
-        Preset("bumble", "Sync Buzz", mapOf("w1" to 2.0, "w2" to 2.0, "semi2" to 12.0, "sync" to 1.0, "l2" to 0.9, "modPitch" to 12.0, "modD" to 0.3, "ftype" to 0.0, "cutoff" to 2000.0, "res" to 0.3)),
-        Preset("bumble", "PWM Drift", mapOf("w1" to 3.0, "w2" to 3.0, "pw1" to 0.5, "fine2" to 9.0, "lfo2" to 0.4, "lfo2Pw" to 0.7, "ftype" to 1.0, "cutoff" to 1100.0, "res" to 0.25, "sustain" to 0.8)),
-        Preset("bumble", "Zap", mapOf("w1" to 3.0, "l2" to 0.0, "sub" to 0.4, "modPitch" to 12.0, "modD" to 0.08, "ftype" to 1.0, "cutoff" to 800.0, "res" to 0.4, "decay" to 0.12, "sustain" to 0.0)),
-        Preset("bumble", "Dark Rubber", mapOf("w1" to 1.0, "w2" to 0.0, "l2" to 0.5, "sub" to 0.8, "subOct" to 1.0, "ftype" to 0.0, "cutoff" to 350.0, "res" to 0.5, "envAmt" to 0.4, "overdrive" to 0.4)),
-        Preset("bumble", "Wasp Nest", mapOf("w1" to 2.0, "w2" to 3.0, "semi2" to -5.0, "l2" to 0.7, "ring" to 0.6, "noise" to 0.15, "ftype" to 2.0, "cutoff" to 1200.0, "res" to 0.7, "dist" to 0.5)),
-        Preset("bumble", "Funk Pluck", mapOf("w1" to 3.0, "pw1" to 0.2, "l2" to 0.0, "sub" to 0.4, "ftype" to 0.0, "cutoff" to 400.0, "res" to 0.65, "envAmt" to 0.9, "decay" to 0.12, "fDecay" to 0.1, "sustain" to 0.0, "accent" to 0.9)),
-        Preset("bumble", "Thick Saw", mapOf("w1" to 2.0, "w2" to 2.0, "semi2" to -12.0, "fine2" to 4.0, "l2" to 0.8, "sub" to 0.6, "ftype" to 1.0, "cutoff" to 1500.0, "res" to 0.15, "overdrive" to 0.5)),
-        Preset("bumble", "Hollow Bass", mapOf("w1" to 1.0, "w2" to 3.0, "pw1" to 0.5, "l2" to 0.4, "sub" to 0.3, "ftype" to 2.0, "cutoff" to 500.0, "res" to 0.5, "envAmt" to 0.3)),
-        Preset("bumble", "Acid Scream", mapOf("w1" to 3.0, "pw1" to 0.15, "l2" to 0.0, "ftype" to 4.0, "cutoff" to 400.0, "res" to 0.95, "envAmt" to 1.0, "decay" to 0.3, "fDecay" to 0.3, "accent" to 1.0, "dist" to 0.7, "overdrive" to 0.8, "glide" to 0.12)),
-        Preset("bumble", "Wobble Bass", mapOf("w1" to 2.0, "w2" to 3.0, "l2" to 0.6, "sub" to 0.7, "ftype" to 1.0, "cutoff" to 300.0, "res" to 0.6, "lfo2" to 2.0, "lfo2Filter" to 0.9, "sustain" to 0.9)),
-        Preset("bumble", "Bell Bass", mapOf("w1" to 0.0, "w2" to 0.0, "semi2" to 7.0, "l2" to 0.6, "ring" to 0.7, "sub" to 0.4, "ftype" to 0.0, "cutoff" to 3000.0, "decay" to 0.6, "sustain" to 0.1)),
-        Preset("bumble", "Thin Lead", mapOf("w1" to 3.0, "pw1" to 0.1, "l2" to 0.0, "sub" to 0.0, "ftype" to 3.0, "cutoff" to 400.0, "res" to 0.3, "glide" to 0.15, "lfo1" to 5.0, "lfo1Pitch" to 10.0, "sustain" to 0.8)),
-        Preset("bumble", "Grit Box", mapOf("w1" to 2.0, "w2" to 3.0, "l2" to 0.5, "noise" to 0.3, "ftype" to 1.0, "cutoff" to 700.0, "res" to 0.4, "dist" to 0.9, "overdrive" to 0.9)),
-        Preset("bumble", "Slow Glide", mapOf("w1" to 2.0, "l2" to 0.3, "sub" to 0.5, "glide" to 0.45, "ftype" to 1.0, "cutoff" to 800.0, "res" to 0.3, "sustain" to 0.9, "release" to 0.3)),
-        Preset("bumble", "Bubble", mapOf("w1" to 0.0, "w2" to 1.0, "semi2" to 12.0, "l2" to 0.5, "modPitch" to -12.0, "modD" to 0.15, "ftype" to 2.0, "cutoff" to 900.0, "res" to 0.75, "decay" to 0.18, "sustain" to 0.0)),
         Preset("minds", "Steady", mapOf("generative" to 0.0, "chaos" to 0.0, "glitch" to 0.0)),
         Preset("minds", "Restless", mapOf("generative" to 0.8, "chaos" to 0.5, "glitch" to 0.4, "mutate" to 0.5)),
         Preset("minds", "Crushed", mapOf("crush" to 0.5, "cutoff" to 6000.0)),
-        Preset("bumble", "Acid Line", mapOf("ftype" to 4.0, "res" to 0.8, "envAmt" to 0.8, "cutoff" to 300.0, "decay" to 0.2, "accent" to 0.8, "overdrive" to 0.5)),
-        Preset("bumble", "Sub Rumble", mapOf("w1" to 0.0, "l2" to 0.0, "sub" to 0.9, "subOct" to 1.0, "ftype" to 1.0, "cutoff" to 300.0, "res" to 0.1)),
-        Preset("bumble", "Growl", mapOf("w1" to 2.0, "w2" to 3.0, "semi2" to -12.0, "ftype" to 1.0, "cutoff" to 700.0, "res" to 0.5, "dist" to 0.5, "lfo2Filter" to 0.3, "lfo2" to 3.0)),
         Preset("pickup", "Dusty Grit", mapOf("quality" to 1.0, "rate" to 26040.0, "bits" to 12.0, "warmth" to 0.3)),
         Preset("pickup", "Warm 12-bit", mapOf("quality" to 1.0, "rate" to 40000.0, "bits" to 12.0, "warmth" to 0.15)),
         Preset("pickup", "Crunchy", mapOf("quality" to 1.0, "rate" to 12000.0, "bits" to 8.0, "warmth" to 0.5)),

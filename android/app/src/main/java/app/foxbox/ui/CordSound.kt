@@ -16,10 +16,13 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import app.foxbox.Studio
 import app.foxbox.audio.Param
+import app.foxbox.audio.Engine
+import app.foxbox.audio.Patchable
 import app.foxbox.engines.Gusts
 
 /**
- * Gusts' sound design, laid out like every block's: a row of panels that scrolls sideways. In Binaural mode
+ * The sound design of a block with patch cords (Gusts, Bumble), laid out like every block's: a row of panels that
+ * scrolls sideways, with [extraKeys] (Bumble's Tables…) under Close and Presets. In Gusts' Binaural mode
  * the right-hand voices' panels sit just below in inverted colours (scroll down a little to see their foot);
  * both rows scroll sideways together.
  *
@@ -30,7 +33,11 @@ import app.foxbox.engines.Gusts
  * the panels scroll along with you.
  */
 @SuppressLint("ViewConstructor")
-class GustsSound(c: Context, private val g: Gusts, private val onClose: () -> Unit, private val onPresets: () -> Unit) : FrameLayout(c) {
+class CordSound(c: Context, private val e: Engine, private val onClose: () -> Unit, private val onPresets: () -> Unit,
+                private val extraKeys: List<Pair<String, () -> Unit>> = emptyList()) : FrameLayout(c) {
+    private val g = e as Patchable
+    /** Gusts' left and right voices (null for a block without Binaural). */
+    private val gusts = e as? Gusts
     private val vScroll = ScrollView(c).apply { isVerticalScrollBarEnabled = false; isFillViewport = true }
     private val hScroll = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = true }
     private val rows = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(Px.dp(6), Px.dp(6), Px.dp(6), Px.dp(6)) }
@@ -41,17 +48,19 @@ class GustsSound(c: Context, private val g: Gusts, private val onClose: () -> Un
 
     init {
         setBackgroundColor(Pal.alpha(Snes.INK, 0.6f))
-        val accent = Pal.accent("gusts")
+        val accent = Pal.accent(e.id)
         val first = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
         val keys = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         keys.addView(Btn(c, "✕ Close", accent).apply { onClick = { onClose() } }, lp(Px.dp(96), Px.dp(44)))
         keys.addView(Btn(c, "Presets", accent).apply { onClick = { onPresets() } }, lp(Px.dp(96), Px.dp(44)).apply { topMargin = Px.dp(6) })
         binBtn.onClick = {
             // switching on: the right side starts with all the same settings as the left
-            if (!g.binaural.on) { g.copyLeftToRight(); g.binaural.set(1f) } else g.binaural.set(0f)
+            val gs = gusts
+            if (gs != null) { if (!gs.binaural.on) { gs.copyLeftToRight(); gs.binaural.set(1f) } else gs.binaural.set(0f) }
             Studio.save(); build()
         }
-        keys.addView(binBtn, lp(Px.dp(96), Px.dp(52)).apply { topMargin = Px.dp(6) })
+        if (gusts != null) keys.addView(binBtn, lp(Px.dp(96), Px.dp(52)).apply { topMargin = Px.dp(6) })
+        for ((label, go) in extraKeys) keys.addView(Btn(c, label, accent).apply { onClick = go }, lp(Px.dp(96), Px.dp(44)).apply { topMargin = Px.dp(6) })
         first.addView(keys, lp(WRAP, WRAP).apply { rightMargin = Px.dp(6) })
         first.addView(rows, lp(WRAP, WRAP))
         hScroll.addView(first)
@@ -67,7 +76,7 @@ class GustsSound(c: Context, private val g: Gusts, private val onClose: () -> Un
 
     private fun build() {
         rows.removeAllViews(); holes.clear(); jacks.clear()
-        val bin = g.binaural.on
+        val bin = gusts?.binaural?.on == true
         binBtn.on = bin; binBtn.text = if (bin) "Binaural ON" else "Binaural OFF"; binBtn.requestLayout(); binBtn.invalidate()
         rows.addView(strip(0), lp(WRAP, WRAP))
         if (bin) {
@@ -84,11 +93,11 @@ class GustsSound(c: Context, private val g: Gusts, private val onClose: () -> Un
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val r = side == 1
         var k = 0
-        g.p.sections.forEach { (name, params) ->
+        e.p.sections.forEach { (name, params) ->
             if (name == "XY Pad" || name == "Binaural" || name.endsWith("Sequencer")) return@forEach
             if (r != name.endsWith(" R")) return@forEach
             val colr = Snes.accent(k++)
-            val panel = Panel(context, name.removeSuffix(" R") + (if (g.binaural.on) (if (r) " · right" else " · left") else ""), accent = colr)
+            val panel = Panel(context, name.removeSuffix(" R") + (if (gusts?.binaural?.on == true) (if (r) " · right" else " · left") else ""), accent = colr)
             val knobs = Flow(context)
             params.forEach { q -> knobs.addView(knobWithHole(q, colr)) }
             panel.addView(knobs, lp(Px.dp(74) * ((params.size + 1) / 2), WRAP))
@@ -151,13 +160,13 @@ class GustsSound(c: Context, private val g: Gusts, private val onClose: () -> Un
             hole != null -> {
                 g.plug(side, src, hole.q.id)
                 layer.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                Studio.message("${Gusts.SOURCES[src]} → ${hole.q.name}")
+                Studio.message("${SOURCES[src]} → ${hole.q.name}")
             }
-            !cancelled && speed > Px.dp(900f) && g.routeOf(side, src) != null -> {
+            !cancelled && speed > Px.dp(900f) && g.routes[side * 4 + src] != null -> {
                 // swiped away: thrown off, it coils back up
                 layer.toss(fingerX, fingerY, (v?.xVelocity ?: 0f), (v?.yVelocity ?: 0f), CORD_COLORS[src])
                 g.plug(side, src, null)
-                Studio.message("${Gusts.SOURCES[src]} cord thrown away")
+                Studio.message("${SOURCES[src]} cord thrown away")
             }
             else -> {}   // let go elsewhere: it goes back where it was
         }
@@ -240,7 +249,7 @@ class GustsSound(c: Context, private val g: Gusts, private val onClose: () -> Un
             // the jack the cable comes out of
             fillP.color = 0xFF1A171F.toInt(); c.drawCircle(cx, cy, Px.dp(9f), fillP)
             fillP.color = 0xFF8E9399.toInt(); c.drawCircle(cx, cy, Px.dp(7.5f), fillP)
-            val plugged = g.routeOf(side, src) != null || carrying == k
+            val plugged = g.routes[side * 4 + src] != null || carrying == k
             if (!plugged) {
                 // coiled up beside it
                 p.color = col
@@ -255,8 +264,8 @@ class GustsSound(c: Context, private val g: Gusts, private val onClose: () -> Un
                 fillP.color = 0xFF2A2630.toInt(); c.drawRect(x1, cy - Px.dp(5f), x1 + Px.dp(10f), cy + Px.dp(5f), fillP)
                 fillP.color = 0xFFD4D8DD.toInt(); c.drawRect(x1 + Px.dp(10f), cy - Px.dp(2f), x1 + Px.dp(16f), cy + Px.dp(2f), fillP)
             } else { fillP.color = col; c.drawCircle(cx, cy, Px.dp(5f), fillP) }
-            val to = g.routeOf(side, src)
-            val name = to?.let { id -> g.p.all[id]?.name?.let { n -> if (n.endsWith(" R")) n.removeSuffix(" R") + " (right)" else n } }
+            val to = g.routes[side * 4 + src]
+            val name = to?.let { id -> e.p.all[id]?.name?.let { n -> if (n.endsWith(" R")) n.removeSuffix(" R") + " (right)" else n } }
             val tx = cx + Px.dp(if (plugged) 14f else 72f)
             val text = when { carrying == k -> "drop in a hole · swipe away to unplug"; name != null -> "→ $name"; else -> "hold & drag to patch" }
             c.drawText(fitText(text, width - tx - Px.dp(4f), lab, 7f), tx, cy + Px.dp(3f), lab)
@@ -335,7 +344,8 @@ class GustsSound(c: Context, private val g: Gusts, private val onClose: () -> Un
     }
 
     companion object {
-        /** The panels that carry a cord, in Gusts' source order. */
+        /** The cords' sources, and the panels that carry them, in order. */
+        private val SOURCES = Gusts.SOURCES
         private val SOURCE_SECTIONS = listOf("LFO 1", "LFO 2", "Mod Envelope", "Amp Envelope")
         val CORD_COLORS = intArrayOf(0xFFE8862E.toInt(), 0xFF3FB8AF.toInt(), 0xFFE0607E.toInt(), 0xFFF2C230.toInt())
         private val INVERT = ColorMatrix(floatArrayOf(-1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f))

@@ -743,7 +743,7 @@ class Session(internal val host: SessionHost) : Transport.Listener {
         val e = Core.engine(blockId)
         e.p.all.values.filter { !it.id.startsWith("xy") && !it.id.startsWith("seq") && it.id != "padSeq" && it.id != "on" && it.id != "latch" && it.id != "padLatch" && it.id != "steps" && it.id != "padSteps" }.forEach { it.set(it.def) }
         pr.values.forEach { (k, v) -> e.p.all[k]?.set(v.toFloat()) }
-        if (e is app.foxbox.engines.Gusts) e.routes = Array(8) { k -> pr.cords[k]?.takeIf { e.canPlug(it) } }   // the sound's own patch cords
+        if (e is app.foxbox.audio.Patchable) e.routes = Array(e.routes.size) { k -> pr.cords[k]?.takeIf { e.canPlug(it) } }   // the sound's own patch cords
         if (e is app.foxbox.engines.Hollows) app.foxbox.engines.Hollows.KITS.indexOfFirst { it.first == pr.name }.takeIf { it >= 0 }?.let { e.applyKit(it) }
         host.message("${e.title}: ${pr.name}"); save(); host.changed()
     }

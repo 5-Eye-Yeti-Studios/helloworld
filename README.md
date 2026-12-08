@@ -135,17 +135,25 @@ Every block has an **amp envelope** and a **filter with its own envelope**.
 | 💧 **Reflections** | Sampler | Time stretch, start/end/loop/reverse, de-click ramps, step sequencer |
 | 🍃 **Leaves** | Granular synth | Position, spray, scan, grain size, density, Pitch Match, grain shape, motion, drone, an optional oscillator (Gusts' waves) with its own envelope; **Lock**, **Glitch**, **8** and **4** under the XY pad |
 | 🍄 **Minds** | Generative drums | Generative 0–100%, density, swing, mutation, chaos, glitch, crush |
-| 🐝 **Bumble** | Mono bass synth in the spirit of the classic analog bass synths | See below |
+| 🐝 **Bumble** | Mono wavetable bass synth with harmonic distortion and patch cords | See below |
 | 🛻 **Pickup** | 16-pad sampler with chops and banks | See below |
 | 🥁 **Hollows** | Physically modelled drums and percussion | See below |
 
-**Bumble** (an analog-style mono bass synth):
-- two oscillators (sine/triangle/saw/pulse, with PWM and sync)
-- sub oscillator (-1/-2 octaves), noise and ring mod
-- 12/24 dB low-pass, band-pass, high-pass and an "acid" ladder filter
-- overdrive and distortion
-- a mod envelope to pitch and pulse width, and two LFOs
-- glide, accent, and the step sequencer
+**Bumble** (a mono wavetable bass synth with a hive of its own):
+- two **wavetable oscillators**: eight tables of its own (Basic, Honeycomb, Wingbeat, Nectar, Pollen, Hum,
+  Stinger, Hive Voice), each scanned by **Position** and bent by **Warp** (pulse width on a square, a new
+  tone on anything else), with sync; band-limited per octave so high notes don't alias
+- **imported wavetables**: eight slots for your own WAV tables (2048-sample frames, up to 64 frames), under
+  **Tables…** in the sound panel
+- sub oscillator (-1/-2 octaves, sine, square or narrow pulse), noise and ring mod
+- **Harmonics**: a distortion that grows exact overtones (2nd to 8th) from the note, with Even, Odd, Height,
+  Drive and Focus (just the fundamental, clean; or the whole wave, gritty), before or after the filter
+- five filters with their own voices: **Velvet 12** (soft, blooming resonance), **Thorn 18** (three poles,
+  uneven clipping in the feedback), **Hive Formant** (vowels u-o-a-e-i along the cutoff), **Comb** (tuned
+  echo, plucked and metallic) and **Twin Peak** (two resonant peaks over the body)
+- **patch cords** as on Gusts: LFO 1, LFO 2 (five shapes), a full mod envelope and the amp envelope each plug
+  into any setting with a hole under it, or the reverb send
+- glide, accent, and the step sequencer; sounds from before the wavetables move over on load
 
 **Hollows** (the little ghost: drums and percussion by physical modelling and
 drum synthesis; nothing is recorded):
