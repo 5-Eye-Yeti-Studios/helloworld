@@ -136,8 +136,11 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
         add(Btn(c, "Split", Pal.AQUA).apply { onClick = { sel()?.let { FireEscape.split(it, FireEscape.arr.playhead) } ?: Studio.message("Tap a clip, put the playhead in it, then Split") } })
         add(Btn(c, "✕", Snes.RED, 40).apply { onClick = { sel()?.let { FireEscape.delete(it) } ?: Studio.message("Tap a clip to remove it") } })
         b.addView(spacer(c, Px.dp(6), 0f))
-        undoBtn = Btn(c, "↶ Undo", Pal.BROWN_L).apply { short = "↶"; onClick = { FireEscape.undo() } }.also { add(it) }
-        redoBtn = Btn(c, "↷ Redo", Pal.BROWN_L).apply { short = "↷"; onClick = { FireEscape.redo() } }.also { add(it) }
+        // a pair that always matches: words where there's room, arrows alone on a narrow phone
+        val dm = c.resources.displayMetrics
+        val narrow = dm.widthPixels / dm.density < 760f
+        undoBtn = (if (narrow) Btn(c, "↶", Pal.BROWN_L, 44) else Btn(c, "↶ Undo", Pal.BROWN_L)).apply { short = "↶"; onClick = { FireEscape.undo() } }.also { add(it) }
+        redoBtn = (if (narrow) Btn(c, "↷", Pal.BROWN_L, 44) else Btn(c, "↷ Redo", Pal.BROWN_L)).apply { short = "↷"; onClick = { FireEscape.redo() } }.also { add(it) }
         return b
     }
 

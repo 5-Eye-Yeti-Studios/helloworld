@@ -160,7 +160,7 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
         val dm = context.resources.displayMetrics
         val short = dm.heightPixels / dm.density < 400f
         val copy = Btn(context, if (short) "Copy…" else "Copy to…", Y).white().apply { onClick = { copyTo() } }
-        val ren = Btn(context, "Rename…", Y).white().apply { onClick = { rename() } }
+        val ren = Btn(context, if (short) "Name…" else "Rename…", Y).white().apply { onClick = { rename() } }
         val btns = if (short) listOf(Btn(context, "Sound Design", Y).white().apply { stacked = true; onClick = { soundPopup() } }, copy, ren) else { panel.addView(Btn(context, "Sound Design", Y).white().apply { stacked = true; onClick = { soundPopup() } }, lp(MATCH, Px.dp(42)).apply { topMargin = Px.dp(4) }); listOf(copy, ren) }
         panel.addView(row(context, *btns.toTypedArray()).apply { btns.forEachIndexed { k, v -> v.layoutParams = lp(0, Px.dp(if (short) 38 else 42), 1f).apply { if (k > 0) leftMargin = Px.dp(3) } } }, lp(MATCH, WRAP).apply { topMargin = Px.dp(4) })
     }

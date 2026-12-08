@@ -183,7 +183,7 @@ object ClipField {
         val topH = Px.dp(40f)
         var x = pad
         // on narrow screens the buttons shrink together so they never run under the radio/notebook keys
-        val fit = minOf(1f, (w - pad * 2 - TopKeys.WIDTH - NoodlerKey.WIDTH) / Px.dp(806f))
+        val fit = minOf(1f, (w - pad * 2 - TopKeys.WIDTH - NoodlerKey.WIDTH - Px.dp(12f)) / Px.dp(814f))
         fun top(id: String, kind: Int, text: String, wd0: Float, color: Int, lit: Boolean = false) {
             val wd = wd0 * fit
             box(c, x, pad, x + wd, pad + topH, 1f, if (lit) color else EDGE)
@@ -804,8 +804,9 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
             c.fill(pl + Px.dp(12f), pt + Px.dp(11f), pl + Px.dp(12f) + fl.bloom * (pw - Px.dp(24f)), pt + Px.dp(13f), Pal.ROSE)
             val kx = pl + Px.dp(12f) + fl.bloom * (pw - Px.dp(24f))
             c.fill(kx - Px.dp(4f), pt + Px.dp(5f), kx + Px.dp(4f), pt + Px.dp(19f), white)
-            small.textSize = Px.dp(8f); small.color = 0xFFA8A8A8.toInt()
-            c.textCentered("bloom", pl + pw / 2, pt - Px.dp(3f), small)
+            // a tab like grow's, drawn over whatever is behind (the flower's name, a clip)
+            ClipField.box(c, pl + pw / 2 - Px.dp(18f), pt - Px.dp(16f), pl + pw / 2 + Px.dp(18f), pt - Px.dp(1f), 1f)
+            small.color = white; c.textCentered("bloom", pl + pw / 2, pt - Px.dp(8f), small)
         } else {
             c.fill(pl + pw / 2 - Px.dp(0.5f), pt + Px.dp(6f), pl + pw / 2 + Px.dp(0.5f), pt + Px.dp(18f), 0xFF6A6A6A.toInt())
             val pan = Studio.panOf(id)

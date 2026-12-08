@@ -286,6 +286,8 @@ object FireEscape {
     private var passAt = 0L
     private val passRec = LinkedHashMap<String, MutableList<app.foxbox.seq.AutoPoint>>()
     private val passStart = HashMap<String, Float>()
+    /** What was moved during the count-in: kept from the song's first tick. */
+    private val countInMoves = HashSet<String>()
     private var lockedSaidAt = 0L
 
     /** Move a flower's bloom, grow, mute or solo from the mixer (recorded during an automation pass). */
@@ -296,7 +298,7 @@ object FireEscape {
             return
         }
         put(f, p, v)
-        if (autoPass && passStarted) record(f, p, valueOf(f, p))
+        if (autoPass) { if (passStarted) record(f, p, valueOf(f, p)) else if (!arr.auto.containsKey("${f.id}/$p")) countInMoves += "${f.id}/$p" }
         Studio.changed()
     }
 
@@ -321,7 +323,7 @@ object FireEscape {
         if (arr.items.isEmpty()) return Studio.message("Lay some clips on the Fire Escape first: the whole song plays while you automate")
         if (flowers().isEmpty()) return Studio.message("Grow a flower first")
         if (recording) return Studio.message("Stop recording first")
-        autoPass = true; passStarted = false; passAt = System.currentTimeMillis(); passRec.clear(); passStart.clear()
+        autoPass = true; passStarted = false; passAt = System.currentTimeMillis(); passRec.clear(); passStart.clear(); countInMoves.clear()
         if (!arr.autoOn) { arr.autoOn = true; rebuild() }
         Audio.post { t.stop(); t.loopOn = false; t.countIn() }
         Studio.message("Four counts in, then the whole song plays: move the flowers' bloom, grow, M and S to record them")
@@ -335,7 +337,11 @@ object FireEscape {
             if (!t.playing) { endPass(); return }
             if (t.tick >= 0) {
                 passStarted = true
-                for (f in flowers()) for (p in PARAMS) passStart["${f.id}/$p"] = valueOf(f, p)
+                for (f in flowers()) for (p in PARAMS) {
+                    val k = "${f.id}/$p"; passStart[k] = valueOf(f, p)
+                    if (k in countInMoves) passRec[k] = mutableListOf(app.foxbox.seq.AutoPoint(0, valueOf(f, p)))
+                }
+                countInMoves.clear()
                 Studio.changed()
             }
             return

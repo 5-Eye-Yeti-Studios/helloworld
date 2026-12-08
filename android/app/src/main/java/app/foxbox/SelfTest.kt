@@ -82,9 +82,12 @@ object SelfTest {
                 FireEscape.automate()
                 check("automation pass starts", FireEscape.autoPass)
             },
-            700L to { check("counting in before the song", t.playing && t.tick < 0, "tick=${t.tick}") },
-            // a bar of count-in at the song's tempo, then a little more
-            (60000L * 4 / Studio.project.bpm.toLong().coerceAtLeast(40)) to { check("the song plays from the start", t.playing && t.tick >= 0, "tick=${t.tick}") },
+            700L to {
+                check("counting in before the song", t.playing && t.tick < 0, "tick=${t.tick}")
+                FireEscape.flowerSet(fs[0], "bloom", 0.3f)   // a move in the count-in is kept from the song's first tick
+            },
+            // a bar of count-in at the song's tempo, then a little more (emulators run their audio a little late)
+            (60000L * 4 / Studio.project.bpm.toLong().coerceAtLeast(40) + 300) to { check("the song plays from the start", t.playing && t.tick >= 0, "tick=${t.tick}") },
             100L to { FireEscape.flowerSet(fs[0], "bloom", 0.1f) },
             400L to { FireEscape.flowerSet(fs[0], "bloom", 0.9f); FireEscape.flowerSet(fs[0], "mute", 1f) },
             400L to { FireEscape.flowerSet(fs[0], "mute", 0f); FireEscape.automate() },
@@ -94,7 +97,7 @@ object SelfTest {
                 check("mute was recorded", FireEscape.isAutomated(fs[0], "mute"))
                 check("grow wasn't touched, so it isn't automated", !FireEscape.isAutomated(fs[0], "grow"))
                 val pts = arr.auto["${fs[0].id}/bloom"] ?: emptyList()
-                check("bloom points in order", pts.zipWithNext().all { (a, b) -> a.tick <= b.tick } && pts.first().tick == 0)
+                check("bloom points in order", pts.isNotEmpty() && pts.zipWithNext().all { (a, b) -> a.tick <= b.tick } && pts.first().tick == 0, "${pts.size} points")
                 FireEscape.play()
             },
             600L to {
