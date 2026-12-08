@@ -42,6 +42,13 @@ class Param(
         listeners.forEach { it() }
     }
 
+    /** Where value `x` sits on this param's 0..1 scale (0 for anything that isn't a number). */
+    fun normOf(x: Float): Float {
+        if (max <= min || x.isNaN()) return 0f
+        val n = if (exp && min > 0f && x > 0f) ln(x / min) / ln(max / min) else (x - min) / (max - min)
+        return if (n.isNaN()) 0f else n.coerceIn(0f, 1f)
+    }
+
     /** The value this param would have at normalised position n (0..1). */
     fun valueAt(n: Float): Float {
         val c = n.coerceIn(0f, 1f)
@@ -49,11 +56,7 @@ class Param(
     }
 
     var norm: Float
-        get() {
-            if (max <= min) return 0f
-            val n = if (exp && min > 0f && value > 0f) ln(value / min) / ln(max / min) else (value - min) / (max - min)
-            return if (n.isNaN()) 0f else n.coerceIn(0f, 1f)
-        }
+        get() = normOf(value)
         set(n) {
             if (n.isNaN()) return
             val c = n.coerceIn(0f, 1f)

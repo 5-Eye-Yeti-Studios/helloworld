@@ -315,6 +315,13 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
     private fun openDrawer(e: Engine) {
         drawerOpen = true; soundBtn?.on = true
         drawer.removeAllViews()
+        if (e is app.foxbox.engines.Gusts) {
+            // Gusts has its own: scrolling left / right voice sets and patch cords
+            drawer.setBackgroundColor(0)
+            drawer.addView(GustsSound(context, e, { closeDrawer() }, { host.presetMenu(e.id) }), LayoutParams(MATCH, MATCH))
+            drawer.visibility = VISIBLE; drawer.bringToFront()
+            return
+        }
         drawer.setBackgroundColor(Pal.alpha(Snes.INK, 0.6f))
         val strip = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(Px.dp(6), Px.dp(6), Px.dp(6), Px.dp(6)) }
         val accent = Pal.accent(e.id)

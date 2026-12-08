@@ -14,7 +14,7 @@ abstract class Engine(val id: String, val title: String) {
     /** The XY pad. Created by [finishParams] once all params exist. */
     lateinit var xy: XyState
         private set
-    fun v(param: Param) = xy.v(param)
+    open fun v(param: Param) = xy.v(param)
 
     /** For animations. */
     @Volatile var noteCount = 0

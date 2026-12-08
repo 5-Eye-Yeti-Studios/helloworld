@@ -1,10 +1,15 @@
 package app.foxbox.engines
 
+import app.foxbox.audio.Adsr
+import app.foxbox.audio.Core
+import app.foxbox.audio.DelayLine
 import app.foxbox.audio.EnvParams
 import app.foxbox.audio.Engine
 import app.foxbox.audio.Fmt
-import app.foxbox.audio.Osc
+import app.foxbox.audio.OnePole
+import app.foxbox.audio.Param
 import app.foxbox.audio.Rng
+import app.foxbox.audio.SR
 import app.foxbox.audio.SRF
 import app.foxbox.audio.Svf
 import app.foxbox.audio.TAU
@@ -13,90 +18,359 @@ import app.foxbox.audio.VoicePool
 import app.foxbox.audio.VoiceTail
 import app.foxbox.audio.mtof
 import app.foxbox.audio.semis
+import app.foxbox.json.JSONArray
+import app.foxbox.json.JSONObject
+import kotlin.concurrent.Volatile
+import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.sin
+import kotlin.math.tanh
 
-/** Gusts — virtual analog subtractive synth (wind theme). */
+/**
+ * Gusts — virtual analog subtractive synth (wind theme).
+ *
+ * Binaural: a second, fully independent set of voices plays every note too; the first set goes hard left and the
+ * second hard right, each with its own oscillators, phase, ring mod, filter, envelopes, LFOs and delay.
+ * Patch cords: each side's two LFOs, mod envelope and amp envelope have a cord (and an amount) that can be plugged
+ * into any modulatable setting on either side, or the reverb send.
+ */
 class Gusts : Engine("gusts", "Gusts") {
-    private val waves = listOf("Saw", "Square", "Triangle", "Sine")
+    /** Saw, Square, Triangle, Sine (kept in their old places for saved sounds), then Super Saw. */
+    private val waves = listOf("Saw", "Square", "Triangle", "Sine", "Super Saw")
 
-    init { p.section("Oscillators") }
-    private val wave1 = p.choice("wave1", "Osc 1 Wave", waves, 0)
-    private val wave2 = p.choice("wave2", "Osc 2 Wave", waves, 1)
-    private val oscMix = p.num("oscMix", "Osc Mix", 0f, 1f, 0.35f, Fmt.PCT)
-    private val detune = p.num("detune", "Detune", 0f, 50f, 9f, Fmt.CT)
-    private val sub = p.num("sub", "Sub Osc", 0f, 1f, 0.3f, Fmt.PCT)
-    private val noise = p.num("noise", "Noise Level", 0f, 1f, 0.12f, Fmt.PCT)
-    private val noiseRes = p.num("noiseRes", "Noise Resonance", 0f, 1f, 0.5f, Fmt.PCT)
+    init { p.section("Binaural") }
+    val binaural = p.toggle("binaural", "Binaural")
 
-    private val env = EnvParams(p, cutoff = 2200f, res = 0.25f, envAmt = 0.45f, attack = 0.01f, decay = 0.45f, sustain = 0.6f, release = 0.6f)
+    /** One complete set of voice controls. Side 0 keeps Gusts' original ids; side 1 (right) adds "R". */
+    inner class Side(val index: Int) {
+        private val sfx = if (index == 0) "" else "R"
+        private val ns = if (index == 0) "" else " R"
+        init { p.section("Oscillators$ns") }
+        val wave1 = p.choice("wave1$sfx", "Osc 1 Wave$ns", waves, 0)
+        val wave2 = p.choice("wave2$sfx", "Osc 2 Wave$ns", waves, 1)
+        val oscMix = p.num("oscMix$sfx", "Osc Mix$ns", 0f, 1f, 0.35f, Fmt.PCT)
+        val detune = p.num("detune$sfx", "Detune$ns", 0f, 50f, 9f, Fmt.CT)
+        val sub = p.num("sub$sfx", "Sub Osc$ns", 0f, 1f, 0.3f, Fmt.PCT)
+        val noise = p.num("noise$sfx", "Noise Level$ns", 0f, 1f, 0.12f, Fmt.PCT)
+        val noiseRes = p.num("noiseRes$sfx", "Noise Resonance$ns", 0f, 1f, 0.5f, Fmt.PCT)
+        val phase = p.num("phase$sfx", "Phase$ns", 0f, 360f, 0f)
+        /** Warm: drifting, saturated, rounded like an old analog; Cold: exact and clean, still full-bodied. */
+        val character = p.choice("character$sfx", "Character$ns", listOf("Warm", "Cold"), 0)
+        val glide = p.num("glide$sfx", "Glide$ns", 0f, 1f, 0f, Fmt.SEC)
+        init { p.section("Ring Mod$ns") }
+        val ringMix = p.num("ringMix$sfx", "Ring Mod$ns", 0f, 1f, 0f, Fmt.PCT)
+        val ringRatio = p.num("ringRatio$sfx", "Ring Ratio$ns", 0.25f, 8f, 1.5f, Fmt.X, exp = true)
 
-    init { p.section("Modulation") }
-    private val lfoRate = p.num("lfoRate", "LFO Rate", 0.05f, 14f, 4.5f, Fmt.HZ, exp = true)
-    private val lfoCut = p.num("lfoCut", "LFO > Cutoff", 0f, 1f, 0.1f, Fmt.PCT)
-    private val glide = p.num("glide", "Glide", 0f, 1f, 0f, Fmt.SEC)
-    private val expr = expressionParams()
-    override val seq = app.foxbox.seq.NoteSeq(this, p)
+        val env = if (index == 0) EnvParams(p, cutoff = 2200f, res = 0.25f, envAmt = 0.45f, attack = 0.01f, decay = 0.45f, sustain = 0.6f, release = 0.6f)
+            else EnvParams(p, cutoff = 2200f, res = 0.25f, envAmt = 0.45f, attack = 0.01f, decay = 0.45f, sustain = 0.6f, release = 0.6f, sfx = "R")
+        init { p.section("Amp Envelope$ns") }
+        val ampAmt = p.num("ampAmt$sfx", "Amp Env Cord$ns", -1f, 1f, 0.5f)
 
-    init { finishParams("cutoff", "vibrato", 0.75f, 0.2f) }
+        init { p.section("LFO 1$ns") }
+        val lfoRate = p.num("lfoRate$sfx", "LFO Rate$ns", 0.05f, 14f, 4.5f, Fmt.HZ, exp = true)
+        val lfoCut = p.num("lfoCut$sfx", "LFO > Cutoff$ns", 0f, 1f, 0.1f, Fmt.PCT)
+        val lfoAmt = p.num("lfoAmt$sfx", "LFO 1 Cord$ns", -1f, 1f, 0.5f)
+        init { p.section("LFO 2$ns") }
+        val lfo2Rate = p.num("lfo2Rate$sfx", "LFO 2 Rate$ns", 0.02f, 20f, 0.8f, Fmt.HZ, exp = true)
+        val lfo2Shape = p.choice("lfo2Shape$sfx", "LFO 2 Shape$ns", listOf("Sine", "Triangle", "Square", "Saw", "Random"), 0)
+        val lfo2Amt = p.num("lfo2Amt$sfx", "LFO 2 Cord$ns", -1f, 1f, 0.5f)
+        init { p.section("Mod Envelope$ns") }
+        val mAttack = p.num("mAttack$sfx", "Mod Attack$ns", 0.001f, 5f, 0.3f, Fmt.SEC, exp = true)
+        val mDecay = p.num("mDecay$sfx", "Mod Decay$ns", 0.01f, 6f, 0.8f, Fmt.SEC, exp = true)
+        val mSustain = p.num("mSustain$sfx", "Mod Sustain$ns", 0f, 1f, 0.3f, Fmt.PCT)
+        val mRelease = p.num("mRelease$sfx", "Mod Release$ns", 0.01f, 8f, 0.8f, Fmt.SEC, exp = true)
+        val mAmt = p.num("mAmt$sfx", "Mod Env Cord$ns", -1f, 1f, 0.5f)
+        init { p.section("Delay$ns") }
+        val delayMix = p.num("delayMix$sfx", "Delay Mix$ns", 0f, 1f, 0f, Fmt.PCT)
+        val delayFb = p.num("delayFb$sfx", "Delay Feedback$ns", 0f, 0.95f, 0.35f, Fmt.PCT)
+        /** Note: the time follows the tempo; ms: set in milliseconds. */
+        val delaySync = p.choice("delaySync$sfx", "Delay Time In$ns", listOf("Note", "ms"), 0)
+        val delayNote = p.choice("delayNote$sfx", "Delay Note$ns", NOTE_NAMES, 6)
+        val delayMs = p.num("delayMs$sfx", "Delay ms$ns", 5f, 2000f, 350f, exp = true)
+        val delayTone = p.num("delayTone$sfx", "Delay Tone$ns", 500f, 16000f, 6000f, Fmt.HZ, exp = true)
 
-    private inner class V : Voice() {
-        val o1 = Osc(); val o2 = Osc(); var subPh = 0f
-        val bp = Svf(); val tail = VoiceTail()
-        var freq = 440f; var target = 440f
-        override val active get() = tail.active
+        /** Where each of this side's four cords can plug in. */
+        val targets: List<Param> = listOf(oscMix, detune, sub, noise, noiseRes, phase, ringMix, ringRatio,
+            env.cutoff, env.res, env.envAmt, env.attack, env.decay, env.sustain, env.release,
+            lfoRate, lfo2Rate, delayMix, delayFb, delayMs, delayTone, glide)
+
+        // audio-thread state of the side as a whole
+        var lfoPh = 0f; var lfo2Ph = 0f; var lfo2Hold = 0f; var lfo2Last = 0f
+        val delay = DelayLine(SR * 2 + 8)
+        val tone = OnePole()
+        var delayTime = 0f
+        val buf = FloatArray(1024)
     }
 
-    private val pool = VoicePool(10) { V() }
+    val sides = arrayOf(Side(0), Side(1))
+    private val expr = expressionParams()
+    override val seq = app.foxbox.seq.NoteSeq(this, p)
+    init { finishParams("cutoff", "vibrato", 0.75f, 0.2f) }
+
+    // ------------------------------------------------------------------ patch cords
+    /** The cords: [side * 4 + source] → the id of the param it's plugged into (null = coiled up). */
+    @Volatile var routes: Array<String?> = arrayOfNulls(8)
+    /** Every setting a cord can plug into, both sides, plus the reverb send. */
+    val targets: List<Param> = sides[0].targets + sides[1].targets + reverb
+    private val targetIndex = HashMap<String, Int>().apply { targets.forEachIndexed { i, q -> put(q.id, i) } }
+    fun canPlug(id: String) = id in targetIndex
+    fun plug(side: Int, source: Int, id: String?) {
+        val r = routes.copyOf(); r[side * 4 + source] = id?.takeIf { canPlug(it) }; routes = r
+    }
+    fun routeOf(side: Int, source: Int) = routes[side * 4 + source]
+    /** The cords plugged into a param, as side * 4 + source. */
+    fun cordsInto(id: String) = routes.indices.filter { routes[it] == id }
+
+    override fun mirror(src: Engine) { super.mirror(src); if (src is Gusts) routes = src.routes }
+    override fun saveExtra(o: JSONObject) { super.saveExtra(o); o.put("cords", JSONArray(routes.map { it ?: "" })) }
+    override fun loadExtra(o: JSONObject?) {
+        super.loadExtra(o)
+        val a = o?.optJSONArray("cords"); val r = arrayOfNulls<String>(8)
+        if (a != null) for (k in 0 until minOf(8, a.length())) r[k] = a.optString(k, "").takeIf { it.isNotEmpty() && canPlug(it) }
+        routes = r
+    }
+
+    // ------------------------------------------------------------------ voices
+    private inner class SV {
+        var ph1 = 0f; var ph2 = 0f; var subPh = 0f; var ringPh = 0f
+        val sup1 = FloatArray(SUPER); val sup2 = FloatArray(SUPER)
+        val bp = Svf(); val tail = VoiceTail(); val menv = Adsr(); val warmLp = OnePole()
+        var freq = 440f; var target = 440f
+        var drift = 0f; var driftV = 0f
+        var on = false
+        fun active() = on && tail.active
+    }
+    private inner class NV : Voice() {
+        val s = arrayOf(SV(), SV())
+        val offs = FloatArray(targets.size)
+        override val active get() = s[0].active() || s[1].active()
+    }
+    private val pool = VoicePool(10) { NV() }
     private val rng = Rng(77)
-    private var lfoPh = 0f
     private var lastFreq = 0f
+    /** Modulation of settings that belong to the whole side (delay, reverb), from the newest voice and the LFOs. */
+    private val blockOffs = FloatArray(targets.size)
 
     override fun noteOn(key: Int, note: Int, vel: Float) {
         val v = pool.start(key, note, vel)
-        v.target = mtof(note.toFloat())
-        v.freq = if (glide.value > 0f && lastFreq > 0f) lastFreq else v.target
-        lastFreq = v.target
-        v.tail.start(env, xy)
+        val target = mtof(note.toFloat())
+        val bin = binaural.on
+        for (k in 0..1) {
+            val sv = v.s[k]; val sd = sides[k]
+            sv.on = k == 0 || bin
+            if (!sv.on) { sv.tail.kill(); continue }
+            sv.target = target
+            sv.freq = if (sd.glide.value > 0f && lastFreq > 0f) lastFreq else target
+            // the Phase knob sets where every oscillator starts (in binaural, left against right)
+            val ph = v(sd.phase) / 360f
+            sv.ph1 = ph; sv.ph2 = ph; sv.subPh = ph * 0.5f; sv.ringPh = 0f
+            for (j in 0 until SUPER) { sv.sup1[j] = (ph + j * 0.137f) % 1f; sv.sup2[j] = (ph + j * 0.291f) % 1f }
+            sv.tail.start(sd.env, xy)
+            sv.menv.attack = v(sd.mAttack); sv.menv.decay = v(sd.mDecay); sv.menv.sustain = v(sd.mSustain); sv.menv.release = v(sd.mRelease)
+            sv.menv.gateOn()
+        }
+        lastFreq = target
         noted(note)
     }
-    override fun noteOff(key: Int) { pool.find(key)?.tail?.release(env, xy) }
+    override fun noteOff(key: Int) {
+        val v = pool.find(key) ?: return
+        for (k in 0..1) { val sv = v.s[k]; if (sv.on) { sv.tail.release(sides[k].env, xy); sv.menv.release = v(sides[k].mRelease); sv.menv.gateOff() } }
+    }
     override fun expr(key: Int, kind: Int, v: Float) { pool.find(key)?.expr(kind, v) }
-    override fun allOff() = pool.voices.forEach { it.tail.kill() }
+    override fun allOff() = pool.voices.forEach { v -> v.s.forEach { it.tail.kill(); it.menv.kill(); it.on = false } }
+
+    /** The reverb send follows its cords too. */
+    override fun v(param: Param): Float {
+        val base = xy.v(param)
+        if (param !== reverb) return base
+        val o = blockOffs[targets.size - 1]
+        return if (o == 0f) base else param.valueAt(param.normOf(base) + o)
+    }
+
+    /** A param's value for one voice: its knob (and XY), moved by whatever cords are plugged into it. */
+    private fun mv(q: Param, offs: FloatArray, i: Int): Float {
+        val base = xy.v(q)
+        val o = offs[i]
+        return if (o == 0f) base else q.valueAt(q.normOf(base) + o)
+    }
+    private fun ti(q: Param) = targetIndex[q.id] ?: 0
+
+    private fun lfo2(sd: Side, ph: Float): Float = when (sd.lfo2Shape.index) {
+        0 -> sin(TAU * ph)
+        1 -> 1f - 4f * abs(ph - 0.5f)
+        2 -> if (ph < 0.5f) 1f else -1f
+        3 -> 2f * ph - 1f
+        else -> sd.lfo2Hold
+    }
+
+    /** Fills `offs` from the cords: each source's value times its amount, on the 0..1 scale of the setting. */
+    private fun modulate(offs: FloatArray, v: NV?, l1: FloatArray, l2: FloatArray) {
+        offs.fill(0f)
+        val r = routes
+        for (k in r.indices) {
+            val id = r[k] ?: continue
+            val di = targetIndex[id] ?: continue
+            val side = k / 4; val sd = sides[side]
+            val sv = v?.s?.get(side)
+            offs[di] += when (k % 4) {
+                0 -> l1[side] * xy.v(sd.lfoAmt)
+                1 -> l2[side] * xy.v(sd.lfo2Amt)
+                2 -> (if (sv != null && sv.on) sv.menv.level else 0f) * xy.v(sd.mAmt)
+                else -> (if (sv != null && sv.on) sv.tail.amp.level else 0f) * xy.v(sd.ampAmt)
+            }
+        }
+    }
+    private val l1 = FloatArray(2); private val l2 = FloatArray(2)
+    private fun sampleLfos(at: Int) {
+        for (k in 0..1) {
+            val sd = sides[k]
+            var a = sd.lfoPh + v(sd.lfoRate) / SRF * at; a -= floor(a)
+            var b = sd.lfo2Ph + v(sd.lfo2Rate) / SRF * at; b -= floor(b)
+            l1[k] = sin(TAU * a); l2[k] = lfo2(sd, b)
+        }
+    }
+
+    private fun osc(shape: Int, t: Float, dt: Float): Float = when (shape) {
+        0 -> 2f * t - 1f - blep(t, dt)
+        1 -> { var sq = if (t < 0.5f) 1f else -1f; sq += blep(t, dt); var t2 = t + 0.5f; if (t2 >= 1f) t2 -= 1f; sq - blep(t2, dt) }
+        2 -> 1f - 4f * abs(t - 0.5f)
+        else -> sin(TAU * t)
+    }
+    private fun blep(t: Float, dt: Float): Float = when {
+        t < dt -> { val x = t / dt; x + x - x * x - 1f }
+        t > 1f - dt -> { val x = (t - 1f) / dt; x * x + x + x + 1f }
+        else -> 0f
+    }
+    /** Five saws spread around the note (wider with Detune), with phase offset `po`. */
+    private fun superSaw(ph: FloatArray, inc: Float, spread: Float, po: Float): Float {
+        var s = 0f
+        for (j in 0 until SUPER) {
+            val d = 1f + SPREAD[j] * spread
+            val dt = (inc * d).coerceIn(1e-6f, 0.5f)
+            var t = ph[j] + po; t -= floor(t)
+            s += 2f * t - 1f - blep(t, dt)
+            ph[j] += dt; if (ph[j] >= 1f) ph[j] -= 1f
+        }
+        return s * 0.42f
+    }
 
     override fun render(l: FloatArray, r: FloatArray, n: Int) {
         xy.begin()
-        val w1 = wave1.index; val w2 = wave2.index
-        val mix = v(oscMix); val dt = semis(v(detune) / 100f)
-        val subL = v(sub) * 0.6f; val nz = v(noise) * (1f + v(noiseRes) * 3f); val nq = 0.3f + v(noiseRes) * 0.65f
-        val lfoInc = v(lfoRate) / SRF
-        val vib = v(expr.second) * 0.03f + 0.0005f
-        val lc = v(lfoCut)
+        val bin = binaural.on
+        val vib0 = v(expr.second) * 0.03f + 0.0005f
         val bend = v(expr.first)
-        val gl = if (glide.value > 0f) exp(-16f / (v(glide) * SRF * 0.3f)) else 0f
+        // the newest voice drives the side-wide settings' cords (delay, reverb)
+        var newest: NV? = null
+        for (v in pool.voices) if (v.active && (newest == null || v.age > newest.age)) newest = v
+        sampleLfos(0)
+        modulate(blockOffs, newest, l1, l2)
+        for (k in 0..1) sides[k].buf.fill(0f, 0, n)
         var count = 0
         for (vi in pool.voices.indices) {
             val vo = pool.voices[vi]
             if (!vo.active) continue
             count++
-            var lph = lfoPh
-            for (i in 0 until n) {
-                val lfo = sin(TAU * lph); lph += lfoInc; if (lph >= 1f) lph -= 1f
-                if (i and 15 == 0) {
-                    vo.freq = vo.target + (vo.freq - vo.target) * gl
-                    vo.tail.update(env, xy, vo.note, vo.pressure * 1.5f + (vo.slide - 0.5f) * 3f + lfo * lc * 2f)
-                    vo.bp.set(vo.freq * 2f, nq)
+            for (k in 0..1) {
+                val sv = vo.s[k]
+                if (!sv.active()) continue
+                val sd = sides[k]
+                val out = sd.buf
+                val w1 = sd.wave1.index; val w2 = sd.wave2.index
+                val warm = sd.character.index == 0
+                val gl = if (sd.glide.value > 0f) exp(-16f / (maxOf(0.001f, v(sd.glide)) * SRF * 0.3f)) else 0f
+                if (warm) sv.warmLp.set(7500f)
+                var mix = 0f; var dt = 1f; var spread = 0f; var subL = 0f; var nz = 0f; var ringMix = 0f; var ringR = 1f; var po = 0f
+                var lc = 0f; var lfoNow = 0f
+                for (i in 0 until n) {
+                    if (i and 15 == 0) {
+                        sampleLfos(i)
+                        modulate(vo.offs, vo, l1, l2)
+                        val o = vo.offs
+                        mix = mv(sd.oscMix, o, ti(sd.oscMix))
+                        val det = mv(sd.detune, o, ti(sd.detune))
+                        dt = semis(det / 100f); spread = 0.15f + det / 50f * 0.85f
+                        subL = mv(sd.sub, o, ti(sd.sub)) * 0.6f
+                        val nres = mv(sd.noiseRes, o, ti(sd.noiseRes))
+                        nz = mv(sd.noise, o, ti(sd.noise)) * (1f + nres * 3f)
+                        ringMix = mv(sd.ringMix, o, ti(sd.ringMix)); ringR = mv(sd.ringRatio, o, ti(sd.ringRatio))
+                        // a cord into Phase sweeps the oscillators' phase as it plays
+                        po = (mv(sd.phase, o, ti(sd.phase)) - v(sd.phase)) / 360f
+                        lc = v(sd.lfoCut); lfoNow = l1[k]
+                        sv.freq = sv.target + (sv.freq - sv.target) * gl
+                        if (warm) { sv.driftV = sv.driftV * 0.98f + rng.bi() * 0.02f; sv.drift = (sv.drift + sv.driftV * 0.02f).coerceIn(-1f, 1f) } else sv.drift = 0f
+                        val e = sd.env
+                        sv.tail.updateRaw(mv(e.cutoff, o, ti(e.cutoff)), mv(e.res, o, ti(e.res)), mv(e.envAmt, o, ti(e.envAmt)), v(e.keyTrack),
+                            vo.note, vo.pressure * 1.5f + (vo.slide - 0.5f) * 3f + lfoNow * lc * 2f)
+                        sv.bp.set(sv.freq * 2f, 0.3f + nres * 0.65f)
+                    }
+                    sv.menv.next()
+                    val f = sv.freq * semis(vo.bend + bend + sv.drift * 0.06f) * (1f + lfoNow * vib0)
+                    val inc = f / SRF
+                    val d1 = (inc * dt).coerceIn(1e-6f, 0.5f); val d2 = (inc / dt).coerceIn(1e-6f, 0.5f)
+                    var t1 = sv.ph1 + po; t1 -= floor(t1)
+                    var t2 = sv.ph2 + po; t2 -= floor(t2)
+                    val a = if (w1 == 4) superSaw(sv.sup1, inc * dt, spread, po) else osc(w1, t1, d1)
+                    val b = if (w2 == 4) superSaw(sv.sup2, inc / dt, spread, po) else osc(w2, t2, d2)
+                    sv.ph1 += d1; if (sv.ph1 >= 1f) sv.ph1 -= 1f
+                    sv.ph2 += d2; if (sv.ph2 >= 1f) sv.ph2 -= 1f
+                    var o = a * (1f - mix) + b * mix
+                    if (ringMix > 0f) {
+                        sv.ringPh += inc * ringR; if (sv.ringPh >= 1f) sv.ringPh -= floor(sv.ringPh)
+                        o = o * (1f - ringMix) + o * sin(TAU * sv.ringPh) * ringMix * 1.4f
+                    }
+                    sv.subPh += inc * 0.5f; if (sv.subPh >= 1f) sv.subPh -= 1f
+                    sv.bp.process(rng.bi())
+                    var x = o * 0.5f + sin(TAU * (sv.subPh + po * 0.5f)) * subL + sv.bp.band * nz
+                    // Warm: rounded top and a soft drive into the filter; Cold: exact and clean
+                    x = if (warm) tanh(sv.warmLp.process(x) * 1.5f) * 0.75f else x
+                    out[i] += sv.tail.process(x) * vo.vel * 0.32f * (1f + vo.pressure * 0.5f)
                 }
-                val f = vo.freq * semis(vo.bend + bend) * (1f + lfo * vib)
-                val inc = f / SRF
-                val o = vo.o1.next(w1, inc * dt) * (1f - mix) + vo.o2.next(w2, inc / dt) * mix
-                vo.subPh += inc * 0.5f; if (vo.subPh >= 1f) vo.subPh -= 1f
-                vo.bp.process(rng.bi())
-                val out = vo.tail.process(o * 0.5f + sin(TAU * vo.subPh) * subL + vo.bp.band * nz) * vo.vel * 0.32f * (1f + vo.pressure * 0.5f)
-                l[i] += out; r[i] += out
             }
         }
-        lfoPh = (lfoPh + lfoInc * n) % 1f
+        // each side's delay, then left / right (binaural) or the first side in the middle
+        val bpm = maxOf(20f, Core.transport.bpm)
+        for (k in 0..1) {
+            if (k == 1 && !bin) { sides[1].delay.clear(); continue }
+            val sd = sides[k]; val o = blockOffs
+            val mixD = mv(sd.delayMix, o, ti(sd.delayMix))
+            val buf = sd.buf
+            if (mixD > 0.001f || sd.delayTime > 0f) {
+                val fb = mv(sd.delayFb, o, ti(sd.delayFb))
+                sd.tone.set(mv(sd.delayTone, o, ti(sd.delayTone)))
+                val want = if (sd.delaySync.index == 0) SRF * 60f / bpm * NOTE_BEATS[sd.delayNote.index.coerceIn(0, NOTE_BEATS.size - 1)]
+                    else mv(sd.delayMs, o, ti(sd.delayMs)) / 1000f * SRF
+                val target = want.coerceIn(16f, SRF * 2f)
+                if (sd.delayTime <= 0f) sd.delayTime = target
+                for (i in 0 until n) {
+                    sd.delayTime += (target - sd.delayTime) * 0.0008f      // glides to a new time instead of clicking
+                    val wet = sd.delay.read(sd.delayTime)
+                    sd.delay.write(buf[i] + sd.tone.process(wet) * fb)
+                    buf[i] += wet * mixD
+                }
+                if (mixD <= 0.001f && count == 0) { sd.delayTime = 0f; sd.delay.clear() }
+            }
+        }
+        val a = sides[0].buf; val b = sides[1].buf
+        if (bin) for (i in 0 until n) { l[i] += a[i]; r[i] += b[i] }
+        else for (i in 0 until n) { l[i] += a[i]; r[i] += a[i] }
+        for (k in 0..1) {
+            val sd = sides[k]
+            sd.lfoPh = (sd.lfoPh + v(sd.lfoRate) / SRF * n) % 1f
+            val nb = sd.lfo2Ph + v(sd.lfo2Rate) / SRF * n
+            if (nb >= 1f) sd.lfo2Hold = rng.bi()
+            sd.lfo2Ph = nb % 1f
+        }
         activeVoices = count
+    }
+
+    companion object {
+        private const val SUPER = 5
+        private val SPREAD = floatArrayOf(0f, -0.011f, 0.011f, -0.023f, 0.023f)
+        val NOTE_NAMES = listOf("1/32", "1/16", "1/16 dot", "1/8 trip", "1/8", "1/8 dot", "1/4", "1/4 dot", "1/2", "1 bar")
+        /** Each delay note's length in beats. */
+        private val NOTE_BEATS = floatArrayOf(0.125f, 0.25f, 0.375f, 1f / 3f, 0.5f, 0.75f, 1f, 1.5f, 2f, 4f)
+        /** Source names for the cords, in order. */
+        val SOURCES = listOf("LFO 1", "LFO 2", "Mod Envelope", "Amp Envelope")
     }
 }

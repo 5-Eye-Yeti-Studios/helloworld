@@ -55,6 +55,7 @@ object Presets {
         // Only the params the preset names change (factory presets leave the XY pad and patterns alone).
         p.params.keys().forEach { k -> e.p.all[k]?.set(p.params.getDouble(k).toFloat()) }
         if (!p.factory) e.loadExtra(p.extra)
+        else if (e is app.foxbox.engines.Gusts) e.routes = arrayOfNulls(8)   // a factory sound starts with its cords coiled up
         // Hollows' factory sounds are its kits: all eight instruments and their names
         if (p.factory && e is app.foxbox.engines.Hollows) app.foxbox.engines.Hollows.KITS.indexOfFirst { it.first == p.name }.takeIf { it >= 0 }?.let { e.applyKit(it) }
         when (e) {
