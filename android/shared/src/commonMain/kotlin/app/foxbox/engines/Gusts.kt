@@ -134,6 +134,9 @@ class Gusts : Engine("gusts", "Gusts") {
     }
 
     // ------------------------------------------------------------------ voices
+    /** The most the live phase may move per sample, in turns (half a turn per PHASE_CATCHUP_MS). */
+    private val phaseSlew get() = 0.5f / (PHASE_CATCHUP_MS * 0.001f * SRF)
+
     private inner class SV {
         var ph1 = 0f; var ph2 = 0f; var subPh = 0f; var ringPh = 0f
         /** Live phase offset in turns, glided toward Phase (knob, XY and cords) so a move never clicks. */
@@ -265,6 +268,7 @@ class Gusts : Engine("gusts", "Gusts") {
     override fun render(l: FloatArray, r: FloatArray, n: Int) {
         xy.begin()
         val bin = binaural.on
+        val slew = phaseSlew
         val vib0 = v(expr.second) * 0.03f + 0.0005f
         val bend = v(expr.first)
         // the newest voice drives the side-wide settings' cords (delay, reverb)
@@ -316,9 +320,10 @@ class Gusts : Engine("gusts", "Gusts") {
                         inc = sv.freq * semis(vo.bend + bend + sv.drift * 0.06f) * (1f + lfoNow * vib0) / SRF
                     }
                     sv.menv.next()
-                    // glide toward the target phase the short way round (359° to 1° is 2°, not 358°), over ~5 ms,
-                    // so a knob turn or XY jump bends the wave smoothly instead of stepping it
-                    var dp = poT - po; dp -= floor(dp + 0.5f); po += dp * PHASE_GLIDE
+                    // follow the target phase the short way round (359° to 1° is 2°, not 358°) at up to a speed
+                    // limit: a slow turn is tracked exactly, a fast one catches up within PHASE_CATCHUP_MS instead
+                    // of stepping the wave (which is what clicks)
+                    var dp = poT - po; dp -= floor(dp + 0.5f); po += dp.coerceIn(-slew, slew)
                     // kept in 0..2 turns, not 0..1, so the sub (half the pitch) never jumps when it wraps
                     po -= 2f * floor(po * 0.5f)
                     val d1 = (inc * dt).coerceIn(1e-6f, 0.5f); val d2 = (inc / dt).coerceIn(1e-6f, 0.5f)
@@ -400,7 +405,8 @@ class Gusts : Engine("gusts", "Gusts") {
         const val MAX_NOTES = 8
         // where each setting sits in a side's cord targets (see Side.targets)
         private const val T_OSCMIX = 0; private const val T_DETUNE = 1; private const val T_SUB = 2; private const val T_NOISE = 3
-        private const val PHASE_GLIDE = 0.004f
+        /** The longest a phase move takes to catch up: the furthest move, half a turn, takes this long. */
+        private const val PHASE_CATCHUP_MS = 8f
         private const val T_NOISERES = 4; private const val T_PHASE = 5; private const val T_RINGMIX = 6; private const val T_RINGRATIO = 7
         private const val T_CUTOFF = 8; private const val T_RES = 9; private const val T_ENVAMT = 10
         private const val T_DELAYMIX = 17; private const val T_DELAYFB = 18; private const val T_DELAYMS = 19; private const val T_DELAYTONE = 20
