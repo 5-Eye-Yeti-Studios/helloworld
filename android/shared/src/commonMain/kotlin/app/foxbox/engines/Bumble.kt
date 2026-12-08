@@ -1,5 +1,6 @@
 package app.foxbox.engines
 
+import app.foxbox.audio.fastTanh
 import app.foxbox.audio.Adsr
 import app.foxbox.audio.EnvParams
 import app.foxbox.audio.Engine
@@ -146,8 +147,14 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble") {
         val lv1 = v(l1); val lv2 = v(l2); val ls = v(subL); val ln = v(noiseL); val lr = v(ringL)
         val subDiv = if (subOct.index == 0) 0.5f else 0.25f
         val sw = subWave.index
-        val od = 1f + v(overdrive) * 8f
+        val odAmt = v(overdrive); val od = 1f + odAmt * 8f
         val ds = v(dist)
+        // Overdrive and Distortion add grit, not level: each is scaled so a typical signal comes out about as
+        // loud as it went in (DRIVE_REF / DIST_REF), and trimmed for how much denser a squarer wave sounds.
+        val odK = od * 0.5f
+        val odG = DRIVE_REF / fastTanh(DRIVE_REF * odK) / (1f + odAmt * DRIVE_TRIM)
+        val dsD = 1f + ds * 10f
+        val dsG = DIST_REF / fastTanh(DIST_REF * dsD) / (1f + ds * DIST_TRIM)
         val type = ftype.index
         val gl = exp(-1f / (v(glide) * SRF * 0.3f))
         val acc = if (accentOn) v(accentAmt) else 0f
@@ -183,7 +190,7 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble") {
             phSub += dt1 * subDiv; if (phSub >= 1f) phSub -= 1f
             val sub = when (sw) { 0 -> sin(TAU * phSub); 1 -> if (phSub < 0.5f) 1f else -1f; else -> if (phSub < 0.2f) 1f else -0.25f }
             var x = o1 * lv1 + o2 * lv2 + sub * ls * 0.8f + rng.bi() * ln * 0.5f + o1 * o2 * lr
-            x = tanh(x * od * 0.5f) / (0.5f + 0.5f * od.coerceAtMost(2f))
+            x = fastTanh(x * odK) * odG
             val y = when (type) {
                 0 -> svf1.process(x)
                 1 -> svf2.process(svf1.process(x))
@@ -191,8 +198,8 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble") {
                 3 -> { svf1.process(x); svf1.high }
                 else -> acid(x, res)
             }
-            var out = y * amp.next() * vel * (0.5f + acc * 0.3f)
-            if (ds > 0f) { val d = 1f + ds * 10f; out = tanh(out * d) / tanh(d).coerceAtLeast(0.3f) * 0.6f }
+            var out = y * amp.next() * vel * (0.5f + acc * 0.3f) * LEVEL
+            if (ds > 0f) out = fastTanh(out * dsD) * dsG
             l[i] += out; r[i] += out
         }
     }
@@ -201,9 +208,18 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble") {
     /** A 4-pole ladder with saturated feedback: squelchy and resonant. */
     private fun acid(x: Float, res: Float): Float {
         val k = res * 3.8f
-        val u = tanh(x - k * a4)
+        val u = fastTanh(x - k * a4)
         a1 += acidG * (u - a1); a2 += acidG * (a1 - a2); a3 += acidG * (a2 - a3); a4 += acidG * (a3 - a4)
         return a4 * (1f + k * 0.5f)
     }
 
 }
+
+/** Bumble's output level, matched to the other instruments (see the loudness check). */
+private const val LEVEL = 0.6f
+/** The level that comes out of Overdrive and Distortion as loud as it went in. */
+private const val DRIVE_REF = 0.7f
+private const val DIST_REF = 0.2f
+/** How much quieter full Overdrive / Distortion sit, for the extra loudness of a squared-off wave. */
+private const val DRIVE_TRIM = 0.4f
+private const val DIST_TRIM = 0.5f

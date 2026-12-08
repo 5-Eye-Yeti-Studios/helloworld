@@ -1,0 +1,7 @@
+# Compile the sound code ahead of time: the engines, effects, sequencer and the audio host run on the
+# real-time audio thread, where waiting for the just-in-time compiler causes dropouts.
+HSPLapp/foxbox/audio/**;->**(**)**
+HSPLapp/foxbox/engines/**;->**(**)**
+HSPLapp/foxbox/fx/**;->**(**)**
+HSPLapp/foxbox/seq/**;->**(**)**
+HSPLapp/foxbox/kit/AudioBoost;->**(**)**

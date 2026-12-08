@@ -73,4 +73,7 @@ dependencies {
     implementation(project(":board"))
     // Jamming over the internet: the WebSocket to the relay.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Installs the baseline profile (src/main/baseline-prof.txt) so the sound code is compiled ahead of time,
+    // not interpreted while the phone warms up to it: fewer glitches in the first minutes after installing.
+    implementation("androidx.profileinstaller:profileinstaller:1.3.1")
 }

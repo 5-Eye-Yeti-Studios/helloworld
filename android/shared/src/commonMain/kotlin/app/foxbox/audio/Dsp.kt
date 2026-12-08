@@ -23,6 +23,25 @@ const val TAU = (2 * PI).toFloat()
 fun mtof(note: Float) = 440f * 2f.pow((note - 69f) / 12f)
 fun semis(st: Float) = 2f.pow(st / 12f)
 fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+/** Clamp without a range check: for per-sample code. */
+fun clampf(x: Float, lo: Float, hi: Float) = if (x < lo) lo else if (x > hi) hi else x
+
+/**
+ * tanh to within about a millionth (Lambert's continued fraction), for saturation on the audio thread:
+ * the same curve as kotlin.math.tanh, which on phones costs many times more (it was most of Bumble's time).
+ */
+fun fastTanh(x: Float): Float {
+    if (x > 4.97f) return 1f
+    if (x < -4.97f) return -1f
+    val x2 = x * x
+    return x * (135135f + x2 * (17325f + x2 * (378f + x2))) / (135135f + x2 * (62370f + x2 * (3150f + x2 * 28f)))
+}
+
+/** The filter coefficient tan(pi * f / SR) for a cutoff (clamped to the usable range), shared by filters set alike. */
+fun svfG(cutoff: Float): Float {
+    val c = if (cutoff < 20f) 20f else if (cutoff > SRF * 0.45f) SRF * 0.45f else cutoff
+    return tan(PI * c / SRF).toFloat()
+}
 
 /** Fast xorshift noise / random numbers (audio thread only). */
 class Rng(seed: Int = 0x2545F491) {
@@ -40,7 +59,7 @@ object Hann {
     val table = FloatArray(N + 1) { (0.5 - 0.5 * kotlin.math.cos(2 * PI * it / N)).toFloat() }
     /** Interpolated, so long grains fade smoothly instead of in tiny steps (which buzz). */
     fun at(phase: Float): Float {
-        val x = phase.coerceIn(0f, 1f) * N
+        val x = (if (phase < 0f) 0f else if (phase > 1f) 1f else phase) * N
         val i = minOf(x.toInt(), N - 1)
         return table[i] + (table[i + 1] - table[i]) * (x - i)
     }
@@ -83,9 +102,11 @@ class Svf {
     var high = 0f; private set
 
     /** cutoff in Hz, res 0..1 */
-    fun set(cutoff: Float, res: Float) {
-        g = tan(PI * cutoff.coerceIn(20f, SRF * 0.45f) / SRF).toFloat()
-        k = 2f - 2f * res.coerceIn(0f, 0.97f)
+    fun set(cutoff: Float, res: Float) = setG(svfG(cutoff), res)
+    /** Set from a coefficient made by [svfG]: several filters at one cutoff share a single tan(). */
+    fun setG(g: Float, res: Float) {
+        this.g = g
+        k = 2f - 2f * (if (res < 0f) 0f else if (res > 0.97f) 0.97f else res)
         a1 = 1f / (1f + g * (g + k)); a2 = g * a1; a3 = g * a2
     }
     /** Returns low-pass; band/high available after the call. */
@@ -154,10 +175,11 @@ class DelayLine(maxSamples: Int) {
 
 /** Compact stereo reverb (Freeverb-style combs + allpasses). */
 class Reverb {
-    private val combL = intArrayOf(1214, 1293, 1390, 1476).map { Comb(it) }
-    private val combR = intArrayOf(1237, 1316, 1413, 1499).map { Comb(it) }
-    private val apL = intArrayOf(605, 480).map { Allpass(it) }
-    private val apR = intArrayOf(628, 503).map { Allpass(it) }
+    // arrays, not lists: looping a list makes an iterator object every time, thousands a second on the audio thread
+    private val combL = arrayOf(Comb(1214), Comb(1293), Comb(1390), Comb(1476))
+    private val combR = arrayOf(Comb(1237), Comb(1316), Comb(1413), Comb(1499))
+    private val apL = arrayOf(Allpass(605), Allpass(480))
+    private val apR = arrayOf(Allpass(628), Allpass(503))
     var room = 0.84f; var damp = 0.3f
 
     private inner class Comb(n: Int) {
@@ -175,10 +197,9 @@ class Reverb {
         for (s in 0 until n) {
             val x = (inL[s] + inR[s]) * 0.015f
             var l = 0f; var r = 0f
-            for (c in combL) l += c.p(x)
-            for (c in combR) r += c.p(x)
-            for (a in apL) l = a.p(l)
-            for (a in apR) r = a.p(r)
+            l += combL[0].p(x) + combL[1].p(x) + combL[2].p(x) + combL[3].p(x)
+            r += combR[0].p(x) + combR[1].p(x) + combR[2].p(x) + combR[3].p(x)
+            l = apL[1].p(apL[0].p(l)); r = apR[1].p(apR[0].p(r))
             outL[s] += l; outR[s] += r
         }
     }
@@ -216,7 +237,7 @@ class Limiter {
     private var qHead = 0; private var qLen = 0
     // moving average of the released gain over the look-ahead (so the gain moves smoothly)
     private val avg = FloatArray(MAX_LA); private var avgSum = 0.0
-    private var la = 64; private var pos = 0; private var count = 0
+    private var la = 64; private var pos = 0; private var count = 0; private var avgPos = 0
     private var held = 1f
     private var relFast = 0f; private var relSlow = 0f; private var slowEnv = 1f; private var slowK = 0f
     // the last three samples of each side, for the between-samples estimate
@@ -237,7 +258,7 @@ class Limiter {
         relSlow = exp(-1f / (0.6f * SRF))      // when it keeps pushing: up to 600 ms
         slowK = 1f - exp(-1f / (0.5f * SRF))
         dl.fill(0f); dr.fill(0f); avg.fill(1f); avgSum = la.toDouble()
-        qHead = 0; qLen = 0; pos = 0; count = 0; held = 1f; slowEnv = 1f; a1 = 0f; a2 = 0f; a3 = 0f; b1 = 0f; b2 = 0f; b3 = 0f
+        qHead = 0; qLen = 0; pos = 0; count = 0; avgPos = 0; held = 1f; slowEnv = 1f; a1 = 0f; a2 = 0f; a3 = 0f; b1 = 0f; b2 = 0f; b3 = 0f
     }
 
     fun process(l: FloatArray, r: FloatArray, n: Int, gain: Float) {
@@ -259,9 +280,10 @@ class Limiter {
             val need = if (pk > ceiling) ceiling / pk else 1f
             // running minimum of what's needed over the look-ahead window
             val idx = count
-            while (qLen > 0 && qVal[(qHead + qLen - 1) % MAX_LA] >= need) qLen--
-            val t = (qHead + qLen) % MAX_LA; qVal[t] = need; qIdx[t] = idx; qLen++
-            while (idx - qIdx[qHead] > la) { qHead = (qHead + 1) % MAX_LA; qLen-- }
+            // (MAX_LA is a power of two: a mask instead of a division per sample)
+            while (qLen > 0 && qVal[(qHead + qLen - 1) and LA_MASK] >= need) qLen--
+            val t = (qHead + qLen) and LA_MASK; qVal[t] = need; qIdx[t] = idx; qLen++
+            while (idx - qIdx[qHead] > la) { qHead = (qHead + 1) and LA_MASK; qLen-- }
             val target = qVal[qHead]
             // release: down at once, back up smoothly, slower when it keeps leaning on the ceiling
             slowEnv += (target - slowEnv) * slowK
@@ -270,7 +292,7 @@ class Limiter {
                 target + (held - target) * k
             }
             // smooth the gain over the look-ahead (this is what keeps peaks under the ceiling)
-            val ap = idx % la
+            val ap = avgPos; avgPos = if (ap + 1 >= la) 0 else ap + 1
             avgSum += held - avg[ap]; avg[ap] = held
             var g = (avgSum / la).toFloat()
             if (g > 1f) g = 1f
@@ -281,7 +303,7 @@ class Limiter {
             dl[dp] = a; dr[dp] = b
             pos = if (pos + 1 >= la) 0 else pos + 1
             count++
-            if (count >= 1 shl 30) { count -= 1 shl 29; for (j in 0 until qLen) qIdx[(qHead + j) % MAX_LA] -= 1 shl 29 }
+            if (count >= 1 shl 30) { count -= 1 shl 29; for (j in 0 until qLen) qIdx[(qHead + j) and LA_MASK] -= 1 shl 29 }
             // a last guard that never acts in practice (rounding)
             l[i] = oa.coerceIn(-ceiling, ceiling); r[i] = ob.coerceIn(-ceiling, ceiling)
         }
@@ -298,6 +320,7 @@ class Limiter {
         /** On the phone's own speaker, 1 dB lower (its amplifier is happier). */
         const val CEILING_SPEAKER = 0.881f
         private const val MAX_LA = 512
+        private const val LA_MASK = MAX_LA - 1
     }
 }
 
@@ -334,3 +357,22 @@ class PitchShifter {
 }
 
 fun clamp01(v: Float) = min(1f, max(0f, v))
+
+/**
+ * Lets an effect rest while it has nothing to do: once its input is silent and its own output has been silent
+ * for [holdSec] (longer than any echo it can make, so no tail is ever cut), [skip] says to leave the block
+ * alone. Sound coming in wakes it again on the same block.
+ */
+class IdleGate(private val holdSec: Float = 3f) {
+    private var quiet = 0
+    /** True when this block can be skipped: call with the block's input, before processing. */
+    fun skip(l: FloatArray, r: FloatArray, n: Int): Boolean {
+        for (i in 0 until n) if (abs(l[i]) > 1e-6f || abs(r[i]) > 1e-6f) { quiet = 0; return false }
+        return quiet >= holdSec * SRF
+    }
+    /** Call with the processed block (when it wasn't skipped). */
+    fun after(l: FloatArray, r: FloatArray, n: Int) {
+        for (i in 0 until n) if (abs(l[i]) > 1e-5f || abs(r[i]) > 1e-5f) { quiet = 0; return }
+        if (quiet < Int.MAX_VALUE / 2) quiet += n
+    }
+}

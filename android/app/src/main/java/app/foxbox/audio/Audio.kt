@@ -79,6 +79,10 @@ object Audio {
     /** Each lane's sound this block (mono, before its inserts): what a sidechain listens to. */
     private val keyBuf = Array(laneIds.size) { FloatArray(BLOCK) }
     private val keyLive = BooleanArray(laneIds.size)
+    /** Rests each lane's inserts, each audio track's chain and each daisy chain's flower while they're silent. */
+    private val laneGate = Array(laneIds.size) { IdleGate() }
+    private val chainGate = Array(3) { IdleGate() }
+    private val trackIdleNow = BooleanArray(3)
 
     @Volatile var masterVolume = 0.7f
     @Volatile var peak = 0f
@@ -191,14 +195,18 @@ object Audio {
         else if (ts >= 100) { val k = ts - 100; if (k < E && keyLive[k]) tunerTap(laneL[k], laneR[k], n) }
         for (ch in 0 until 3) {
             val bl = audioBus[ch]; val br = audioBusR[ch]
-            if (li != null && liveMonitor[ch]) {
+            val trackLive = li != null && liveMonitor[ch]
+            if (trackLive) {
                 if (laneFx[E + ch].stereo.on) for (i in 0 until n) { bl[i] += inL[i]; br[i] += inR[i] }   // a stereo track: input 1 left, input 2 right
                 else {
                     val src = liveInput[ch]
                     for (i in 0 until n) { val v = when (src) { 0 -> inL[i]; 1 -> inR[i]; else -> (inL[i] + inR[i]) * 0.5f }; bl[i] += v; br[i] += v }
                 }
             }
-            amps[ch].process(bl, br, n)
+            // an empty track (no take playing, no live input) that has rung out skips its amp, inserts and strip
+            val trackIdle = !trackLive && laneGate[E + ch].skip(bl, br, n)
+            trackIdleNow[ch] = trackIdle
+            if (!trackIdle) amps[ch].process(bl, br, n)
             val key = keyBuf[E + ch]
             for (i in 0 until n) key[i] = (bl[i] + br[i]) * 0.5f
             keyLive[E + ch] = true
@@ -209,7 +217,11 @@ object Audio {
             val idx = engineIndex[e] ?: continue
             val eL = laneL[idx]; val eR = laneR[idx]
             val fx = laneFx[idx]
-            if (fx.active) fx.process(eL, eR, n, keyFor(fx.compKey), keyFor(fx.bandKey), bpm, tk, mask) else fx.wraith.idle()
+            if (fx.active) {
+                // (Wraith can sound on its own, so a lane using it always runs)
+                val g = laneGate[idx]
+                if (fx.wraith.on.on || !g.skip(eL, eR, n)) { fx.process(eL, eR, n, keyFor(fx.compKey), keyFor(fx.bandKey), bpm, tk, mask); g.after(eL, eR, n) }
+            } else fx.wraith.idle()
             val v = e.v(e.volume); val s = e.v(e.reverb) * v
             // Blocks tied to a daisy chain go through that chain's flower.
             val c = routes[e.id] ?: -1
@@ -256,8 +268,11 @@ object Audio {
         for (ch in 0 until 3) {
             val bl = audioBus[ch]; val br = audioBusR[ch]
             val fx = laneFx[E + ch]
-            if (fx.active) fx.process(bl, br, n, keyFor(fx.compKey), keyFor(fx.bandKey), bpm, tk, mask) else fx.wraith.idle()
-            stripFx[ch].process(bl, br, n, revL, revR)
+            if (!trackIdleNow[ch]) {
+                if (fx.active) fx.process(bl, br, n, keyFor(fx.compKey), keyFor(fx.bandKey), bpm, tk, mask) else fx.wraith.idle()
+                stripFx[ch].process(bl, br, n, revL, revR)
+                laneGate[E + ch].after(bl, br, n)
+            } else if (!fx.active) fx.wraith.idle()
             val c = rack.channelRoute[ch]
             val g = if (laneMuted[E + ch]) 0f else channelLevel[ch]
             val tp = fx.pan.value
@@ -269,8 +284,9 @@ object Audio {
             channelPeak[ch] = pk
         }
         for (k in 0 until 3) if (chains[k] != null) {
-            rack.processChain(k, chL[k], chR[k], n)
             val l = chL[k]; val r = chR[k]
+            val g = chainGate[k]
+            if (!g.skip(l, r, n)) { rack.processChain(k, l, r, n); g.after(l, r, n) }
             for (i in 0 until n) { mixL[i] += l[i]; mixR[i] += r[i] }
         }
         reverbFx.process(revL, revR, mixL, mixR, n)

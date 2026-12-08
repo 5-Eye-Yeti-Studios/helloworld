@@ -56,14 +56,17 @@ class VoiceTail {
         val oct = xy.v(e.envAmt) * fenv.level * 7f + xy.v(e.keyTrack) * (note - 60) / 12f + extraOct
         val cut = xy.v(e.cutoff) * 2f.pow(oct)
         val r = xy.v(e.res)
-        f1.set(cut, r * 0.6f); f2.set(cut, r * 0.92f); r1.set(cut, r * 0.6f); r2.set(cut, r * 0.92f)
+        val g = svfG(cut)   // one tan() for all four filters, not four
+        f1.setG(g, r * 0.6f); f2.setG(g, r * 0.92f); r1.setG(g, r * 0.6f); r2.setG(g, r * 0.92f)
     }
 
     /** Control-rate filter update from values worked out by the caller (Gusts, with its patch-cord modulation). */
     fun updateRaw(cutoff: Float, res: Float, envAmt: Float, keyTrack: Float, note: Int, extraOct: Float) {
         val oct = envAmt * fenv.level * 7f + keyTrack * (note - 60) / 12f + extraOct
         val cut = cutoff * 2f.pow(oct)
-        f1.set(cut, res * 0.6f); f2.set(cut, res * 0.92f); r1.set(cut, res * 0.6f); r2.set(cut, res * 0.92f)
+        // mono callers only: the right-hand filters aren't used
+        val g = svfG(cut)
+        f1.setG(g, res * 0.6f); f2.setG(g, res * 0.92f)
     }
 
     /** Filter (24 dB) and amp envelope; also advances the filter envelope. */

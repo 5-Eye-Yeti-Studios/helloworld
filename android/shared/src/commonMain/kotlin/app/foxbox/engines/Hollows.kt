@@ -295,6 +295,12 @@ class Hollows : Engine("hollows", "Hollows") {
     private var crushHold = 0f; private var crushL = 0f; private var crushR = 0f
     private var filtMix = 0f
 
+    // made once: arrays built inside the block's code were three new objects every block on the audio thread
+    private val ECHO_DIVS = floatArrayOf(0.25f, 0.5f, 0.75f, 1f, 1.5f)
+    private val SLICE_BEATS = floatArrayOf(0.5f, 0.25f, 0.125f, 0.0625f)
+    private val WOBBLE_DIVS = doubleArrayOf(2.0, 1.0, 0.5, 0.25)
+    private val tapDl = IntArray(5); private val tapDr = IntArray(5); private val tapG = FloatArray(5)
+
     /** The kit's effects, after the room. */
     private fun effects(l: FloatArray, r: FloatArray, from: FloatArray, fromR: FloatArray, n: Int) {
         val f = v(fxFilter); val res = v(fxRes)
@@ -304,17 +310,17 @@ class Hollows : Engine("hollows", "Hollows") {
             fxL.set(fc, res); fxR.set(fc, res)
         }
         val em = v(fxEchoMix); val fb = v(fxEchoFb)
-        val divs = floatArrayOf(0.25f, 0.5f, 0.75f, 1f, 1.5f)
+        val divs = ECHO_DIVS
         val beat = SRF * 60f / Core.transport.bpm.coerceIn(30f, 300f)
         val want = (beat * divs[(v(fxEchoTime) * (divs.size - 0.001f)).toInt()]).coerceIn(16f, echoL.size - 4f)
         val cr = v(fxCrush)
         val hold = 1f + cr * cr * 24f; val levels = 2f.pow(16f - cr * 12.5f)
         val st = v(fxStutter)
-        val sliceBeats = floatArrayOf(0.5f, 0.25f, 0.125f, 0.0625f)
+        val sliceBeats = SLICE_BEATS
         val sliceLen = (beat * sliceBeats[(st * 3.999f).toInt().coerceIn(0, 3)]).toInt().coerceIn(64, stutL.size - 1)
         if (st < 0.02f) stutOn = false else if (!stutOn) { stutOn = true; stutFill = 0; stutPos = 0; stutLen = sliceLen } else stutLen = sliceLen
         val rm = v(fxRing); val rInc = TAU * v(fxRingFreq) / SRF
-        val wob = v(fxWobble); val wDivs = doubleArrayOf(2.0, 1.0, 0.5, 0.25)
+        val wob = v(fxWobble); val wDivs = WOBBLE_DIVS
         val wInc = 1.0 / (beat * wDivs[(v(fxWobbleRate) * 3.999f).toInt().coerceIn(0, 3)])
         val sq = v(fxSquash); val width = v(fxWidth) * 2f
         val atk = 0.01f; val rel = 1f - exp(-1f / (0.12f * SRF))
@@ -531,12 +537,16 @@ class Hollows : Engine("hollows", "Hollows") {
         activeVoices = act
         // the room: early reflections from what each instrument sends
         val size = 0.5f + v(roomSize) * 1.6f; val rl = v(roomLevel) * 0.55f
+        // the taps' delays and gains are the same all block: worked out once, not every sample
+        for (t in TAPS_L.indices) {
+            tapDl[t] = (TAPS_L[t] * size * SRF / 1000f).toInt().coerceIn(1, 4095); tapDr[t] = (TAPS_R[t] * size * SRF / 1000f).toInt().coerceIn(1, 4095)
+            tapG[t] = 0.75f / (1f + t * 0.6f)
+        }
         for (k in 0 until m) {
             roomL[roomW] = sendL[k]; roomR[roomW] = sendR[k]
             var el = 0f; var er = 0f
             for (t in TAPS_L.indices) {
-                val dl = (TAPS_L[t] * size * SRF / 1000f).toInt().coerceIn(1, 4095); val dr = (TAPS_R[t] * size * SRF / 1000f).toInt().coerceIn(1, 4095)
-                val g = 0.75f / (1f + t * 0.6f)
+                val dl = tapDl[t]; val dr = tapDr[t]; val g = tapG[t]
                 el += roomL[(roomW - dl) and 4095] * g + roomR[(roomW - dr) and 4095] * g * 0.35f
                 er += roomR[(roomW - dr) and 4095] * g + roomL[(roomW - dl) and 4095] * g * 0.35f
             }
@@ -856,7 +866,15 @@ class Hollows : Engine("hollows", "Hollows") {
                 val washIn = if (wash > 0f) rng.bi() * washE * wash * 0.004f else 0f
                 val drv = x + brush + click * 0.15f
                 var yl = 0f; var yr = 0f; var y0 = 0f
-                for (i in 0 until modes) {
+                if (washIn == 0f && symIn == 0f && toneIn == 0f) {
+                    // the usual case (only the strike drives the modes): the same sums with no extra inputs to test
+                    for (i in 0 until modes) {
+                        val o = drv * g[i] * sw[i] + a1[i] * y1[i] - a2[i] * y2[i]
+                        y2[i] = y1[i]; y1[i] = o
+                        yl += o * pl[i]; yr += o * pr[i]
+                        if (i < 2) y0 += o
+                    }
+                } else for (i in 0 until modes) {
                     var inp = drv * g[i] * sw[i]
                     if (i >= low && washIn != 0f) inp += washIn * g[i]
                     if (symIn != 0f) inp += symIn * symK[i]

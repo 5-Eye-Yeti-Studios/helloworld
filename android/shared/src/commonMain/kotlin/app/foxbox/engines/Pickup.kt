@@ -1,5 +1,6 @@
 package app.foxbox.engines
 
+import app.foxbox.audio.fastTanh
 import app.foxbox.audio.Math
 import app.foxbox.audio.locked
 import kotlin.concurrent.Volatile
@@ -239,7 +240,7 @@ class Pickup : Engine("pickup", "Pickup") {
         for (k in 0 until n) {
             holdPhase += 1f
             if (holdPhase >= step) { holdPhase -= step; holdL = round(l[k] * levels) / levels; holdR = round(r[k] * levels) / levels }
-            l[k] = tanh(holdL * sat) / sat * 1.2f; r[k] = tanh(holdR * sat) / sat * 1.2f
+            l[k] = fastTanh(holdL * sat) / sat * 1.2f; r[k] = fastTanh(holdR * sat) / sat * 1.2f
         }
     }
 

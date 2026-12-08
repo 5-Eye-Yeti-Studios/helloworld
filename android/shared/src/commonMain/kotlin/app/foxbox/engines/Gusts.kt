@@ -1,6 +1,7 @@
 package app.foxbox.engines
 
 import app.foxbox.audio.Adsr
+import app.foxbox.audio.clampf
 import app.foxbox.audio.Core
 import app.foxbox.audio.DelayLine
 import app.foxbox.audio.EnvParams
@@ -165,6 +166,7 @@ class Gusts : Engine("gusts", "Gusts") {
         /** Live phase offset in turns, glided toward Phase (knob, XY and cords) so a move never clicks. */
         var po = 0f
         val sup1 = FloatArray(SUPER); val sup2 = FloatArray(SUPER)
+        val supDt1 = FloatArray(SUPER); val supDt2 = FloatArray(SUPER)
         val bp = Svf(); val tail = VoiceTail(); val menv = Adsr(); val warmLp = OnePole()
         var freq = 440f; var target = 440f
         var drift = 0f; var driftV = 0f
@@ -255,6 +257,13 @@ class Gusts : Engine("gusts", "Gusts") {
         }
     }
     private val l1 = FloatArray(2); private val l2 = FloatArray(2)
+    /** Both sides' LFOs at each control step (every 16 samples) of this block: worked out once, not per voice. */
+    private val lfoAt1 = FloatArray(2 * 64); private val lfoAt2 = FloatArray(2 * 64)
+    private fun cacheLfos(n: Int) {
+        var st = 0
+        while (st * 16 < n) { sampleLfos(st * 16); lfoAt1[st * 2] = l1[0]; lfoAt1[st * 2 + 1] = l1[1]; lfoAt2[st * 2] = l2[0]; lfoAt2[st * 2 + 1] = l2[1]; st++ }
+    }
+    private fun cachedLfos(at: Int) { val st = (at shr 4) * 2; l1[0] = lfoAt1[st]; l1[1] = lfoAt1[st + 1]; l2[0] = lfoAt2[st]; l2[1] = lfoAt2[st + 1] }
     private fun sampleLfos(at: Int) {
         for (k in 0..1) {
             val sd = sides[k]
@@ -275,12 +284,15 @@ class Gusts : Engine("gusts", "Gusts") {
         t > 1f - dt -> { val x = (t - 1f) / dt; x * x + x + x + 1f }
         else -> 0f
     }
+    /** Each of the five saws' step per sample (spread around the note, wider with Detune), at control rate. */
+    private fun superSteps(dts: FloatArray, inc: Float, spread: Float) {
+        for (j in 0 until SUPER) dts[j] = clampf(inc * (1f + SPREAD[j] * spread), 1e-6f, 0.5f)
+    }
     /** Five saws spread around the note (wider with Detune), with phase offset `po`. */
-    private fun superSaw(ph: FloatArray, inc: Float, spread: Float, po: Float): Float {
+    private fun superSaw(ph: FloatArray, dts: FloatArray, po: Float): Float {
         var s = 0f
         for (j in 0 until SUPER) {
-            val d = 1f + SPREAD[j] * spread
-            val dt = (inc * d).coerceIn(1e-6f, 0.5f)
+            val dt = dts[j]
             var t = ph[j] + po; t -= floor(t)
             s += 2f * t - 1f - blep(t, dt)
             ph[j] += dt; if (ph[j] >= 1f) ph[j] -= 1f
@@ -297,7 +309,7 @@ class Gusts : Engine("gusts", "Gusts") {
         // the newest voice drives the side-wide settings' cords (delay, reverb)
         var newest: NV? = null
         for (v in pool.voices) if (v.active && (newest == null || v.age > newest.age)) newest = v
-        sampleLfos(0)
+        cacheLfos(n); cachedLfos(0)
         modulate(blockOffs, newest, l1, l2)
         for (k in 0..1) sides[k].buf.fill(0f, 0, n)
         var count = 0
@@ -317,10 +329,10 @@ class Gusts : Engine("gusts", "Gusts") {
                 val gl = if (sd.glide.value > 0f) exp(-16f / (maxOf(0.001f, v(sd.glide)) * SRF * 0.3f)) else 0f
                 if (warm) sv.warmLp.set(7500f)
                 var mix = 0f; var dt = 1f; var spread = 0f; var subL = 0f; var nz = 0f; var ringMix = 0f; var ringR = 1f; var poT = 0f; var po = sv.po
-                var lc = 0f; var lfoNow = 0f; var inc = 0f
+                var lc = 0f; var lfoNow = 0f; var inc = 0f; var d1 = 1e-6f; var d2 = 1e-6f
                 for (i in 0 until n) {
                     if (i and 15 == 0) {
-                        sampleLfos(i)
+                        cachedLfos(i)
                         modulate(vo.offs, vo, l1, l2)
                         val o = vo.offs
                         mix = mv(sd.oscMix, o, b0 + T_OSCMIX)
@@ -341,19 +353,21 @@ class Gusts : Engine("gusts", "Gusts") {
                         sv.bp.set(sv.freq * 2f, 0.3f + nres * 0.65f)
                         // pitch (glide, bend, warm drift, vibrato) changes at control rate: no costly power per sample
                         inc = sv.freq * semis(vo.bend + bend + sv.drift * 0.06f) * (1f + lfoNow * vib0) / SRF
+                        d1 = clampf(inc * dt, 1e-6f, 0.5f); d2 = clampf(inc / dt, 1e-6f, 0.5f)
+                        if (w1 < 0) superSteps(sv.supDt1, inc * dt, spread)
+                        if (w2 < 0) superSteps(sv.supDt2, inc / dt, spread)
                     }
                     sv.menv.next()
                     // follow the target phase the short way round (359° to 1° is 2°, not 358°) at up to a speed
                     // limit: a slow turn is tracked exactly, a fast one catches up within PHASE_CATCHUP_MS instead
                     // of stepping the wave (which is what clicks)
-                    var dp = poT - po; dp -= floor(dp + 0.5f); po += dp.coerceIn(-slew, slew)
+                    var dp = poT - po; dp -= floor(dp + 0.5f); po += clampf(dp, -slew, slew)
                     // kept in 0..2 turns, not 0..1, so the sub (half the pitch) never jumps when it wraps
                     po -= 2f * floor(po * 0.5f)
-                    val d1 = (inc * dt).coerceIn(1e-6f, 0.5f); val d2 = (inc / dt).coerceIn(1e-6f, 0.5f)
                     var t1 = sv.ph1 + po; t1 -= floor(t1)
                     var t2 = sv.ph2 + po; t2 -= floor(t2)
-                    val a = if (w1 < 0) superSaw(sv.sup1, inc * dt, spread, po) else osc(w1, t1, d1)
-                    val b = if (w2 < 0) superSaw(sv.sup2, inc / dt, spread, po) else osc(w2, t2, d2)
+                    val a = if (w1 < 0) superSaw(sv.sup1, sv.supDt1, po) else osc(w1, t1, d1)
+                    val b = if (w2 < 0) superSaw(sv.sup2, sv.supDt2, po) else osc(w2, t2, d2)
                     sv.ph1 += d1; if (sv.ph1 >= 1f) sv.ph1 -= 1f
                     sv.ph2 += d2; if (sv.ph2 >= 1f) sv.ph2 -= 1f
                     var o = a * (1f - mix) + b * mix
@@ -417,7 +431,7 @@ class Gusts : Engine("gusts", "Gusts") {
         return if (t < 0.5f) s else -s
     }
     /** A smooth saturation curve (close to tanh, much cheaper). */
-    private fun softClip(x: Float): Float { val c = x.coerceIn(-3f, 3f); return c * (27f + c * c) / (27f + 9f * c * c) }
+    private fun softClip(x: Float): Float { val c = clampf(x, -3f, 3f); return c * (27f + c * c) / (27f + 9f * c * c) }
 
     companion object {
         /** Every oscillator dial's waves, Super Saw first (Leaves' oscillator uses them too). */
@@ -425,7 +439,8 @@ class Gusts : Engine("gusts", "Gusts") {
         /** A wave saved in the old order (Saw, Square, Triangle, Sine, Super Saw) in the new one. */
         fun oldWave(i: Int) = if (i >= 4) 0 else i + 1
         /** The most notes Gusts plays at once. */
-        const val MAX_NOTES = 8
+        /** 6 notes (12 voices in Binaural): full chords, and room left on a phone for the rest of the song. */
+        const val MAX_NOTES = 6
         // where each setting sits in a side's cord targets (see Side.targets)
         private const val T_OSCMIX = 0; private const val T_DETUNE = 1; private const val T_SUB = 2; private const val T_NOISE = 3
         /** The longest a phase move takes to catch up: the furthest move, half a turn, takes this long. */

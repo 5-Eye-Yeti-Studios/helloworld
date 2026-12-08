@@ -18,6 +18,9 @@ object NativeAudio {
     @Volatile var lastRenderNs = 0L
     @Volatile var maxRenderNs = 0L
     @Volatile var lastFrames = 0
+    /** Total render time and bursts since the audio test last reset them: for the average load. */
+    @Volatile var sumNs = 0L
+    @Volatile var bursts = 0L
 
     /** Called from the AAudio real-time thread for every burst. */
     @JvmStatic
@@ -27,6 +30,7 @@ object NativeAudio {
         val d = System.nanoTime() - t
         lastRenderNs = d; lastFrames = frames
         if (d > maxRenderNs) maxRenderNs = d
+        sumNs += d; bursts++
         app.foxbox.kit.AudioBoost.onRender(d, frames, SR)
     }
 }

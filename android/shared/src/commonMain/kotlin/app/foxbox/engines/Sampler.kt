@@ -19,6 +19,7 @@ import app.foxbox.audio.VoiceTail
 import app.foxbox.audio.mtof
 import app.foxbox.audio.semis
 import app.foxbox.json.JSONObject
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
@@ -85,6 +86,8 @@ abstract class SampleEngine(id: String, title: String, attack: Float, release: F
         var shape = 0f; var tilt = 0f
     }
     protected val grains = Array(256) { Grain() }
+    /** How many grains each voice has playing: a voice with none skips the 256-grain scan entirely. */
+    private val grainCount = IntArray(64)
 
     protected fun spawnGrain(owner: Int, d: FloatArray, pos: Double, inc: Double, len: Int, gl: Float, gr: Float, s: Int, e: Int, shape: Float = 0f, tilt: Float = 0f): Boolean {
         var g: Grain? = null
@@ -92,6 +95,7 @@ abstract class SampleEngine(id: String, title: String, attack: Float, release: F
         if (g == null) return false
         g.owner = owner; g.data = d; g.pos = pos; g.inc = inc; g.len = max(32, len); g.age = 0; g.gl = gl; g.gr = gr; g.s = s; g.e = e
         g.shape = shape; g.tilt = tilt
+        if (owner in grainCount.indices) grainCount[owner]++
         return true
     }
 
@@ -113,10 +117,14 @@ abstract class SampleEngine(id: String, title: String, attack: Float, release: F
 
     /** Add the grains belonging to `owner` into the buffers. */
     protected fun renderGrains(owner: Int, bl: FloatArray, br: FloatArray, n: Int) {
-        for (g in grains) {
+        var left = if (owner in grainCount.indices) grainCount[owner] else grains.size
+        if (left == 0) return
+        for (k in grains.indices) {
+            val g = grains[k]
             if (g.owner != owner) continue
+            if (--left < 0) break
             for (i in 0 until n) {
-                if (g.age >= g.len) { g.owner = -1; break }
+                if (g.age >= g.len) { g.owner = -1; if (owner in grainCount.indices) grainCount[owner]--; break }
                 val ph = g.age / g.len.toFloat()
                 val w = if (g.shape == 0f && g.tilt == 0f) Hann.at(ph) else window(ph, g.shape, g.tilt)
                 val x = read(g.data, g.pos, g.s, g.e) * w
@@ -125,7 +133,10 @@ abstract class SampleEngine(id: String, title: String, attack: Float, release: F
             }
         }
     }
-    protected fun killGrains(owner: Int) = grains.forEach { if (it.owner == owner) it.owner = -1 }
+    protected fun killGrains(owner: Int) {
+        if (owner in grainCount.indices) { if (grainCount[owner] == 0) return; grainCount[owner] = 0 }
+        for (k in grains.indices) if (grains[k].owner == owner) grains[k].owner = -1
+    }
 
     // ------------------------------------------------------------------ voices + tail (shared)
 
@@ -133,6 +144,8 @@ abstract class SampleEngine(id: String, title: String, attack: Float, release: F
     protected abstract inner class SVoice : Voice() {
         val tail = VoiceTail()
         var index = 0
+        /** Its last output, and what's left of the jump when it was restarted while still sounding (see [claim]). */
+        var lastL = 0f; var lastR = 0f; var offL = 0f; var offR = 0f; var joinNext = false
         override val active get() = tail.active
     }
     protected abstract val pool: VoicePool<out SVoice>
@@ -140,6 +153,22 @@ abstract class SampleEngine(id: String, title: String, attack: Float, release: F
     protected val br = FloatArray(1024)
 
     override fun noteOff(key: Int) { pool.find(key)?.tail?.release(env, xy) }
+
+    /**
+     * Takes a voice for a new note. A key played again while its last note still sounds lets that one ring out
+     * (released) on its own voice; a voice taken over while still sounding has its jump smoothed away over a
+     * few ms, instead of the sample snapping to its start (which clicks: Reflections in the Clip Launcher).
+     */
+    protected fun claim(key: Int, note: Int, vel: Float): SVoice {
+        pool.find(key)?.let { old -> noteOff(key); old.key = Int.MIN_VALUE }
+        val v = pool.start(key, note, vel)
+        if (v.active) v.joinNext = true
+        return v
+    }
+    /** Output level, matched across the instruments (the loudness check). */
+    protected open val level = 1f
+    /** How fast a restarted voice's jump fades out (per sample: about 4 ms). */
+    private val JOIN_K = 0.995f
     override fun expr(key: Int, kind: Int, v: Float) { pool.find(key)?.expr(kind, v) }
     override fun allOff() { pool.voices.forEach { it.tail.kill(); killGrains(it.index) } }
 
@@ -155,17 +184,27 @@ abstract class SampleEngine(id: String, title: String, attack: Float, release: F
         var count = 0
         for (vi in pool.voices.indices) {
             val v = pool.voices[vi]
-            if (!v.active) { killGrains(v.index); continue }
+            if (!v.active) { killGrains(v.index); v.lastL = 0f; v.lastR = 0f; v.offL = 0f; v.offR = 0f; continue }
             count++
             bl.fill(0f, 0, n); br.fill(0f, 0, n)
             fill(v, n)
             val gain = v.vel * (0.7f + v.pressure * 0.6f)
+            val g = gain * level
+            var offL = v.offL; var offR = v.offR
             for (i in 0 until n) {
                 if (i and 15 == 0) v.tail.update(env, xy, v.note, filterMod(v) + (v.slide - 0.5f) * 2f)
                 v.tail.stereo(bl[i], br[i])
-                l[i] += v.tail.outL * gain; r[i] += v.tail.outR * gain
+                var a = v.tail.outL * g; var b = v.tail.outR * g
+                if (v.joinNext) { v.joinNext = false; offL = v.lastL - a; offR = v.lastR - b }
+                if (offL != 0f || offR != 0f) {
+                    a += offL; b += offR; offL *= JOIN_K; offR *= JOIN_K
+                    if (abs(offL) + abs(offR) < 1e-5f) { offL = 0f; offR = 0f }
+                }
+                l[i] += a; r[i] += b
+                if (i == n - 1) { v.lastL = a; v.lastR = b }
             }
-            after(v, l, r, n, gain)
+            v.offL = offL; v.offR = offR
+            after(v, l, r, n, g)
         }
         activeVoices = count
     }
@@ -191,7 +230,10 @@ class Reflections : SampleEngine("reflections", "Reflections", 0.003f, 0.4f) {
         var pos = 0.0; var data = FloatArray(1); var s = 0; var e = 1; var rev = false; var looping = false
         var stretching = false; var hop = 0f; var vibPh = 0f
     }
-    override val pool = VoicePool(12) { V() }.also { p -> p.voices.forEachIndexed { i, v -> v.index = i } }
+    // 8 voices: plenty for chords and clips, and it keeps the phone's processor out of trouble
+    override val pool = VoicePool(8) { V() }.also { p -> p.voices.forEachIndexed { i, v -> v.index = i } }
+    /** A full-scale sample played straight came out about 10 dB above the other instruments. */
+    override val level = 0.32f
     private val rng = Rng(3)
 
     override fun defaultSample() = droplet()
@@ -204,7 +246,7 @@ class Reflections : SampleEngine("reflections", "Reflections", 0.003f, 0.4f) {
 
     override fun noteOn(key: Int, note: Int, vel: Float) {
         val d = sample
-        val v = pool.start(key, note, vel) as V
+        val v = claim(key, note, vel) as V
         killGrains(v.index)
         region(d)
         v.data = d; v.s = regS; v.e = regE; v.rev = reverse.on; v.looping = loop.on; v.stretching = stretch.on
@@ -370,7 +412,10 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
         val otone = app.foxbox.audio.Svf()
         override val active get() = tail.active || oenv.active
     }
-    override val pool = VoicePool(8) { V() }.also { p -> p.voices.forEachIndexed { i, v -> v.index = i } }
+    // 6 notes (each a cloud of grains): enough for chords, light enough to leave room for the rest of a song
+    override val pool = VoicePool(6) { V() }.also { p -> p.voices.forEachIndexed { i, v -> v.index = i } }
+    /** Grains overlapping at their own normalised level sat about 7 dB under the other instruments. */
+    override val level = 2f
     private val rng = Rng(9)
     private var scanPos = 0f
     private var data = FloatArray(1)
@@ -385,7 +430,7 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
     override fun defaultSample() = moss()
 
     override fun noteOn(key: Int, note: Int, vel: Float) {
-        val v = pool.start(key, note, vel) as V
+        val v = claim(key, note, vel) as V
         v.countdown = 0f; v.patT = 0; v.candNote = -1000f
         v.driftPos = 0f; v.driftVel = 0f
         v.tail.start(env, xy)

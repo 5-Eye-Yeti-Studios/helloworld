@@ -1,5 +1,6 @@
 package app.foxbox.fx
 
+import app.foxbox.audio.fastTanh
 import app.foxbox.audio.Fmt
 import app.foxbox.audio.Math
 import app.foxbox.audio.Params
@@ -378,7 +379,7 @@ class Wraith {
                 if (b and 1 == 0) side += o else side -= o
                 val ao = abs(o); bandLevel[b] = if (ao > bandLevel[b]) ao else bandLevel[b] * 0.9995f
             }
-            y = tanh(y * drive) / drive
+            y = fastTanh(y * drive) / drive
             // keep it centred
             val d = y - dcX + 0.995f * dcY; dcX = y; dcY = d; y = d
             y1 = y
@@ -397,7 +398,7 @@ class Wraith {
                 c += (sh - c) * pMix
             }
             when (tType) {
-                1 -> { val w = toneLp.run(c, 0); c = tanh(w * (1f + 2f * tAmt)) / (1f + tAmt) }
+                1 -> { val w = toneLp.run(c, 0); c = fastTanh(w * (1f + 2f * tAmt)) / (1f + tAmt) }
                 2 -> c += toneHp.run(c, 1) * tAmt * 1.5f
                 3 -> {
                     // fewer bits, fewer samples
@@ -405,7 +406,7 @@ class Wraith {
                     if (holdN++ % hold == 0) { val bits = 16f - 11f * tAmt; val q = 2f.pow(bits - 1); holdV = (c * q).toInt() / q }
                     c = toneLp.run(holdV, 0)
                 }
-                4 -> c = tanh(toneHp.run(toneLp.run(c, 0), 1) * (2f + 4f * tAmt)) * 0.5f
+                4 -> c = fastTanh(toneHp.run(toneLp.run(c, 0), 1) * (2f + 4f * tAmt)) * 0.5f
             }
             // grains: little windows of what was just sung, scattered back
             grainBuf[gw] = c
@@ -448,7 +449,7 @@ class Wraith {
                         tapeWow += 0.6 / SRF
                         val wob = (sin(tapeWow * 2 * PI) * 0.0025 * dSamp).toFloat()
                         el = tapeLp.run(readDl(dlL, dSamp + wob), 0); er = el
-                        dlL[dw] = tanh(cl + el * dFb); dlR[dw] = dlL[dw]
+                        dlL[dw] = fastTanh(cl + el * dFb); dlR[dw] = dlL[dw]
                     }
                     2 -> { el = readDl(dlL, dSamp); er = readDl(dlR, dSamp); dlL[dw] = (cl + cr) * 0.5f + er * dFb; dlR[dw] = el * dFb }
                     3 -> { el = readDl(dlL, dSamp * 0.75f); er = readDl(dlR, dSamp); dlL[dw] = cl + el * dFb; dlR[dw] = cr + er * dFb }
@@ -479,7 +480,7 @@ class Wraith {
                 cr = cr * (1f - 0.5f * vMix) + or * 0.35f * vMix
             }
             // a soft ceiling on what Wraith adds, whatever the settings
-            l[i] += tanh(cl) * wet; r[i] += tanh(cr) * wet
+            l[i] += fastTanh(cl) * wet; r[i] += fastTanh(cr) * wet
             tk += ticksPerSample
             clock += ticksPerSample
             i++

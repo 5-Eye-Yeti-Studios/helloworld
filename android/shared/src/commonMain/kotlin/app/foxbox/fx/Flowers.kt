@@ -1,5 +1,6 @@
 package app.foxbox.fx
 
+import app.foxbox.audio.fastTanh
 import app.foxbox.audio.Math
 import kotlin.concurrent.Volatile
 
@@ -246,7 +247,7 @@ class FlowerDsp(private val f: Flower) {
                     res[k].write(mono * 0.3f + resLp[k] * rfb)
                     acc += y
                 }
-                acc = tanh(acc * 0.6f)
+                acc = fastTanh(acc * 0.6f)
                 xl += (acc - xl) * rm; xr += (acc - xr) * rm
             }
             modPh += mInc; if (modPh >= 1f) modPh -= 1f
