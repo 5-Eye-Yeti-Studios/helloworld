@@ -127,7 +127,7 @@ class Gusts : Engine("gusts", "Gusts") {
     override fun loadExtra(o: JSONObject?) {
         super.loadExtra(o)
         val a = o?.optJSONArray("cords"); val r = arrayOfNulls<String>(8)
-        if (a != null) for (k in 0 until minOf(8, a.length())) r[k] = a.optString(k, "").takeIf { it.isNotEmpty() && canPlug(it) }
+        if (a != null) for (k in 0 until minOf(8, a.length())) r[k] = a.getString(k).takeIf { it.isNotEmpty() && canPlug(it) }
         routes = r
     }
 
