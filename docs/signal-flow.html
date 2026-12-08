@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5 Eye Yeti signal flow</title>
+<meta name="claude:search" content="A reference page of signal flow charts for the instruments in the 5 Eye Yeti music app: Gusts, Bumble, Reflections, Leaves, Minds, Hollows and Pickup, plus the mixer path every block shares. Each chart reads left to right from sound source to output, with dashed lines for modulation. Like the block diagram page of a synthesizer manual.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a synth manual's block-diagram page: exact, calm, a little playful in its lettering.
+   IDEA: each instrument's chart is a panel of its own colour, the path read left to right like a patch sheet.
+   PICTURE: the charts themselves, large; audio solid, modulation dashed.
+   COLOUR and TYPE: the app's ink and cream, each instrument's accent from the app; Pixelify Sans heads, Inter text.
+   LAYOUT: links row, then one band per instrument: name, one line, chart, notes. Vertical charts on phones. */
+:root{color-scheme:light dark;--bg:light-dark(#f7efdc,#1a1114);--ink:light-dark(#201418,#f7efdc);--soft:light-dark(#5b4a40,#cbbfae);--card:light-dark(#fffaf0,#24181c);--line:light-dark(#d9ccb6,#3d2c30)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Pixelify Sans",Inter,sans-serif;font-weight:700;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,5vw,48px)}h2{font-size:clamp(26px,3.4vw,34px)}
+.band{padding:clamp(24px,4vw,52px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{padding-bottom:12px}
+.lede{max-width:68ch;color:var(--soft);margin:12px 0 0}
+nav{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .scroll{display:flex;gap:6px;padding:10px max(5vw,16px);overflow-x:auto;max-width:1240px;margin:0 auto}
+nav a{flex:none;font:600 14px Inter,sans-serif;color:var(--ink);text-decoration:none;padding:9px 14px;border-radius:999px;border:2px solid var(--c,var(--line));min-height:40px;display:flex;align-items:center}
+nav a:focus-visible,nav a:hover{background:color-mix(in srgb,var(--c) 22%,transparent)}
+section.band{border-top:1px solid var(--line)}
+.head{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.dot{width:16px;height:16px;border-radius:3px;background:var(--c);flex:none;align-self:center}
+.sum{color:var(--soft);margin:8px 0 16px;max-width:75ch}
+.fig{margin:0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;overflow-x:auto}
+.fig svg{display:block;height:auto}
+figcaption{font-size:14px;color:var(--soft);margin-top:10px}
+.notes{margin:14px 0 0;padding-left:1.2em;max-width:80ch}.notes li{margin:4px 0}
+.key{display:flex;gap:20px;flex-wrap:wrap;font-size:14px;color:var(--soft);margin-top:16px}
+.key span{display:flex;align-items:center;gap:8px}
+html{scroll-padding-top:72px}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>How each instrument makes its sound</h1>
+<p class="lede">The signal path of every block in 5 Eye Yeti, from where the sound starts to where it leaves the instrument, then the mixer path all of them share. Read each chart left to right (top to bottom on a phone).</p>
+<div class="key">
+<span><svg width="40" height="10" aria-hidden="true"><line x1="0" y1="5" x2="40" y2="5" stroke="currentColor" stroke-width="2"/></svg>audio</span>
+<span><svg width="40" height="10" aria-hidden="true"><line x1="0" y1="5" x2="40" y2="5" stroke="currentColor" stroke-width="2" stroke-dasharray="5 4"/></svg>modulation (envelopes, LFOs, patch cords)</span>
+</div>
+</div></header>
+<nav aria-label="Instruments"><div class="scroll" id="links"></div></nav>
+<main id="charts"></main>
+<script>
+{
+const C = {gusts:'#3FB8AF', bumble:'#D9A03A', reflections:'#22706B', leaves:'#B8521B', minds:'#E8742C', hollows:'#C9A80F', pickup:'#D9786A', mix:'#7A4A2A'};
+// stages: columns of boxes, audio flows column to column; mods: dashed sources, `to` = the column they move
+const CH = [
+ {id:'gusts', name:'Gusts', sum:'Semi-modular, binaural, analog-modelling polysynth: up to 6 notes, each with two oscillators and its own filter and envelopes.',
+  stages:[[{t:'Osc 1',s:['super saw, saw, square,','triangle or sine']},{t:'Osc 2',s:['same waves,','detuned from Osc 1']}],
+   [{t:'Osc Mix · Phase',s:['blend of the two;','Phase shifts both live']}],
+   [{t:'Ring mod',s:['against a sine at','Ring Ratio']}],
+   [{t:'Sum',s:['+ Sub (an octave down)','+ Noise (resonant band)']}],
+   [{t:'Grit',s:['uneven drive (even','harmonics) + hiss']}],
+   [{t:'Character',s:['Warm: rounded, driven','Cold: exact, clean']}],
+   [{t:'Filter',s:['24 dB low-pass','cutoff · res · key track']}],
+   [{t:'Amp envelope',s:['ADSR · velocity','pressure']}],
+   [{t:'Delay',s:['note or ms · feedback','tone']}],
+   [{t:'Out',s:['centre, or Binaural:','left set L, right set R']}]],
+  mods:[{t:'LFO 1',s:['→ cutoff (+ its cord)'],to:6},{t:'LFO 2',s:['5 shapes → its cord'],to:1},{t:'Mod envelope',s:['ADSR → its cord'],to:4},{t:'Filter envelope',s:['→ cutoff'],to:6},{t:'Amp envelope',s:['also a cord source'],to:7}],
+  notes:['Patch cords: each LFO and envelope has a cord you drag into the hole under almost any setting (oscillator mix, detune, phase, ring, grit, filter, envelope times, LFO rates, delay, glide) or the reverb send.',
+   'Binaural: a second complete chain for the right ear, with its own settings and cords, starting as a copy of the left.']},
+ {id:'bumble', name:'Bumble', sum:'Mono wavetable bass synth with harmonic distortion and patch cords. What you play by hand gets a twin voice, so it plays over the step sequence.',
+  stages:[[{t:'Osc 1',s:['wavetable','Position · Warp']},{t:'Osc 2',s:['wavetable','semis · fine','sync to Osc 1']},{t:'Sub · Noise',s:['sub −1 or −2 oct','noise','ring: Osc 1 × 2']}],
+   [{t:'Mixer',s:['a level for each']}],
+   [{t:'Harmonics',s:['grows the 2nd–8th','Even · Odd · Height','Drive · Focus']}],
+   [{t:'Filter',s:['Velvet 12 · Thorn 18','Hive Formant · Comb','Twin Peak']}],
+   [{t:'Amp envelope',s:['ADSR · velocity','accent']}],
+   [{t:'Out',s:['mono, + the twin','for hand playing']}]],
+  mods:[{t:'Glide',s:['slides the pitch'],to:0},{t:'Mod envelope',s:['→ pitch (+ its cord)'],to:0},{t:'LFO 1',s:['→ pitch (+ its cord)'],to:0},{t:'LFO 2',s:['5 shapes → filter','(+ its cord)'],to:3},{t:'Filter env · accent',s:['→ cutoff'],to:3},{t:'Amp envelope',s:['also a cord source'],to:4}],
+  notes:['Harmonics Go: Before Filter (shown) or After Filter, where it grows overtones from the filtered sound.',
+   'Tables: Basic, Honeycomb, Wingbeat, Nectar, Pollen, Hum, Stinger, Hive Voice, and eight slots for your own WAV tables (Tables… in the sound panel). Each is band-limited per octave so high notes don\'t alias.',
+   'Patch cords into Position, Warp, Fine, every level, every Harmonics setting, the filter, amp envelope times, LFO rates, glide or the reverb send.']},
+ {id:'reflections', name:'Reflections', sum:'Sampler: plays a recorded or loaded sound across the keys, at its natural speed or time-stretched.',
+  stages:[[{t:'Sample',s:['start · end · reverse','root note · tune']}],
+   [{t:'Player',s:['Classic: pitch = speed','Time Stretch: grains','(speed · grain size) · loop']}],
+   [{t:'Filter',s:['24 dB low-pass','stereo']}],[{t:'Amp envelope',s:['ADSR · velocity','pressure']}],[{t:'Out',s:['stereo']}]],
+  mods:[{t:'Filter envelope',s:['→ cutoff'],to:2},{t:'Key track · slide',s:['→ cutoff'],to:2}],
+  notes:['A note played again while it still rings lets the old one ring out on its own voice; the jump is smoothed, so restarts don\'t click.']},
+ {id:'leaves', name:'Leaves', sum:'Granular synth: a cloud of tiny grains read from a sample, tuned to the notes you play.',
+  stages:[[{t:'Source',s:['its own sample','or Reflections\'']}],
+   [{t:'Pitch Match',s:['up to 6 places where','the sample sings the note']},{t:'Grain clock',s:['position · spray · scan','density · drift · wobble']}],
+   [{t:'Grains',s:['size · shape · tilt','pitch spray · octaves','reverse chance · width']}],
+   [{t:'Filter',s:['24 dB low-pass','stereo']}],[{t:'Amp envelope',s:['ADSR · velocity']}],
+   [{t:'+ Oscillator',s:['Gusts\' waves, its own','envelope and tone']}],[{t:'Out',s:['stereo']}]],
+  mods:[{t:'Lock · Glitch · 8 · 4',s:['hold, scatter or loop','the read head'],to:1},{t:'Filter envelope',s:['→ cutoff'],to:3},{t:'Drone',s:['keeps notes sounding'],to:4}],
+  notes:['The oscillator joins after the filter and amp, so it keeps its own tone.']},
+ {id:'minds', name:'Minds', sum:'Drums with a generative brain: eight synthesized drums played by your pattern, a dreamt one, or a blend.',
+  stages:[[{t:'Your pattern',s:['what you drew']},{t:'Generative brain',s:['seeded pattern · density','mutation · chaos · glitch']}],
+   [{t:'Blend',s:['Generative 0–100%','swing']}],
+   [{t:'8 drum voices',s:['Kick, Snare, Hat, Click,','Zap, Crunch, Metal, Ghost']}],
+   [{t:'Each drum\'s shaping',s:['tune · punch · snap · noise','drive · body cut · decay']}],
+   [{t:'Filter',s:['resonant low-pass']}],[{t:'Amp',s:['attack · decay','level · pan']}],
+   [{t:'Bitcrush',s:['held samples,','fewer steps']}],[{t:'Out',s:['stereo']}]],
+  mods:[{t:'Filter envelope',s:['→ cutoff, per hit'],to:4}],notes:[]},
+ {id:'hollows', name:'Hollows', sum:'Drums and percussion by physical modelling: every instrument is a body that keeps ringing, pushed by each hit.',
+  stages:[[{t:'Sequencer',s:['16–64 steps · swing','human feel']}],
+   [{t:'Strike',s:['stick, mallet, brush, hand,','rods · hardness · where']},{t:'Tone A · B',s:['drum-synth layers: waves,','noise, metal; pitch moves']}],
+   [{t:'Body',s:['skin, snare, hand drum,','wood, metal bar, bell,','cymbal, shaker: its','modes ring']}],
+   [{t:'Ring',s:['decay · brightness · muffle','pitch drop · wash · choke']}],
+   [{t:'Mix',s:['body + tone · grit (fold)','crush · kit drive']}],
+   [{t:'Mic and room',s:['close mic or room','reflections · pan · width']}],
+   [{t:'Kit effects',s:['filter · echo · crusher','stutter · ring · wobble','squash · width']}],[{t:'Out',s:['stereo']}]],
+  mods:[{t:'Sympathy',s:['the kit\'s sound rings','the other bodies'],to:2},{t:'Hit variation',s:['every hit a little','different'],to:1}],
+  notes:['A hit pushes a body that may still be moving, so a second stroke on a ringing ride adds to its wash, and a closed hat silences the open one.']},
+ {id:'pickup', name:'Pickup', sum:'16-pad sampler: a sound on each pad, or one long sample chopped across them, with a pad sequencer.',
+  stages:[[{t:'16 pads',s:['a sample each, or','one chopped across']},{t:'Pad sequencer',s:['16–64 steps · swing']}],
+   [{t:'Pad voice',s:['start · end · reverse','tune · fine · master pitch','one-shot or held']}],
+   [{t:'Filter',s:['24 dB low-pass','stereo']}],[{t:'Amp',s:['envelope · pad decay','level · pan']}],
+   [{t:'Vintage',s:['(if on) sample rate','bit depth · saturation']}],[{t:'Out',s:['stereo']}]],
+  mods:[{t:'Filter envelope',s:['→ cutoff'],to:2}],notes:[]},
+ {id:'mix', name:'After every instrument', sum:'Where each block goes next: the same path for all of them, through the mixer to the speakers.',
+  stages:[[{t:'Block',s:['any of the above']}],[{t:'Lane FX',s:['the inserts on its','mixer channel']}],
+   [{t:'Volume · pan',s:['mute · solo']}],
+   [{t:'Flower bus',s:['(if routed) the flower\'s','effect: bloom; grow = level']},{t:'Reverb send',s:['to the shared reverb']}],
+   [{t:'Master mix',s:['+ the reverb return']}],[{t:'Master FX',s:['then the limiter']}],[{t:'Speakers',s:['and tape / export']}]],
+  mods:[{t:'Flower automation',s:['bloom · grow · M · S','on the Fire Escape'],to:3}],
+  notes:['A block not on a flower bus goes straight to the master mix; muting or soloing a bus also quiets the reverb sends of what\'s on it.']},
+];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+document.getElementById('links').innerHTML = CH.map(c => `<a href="#${c.id}" style="--c:${C[c.id]}">${esc(c.name)}</a>`).join('');
+document.getElementById('charts').innerHTML = CH.map(c => `<section class="band" id="${c.id}" style="--c:${C[c.id]}"><div class="wrap">
+ <div class="head"><span class="dot"></span><h2>${esc(c.name)}</h2></div><p class="sum">${esc(c.sum)}</p>
+ <figure class="fig" style="margin:0"><div class="chart" data-id="${c.id}"></div></figure>
+ ${c.notes.length ? `<ul class="notes">${c.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}</div></section>`).join('');
+
+const LH = 15, TOP = 26, PADB = 10;
+const bh = b => TOP + b.s.length * LH + PADB;
+function box(x, y, w, h, b, col, dashed) {
+  const tx = x + w / 2;
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="${col}" fill-opacity="${dashed ? 0.06 : 0.16}" stroke="${col}" stroke-width="2"${dashed ? ' stroke-dasharray="5 4"' : ''}/>` +
+    `<text x="${tx}" y="${y + 19}" text-anchor="middle" font-family="Inter,sans-serif" font-weight="600" font-size="13" fill="currentColor">${esc(b.t)}</text>` +
+    b.s.map((l, i) => `<text x="${tx}" y="${y + TOP + 10 + i * LH}" text-anchor="middle" font-family="Inter,sans-serif" font-size="11.5" fill="currentColor" opacity="0.8">${esc(l)}</text>`).join('');
+}
+const arrow = (x1, y1, x2, y2, dashed) => `<path d="M${x1} ${y1} C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}" fill="none" stroke="currentColor" stroke-width="1.6"${dashed ? ' stroke-dasharray="5 4"' : ''} marker-end="url(#ah)"/>`;
+const vArrow = (x1, y1, x2, y2, dashed) => `<path d="M${x1} ${y1} C${x1} ${(y1 + y2) / 2} ${x2} ${(y1 + y2) / 2} ${x2} ${y2}" fill="none" stroke="currentColor" stroke-width="1.6"${dashed ? ' stroke-dasharray="5 4"' : ''} marker-end="url(#ah)"/>`;
+const defs = `<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>`;
+
+function horizontal(c, avail) {
+  const col = C[c.id], BW = 148, GAP = 32, PAD = 8, VG = 12, RG = 64;
+  const per = Math.max(3, Math.floor((avail - PAD * 2 + GAP) / (BW + GAP)));
+  const n = c.stages.length, rowsN = Math.ceil(n / per), cols = Math.ceil(n / rowsN);
+  const hs = c.stages.map(st => st.map(bh));
+  const stackH = hs.map(h => h.reduce((a, b) => a + b, 0) + (h.length - 1) * VG);
+  let out = '', rects = [], y0 = PAD, W = PAD * 2 + cols * BW + (cols - 1) * GAP;
+  for (let r = 0; r < rowsN; r++) {
+    const from = r * cols, to = Math.min(n, from + cols), H0 = Math.max(...stackH.slice(from, to)), mid = y0 + H0 / 2;
+    for (let i = from; i < to; i++) {
+      const x = PAD + (i - from) * (BW + GAP); let y = mid - stackH[i] / 2;
+      rects[i] = c.stages[i].map((b, k) => { const q = {x, y, w: BW, h: hs[i][k]}; out += box(x, y, BW, q.h, b, col); y += q.h + VG; return q; });
+    }
+    let yb = y0 + H0;
+    const mods = c.mods.map((m, k) => [m, k]).filter(([m]) => m.to >= from && m.to < to);
+    if (mods.length) {
+      const my = yb + 46, mh = Math.max(...mods.map(([m]) => bh(m))), slots = [];
+      mods.forEach(([m, k]) => {
+        let x = PAD + (m.to - from) * (BW + GAP);
+        while (slots.some(s => Math.abs(s - x) < BW + 10)) x += BW + 14;
+        slots.push(x); W = Math.max(W, x + BW + PAD);
+        out += box(x, my, BW, mh, m, col, true);
+        const tr = rects[m.to][rects[m.to].length - 1];
+        out += vArrow(x + BW / 2, my - 2, tr.x + tr.w / 2 + (k % 2 ? 10 : -10), tr.y + tr.h + 3, true);
+      });
+      yb = my + mh;
+    }
+    y0 = yb + RG;
+  }
+  for (let i = 0; i + 1 < n; i++) {
+    const a = rects[i], b = rects[i + 1];
+    if ((i + 1) % cols === 0) { // wrap: from the end of this row back to the start of the next
+      const p = a[0], q = b[0], ex = p.x + p.w + 14, ty = q.y - 22;
+      out += `<path d="M${p.x + p.w} ${p.y + p.h / 2} H${ex} V${ty} H${q.x + q.w / 2} V${q.y - 3}" fill="none" stroke="currentColor" stroke-width="1.6" marker-end="url(#ah)"/>`;
+      continue;
+    }
+    const pairs = a.length === 1 || b.length === 1 ? a.flatMap(p => b.map(q => [p, q])) : a.map((p, k) => [p, b[Math.min(k, b.length - 1)]]);
+    for (const [p, q] of pairs) out += arrow(p.x + p.w, p.y + p.h / 2, q.x - 3, q.y + q.h / 2);
+  }
+  return {svg: out, W: W + 16, H: y0 - RG + PAD};
+}
+
+function vertical(c, W) {
+  const col = C[c.id], PAD = 6, GAP = 30, HG = 8;
+  let y = PAD, out = '', rows = [];
+  for (const st of c.stages) {
+    const w = (W - PAD * 2 - (st.length - 1) * HG) / st.length, h = Math.max(...st.map(bh));
+    rows.push(st.map((b, k) => { const r = {x: PAD + k * (w + HG), y, w, h}; out += box(r.x, y, w, h, b, col); return r; }));
+    y += h + GAP;
+  }
+  for (let i = 0; i + 1 < rows.length; i++) {
+    const a = rows[i], b = rows[i + 1];
+    const pairs = a.length === 1 || b.length === 1 ? a.flatMap(p => b.map(q => [p, q])) : a.map((p, k) => [p, b[Math.min(k, b.length - 1)]]);
+    for (const [p, q] of pairs) out += vArrow(p.x + p.w / 2, p.y + p.h, q.x + q.w / 2, q.y - 3);
+  }
+  if (c.mods.length) {
+    y += 4;
+    out += `<text x="${PAD}" y="${y}" font-family="Inter,sans-serif" font-weight="600" font-size="13" fill="currentColor">Modulation</text>`;
+    y += 10;
+    for (let k = 0; k < c.mods.length; k += 2) {
+      const pair = c.mods.slice(k, k + 2), w = (W - PAD * 2 - HG) / 2;
+      const h = Math.max(...pair.map(m => bh({s: [...m.s, '→ ' + c.stages[m.to][0].t]})));
+      pair.forEach((m, j) => out += box(PAD + j * (w + HG), y, w, h, {t: m.t, s: [...m.s, '→ ' + c.stages[m.to][0].t]}, col, true));
+      y += h + HG;
+    }
+  }
+  return {svg: out, W, H: y + PAD};
+}
+
+function draw() {
+  for (const el of document.querySelectorAll('.chart')) {
+    const c = CH.find(x => x.id === el.dataset.id), avail = el.clientWidth;
+    const r = avail < 700 ? vertical(c, Math.max(280, avail)) : horizontal(c, avail - 8);
+    const label = `${c.name}: ` + c.stages.map(st => st.map(b => b.t).join(' and ')).join(' → ');
+    const width = avail < 700 ? r.W : r.W;
+    el.innerHTML = `<svg role="img" aria-label="${esc(label)}" viewBox="0 0 ${r.W} ${r.H}" width="${width}" style="max-width:none">${defs}${r.svg}</svg>`;
+  }
+}
+let last = 0;
+const ro = new ResizeObserver(() => { const w = document.getElementById('charts').clientWidth; if (w !== last) { last = w; draw(); } });
+ro.observe(document.getElementById('charts'));
+}
+</script>
+</body>
+</html>
