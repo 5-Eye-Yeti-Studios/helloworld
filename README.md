@@ -247,7 +247,8 @@ drum synthesis; nothing is recorded):
   it, press **● Chop**, and after a 2-bar count-in tap pads in time to place
   chops; it ends when the sample does, when you press **■ Done**, or once
   all 16 pads hold a chop
-- **Seq**: a scrolling grid with a row for every pad, 16, 32, 48 or 64 steps
+- **Sound Design** opens the selected pad's sound in a pop-up, with **Hit it**
+- **Seq**: the pad sequencer takes the pads' place, big enough to play on: a scrolling grid with a row for every pad, 16, 32, 48 or 64 steps
   (tap off → hit → accent, drag along a row to paint), plus a
   **Sequencer ON/OFF** switch and **Latch**
 - its XY pad is a 1990s truck dashboard with the ignition key as the

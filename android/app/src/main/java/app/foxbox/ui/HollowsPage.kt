@@ -62,7 +62,7 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
     private val lenStep = pages.lengthStepper(c, { h.setLength(it) }) { refreshSteps() }.apply { face = HollowsLook.WHITE }
     private val barStep = pages.barStepper(c) { refreshSteps() }.apply { face = HollowsLook.WHITE }
 
-    private val xyBox = SquareBox(c, XyPad(c, "hollows") { xy, isX -> host?.chooseXyTarget(xy, isX) }, 0.62f)
+    private val xyBox = SquareBox(c, XyPad(c, "hollows") { xy, isX -> host?.chooseXyTarget(xy, isX) }, 0.48f)
     private val vu = VuMeter(c, "hollows")
     private var sidePanel: android.view.View? = null
     private fun Btn.white() = apply { face = HollowsLook.WHITE }
@@ -120,19 +120,20 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
         if (w > 0 && hgt > 0) {
             val dp = Px.density
             val wpx = resources.displayMetrics.widthPixels
-            var xy = minOf(hgt.toFloat(), wpx * (if (wpx / dp < 760f) 0.36f else 0.42f) * 0.62f)
+            var xy = minOf(hgt.toFloat(), wpx * (if (wpx / dp < 760f) 0.36f else 0.42f) * 0.48f)
             var side = 214 * dp; var meter = 32 * dp
             fun spare() = w - GRID_MIN * dp - xy - side - meter
-            if (spare() < 0) xy = maxOf(96 * dp, xy + spare())
+            if (spare() < 0) xy = maxOf(80 * dp, xy + spare())
             if (spare() < 0) meter = 0f
-            if (spare() < 0) side = maxOf(196 * dp, side + spare())
+            if (spare() < 0) side = maxOf(184 * dp, side + spare())
             xyBox.maxSize = xy.toInt()
             vu.visibility = if (meter > 0f) VISIBLE else GONE
             sidePanel?.layoutParams?.let { if (it.width != side.toInt()) it.width = side.toInt() }
         }
         super.onMeasure(wSpec, hSpec)
     }
-    private companion object { const val GRID_MIN = 300f }
+    /** The grid gets at least this much (dp) so its steps are easy to hit: the rest of the page gives way first. */
+    private companion object { const val GRID_MIN = 440f }
 
     private fun refresh() {
         latchBtn.on = h.latch.on; latchBtn.invalidate()

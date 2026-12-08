@@ -357,21 +357,30 @@ class SeqPanel(c: Context, private val seq: NoteSeq, private val accent: Int) : 
 }
 
 /**
- * Pickup: truck-dashboard XY pad | 16 pads (classic 4x4 sampler layout, pad 1 bottom left) |
- * the selected pad's sound design (on a grey slab laid on the wood) or the pad sequencer.
+ * Pickup: truck-dashboard XY pad | 16 pads (classic 4x4 sampler layout, pad 1 bottom left), or in Seq mode the
+ * pad sequencer in their place, as big as the page allows | the switches. Sound Design opens the selected
+ * pad's sound (on a grey slab) in a pop-up, with Hit it.
  */
 @SuppressLint("ViewConstructor")
 class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
     private val pu = Audio.pickup
     private val pads = PadGrid(c)
-    private val right = FrameLayout(c)
-    private val editor = GreySlab(c)
+    private var editor = GreySlab(c)
+    private var popupOpen = false
     private val seqPanel = PadSeqPanel(c)
     private val soundTab = Btn(c, "Sound Design", Pal.ROSE).apply { stacked = true }
     private val seqTab = Btn(c, "Seq", Pal.ROSE)
-    /** 0 the selected pad's sound, 1 the pad sequencer. */
+    /** 0 the pads, 1 the pad sequencer in their place. */
     private var mode = 0
-    private lateinit var editorScroll: ScrollView
+    private val col = LinearLayout(c).apply { orientation = VERTICAL }
+    private val padName = object : PixelView(c) {
+        override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(resolveSize(Px.dp(160), w), Px.dp(30))
+        override fun paint(c: Canvas) {
+            c.pixelBox(0f, 0f, width.toFloat(), height.toFloat(), WELL, border = OUTLINE, shade = false)
+            val i = Studio.selectedPad
+            c.textFit("Pad ${i + 1} · ${pu.names[i]}", width / 2f, height / 2f, width - Px.dp(10f), nameP)
+        }
+    }
     private val qualityBtn = Btn(c, "Clean", Pal.AQUA)
     private val seqBtn = Btn(c, "Sequencer", Pal.ORANGE, 120)
     private val latchBtn = Btn(c, "Latch", Pal.SUN)
@@ -401,6 +410,8 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
             if (spare() < 0) meter = 0f
             if (spare() < 0) padsW = maxOf(190 * dp, padsW + spare())
             xyBox.maxSize = xy.toInt(); padBox.maxSize = padsW.toInt()
+            // the sequencer, in the pads' place, takes everything the switches don't need
+            col.layoutParams?.let { val want = if (mode == 1) (COL_SEQ * dp).toInt() else 0; if (it.width != want) { it.width = want; (it as LayoutParams).weight = if (mode == 1) 0f else 1f } }
             vu.visibility = if (meter > 0f) VISIBLE else GONE
         }
         super.onMeasure(wSpec, hSpec)
@@ -408,6 +419,8 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
 
     companion object {
         private const val COL_MIN = 210f
+        /** The switches' column beside the sequencer. */
+        private const val COL_SEQ = 170f
         /** Pickup's palette: the grey console plate and the four row gems (bottom row first). */
         val PLATE = 0xFFC8C4CC.toInt(); val PLATE_D = 0xFF8C8794.toInt(); val WELL = 0xFF5A5664.toInt()
         val PAD = 0xFFDCD8E0.toInt(); val PAD_SEL = 0xFFEDE9F2.toInt(); val SHADOW = 0xFF34303C.toInt()
@@ -424,30 +437,28 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
         addView(xyBox, lp(WRAP, MATCH))
         addView(vu, lp(Px.dp(30), MATCH).apply { leftMargin = Px.dp(4) })
         addView(padBox, lp(WRAP, MATCH).apply { leftMargin = Px.dp(4) })
-        val col = LinearLayout(c).apply { orientation = VERTICAL }
-        soundTab.onClick = { showMode(0) }; seqTab.onClick = { showMode(1) }
+        addView(seqPanel, lp(0, MATCH, 1f).apply { leftMargin = Px.dp(4) })
+        seqPanel.visibility = GONE
+        soundTab.onClick = { soundPopup() }; seqTab.onClick = { showMode(if (mode == 1) 0 else 1) }
         // Like Minds: one switch that stops or starts the whole pad sequencer.
         seqBtn.onClick = { pu.seqOn.set(if (pu.seqOn.on) 0f else 1f); if (!pu.seqOn.on) Audio.post { pu.allOff() }; Studio.save(); Studio.changed() }
         latchBtn.onClick = { pu.latch.set(if (pu.latch.on) 0f else 1f); Studio.save(); Studio.changed() }
         col.addView(row(c, seqBtn, latchBtn).apply { seqBtn.layoutParams = lp(0, Px.dp(44), 1f); latchBtn.layoutParams = lp(Px.dp(80), Px.dp(44)) }, lp(MATCH, WRAP))
         qualityBtn.onClick = { pu.quality.set(if (pu.quality.index == 0) 1f else 0f); Studio.save(); Studio.changed() }
-        col.addView(row(c, soundTab, seqTab, qualityBtn).apply {
-            soundTab.layoutParams = lp(0, Px.dp(42), 1.1f); seqTab.layoutParams = lp(0, Px.dp(42), 0.9f); qualityBtn.layoutParams = lp(0, Px.dp(42), 1.1f)
-        }, lp(MATCH, WRAP))
-        editorScroll = ScrollView(c).apply { addView(editor) }
-        right.addView(editorScroll, FrameLayout.LayoutParams(MATCH, MATCH))
-        right.addView(seqPanel, FrameLayout.LayoutParams(MATCH, MATCH))
-        seqPanel.visibility = GONE
-        col.addView(right, lp(MATCH, 0, 1f).apply { topMargin = Px.dp(4) })
+        col.addView(padName, lp(MATCH, Px.dp(30)).apply { topMargin = Px.dp(4) })
+        col.addView(soundTab, lp(MATCH, Px.dp(48)).apply { topMargin = Px.dp(4) })
+        col.addView(row(c, seqTab, qualityBtn).apply {
+            seqTab.layoutParams = lp(0, Px.dp(44), 1f); qualityBtn.layoutParams = lp(0, Px.dp(44), 1f).apply { leftMargin = Px.dp(4) }
+        }, lp(MATCH, WRAP).apply { topMargin = Px.dp(4) })
         addView(col, lp(0, MATCH, 1f).apply { leftMargin = Px.dp(6) })
         onStudio { refresh() }
     }
 
     private fun refresh() {
         val i = Studio.selectedPad
-        if (i != builtFor) buildEditor(i)
-        soundTab.on = mode == 0; seqTab.on = mode == 1
-        listOf(soundTab, seqTab).forEach { it.invalidate() }
+        if (popupOpen && i != builtFor) buildEditor(i)
+        soundTab.on = popupOpen; seqTab.on = mode == 1
+        listOf(soundTab, seqTab, padName).forEach { it.invalidate() }
         seqBtn.on = pu.seqOn.on; seqBtn.text = if (pu.seqOn.on) "Sequencer ON" else "Sequencer OFF"; seqBtn.requestLayout(); seqBtn.invalidate()
         latchBtn.on = pu.latch.on; latchBtn.invalidate()
         val vintage = pu.quality.index == 1
@@ -459,8 +470,25 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
 
     private fun showMode(m: Int) {
         mode = m
-        editorScroll.visibility = if (m == 0) VISIBLE else GONE
+        padBox.visibility = if (m == 0) VISIBLE else GONE
         seqPanel.visibility = if (m == 1) VISIBLE else GONE
+        requestLayout()
+        refresh()
+    }
+
+    /** The selected pad's sound design, in a pop-up, with Hit it to hear it as you go. */
+    private fun soundPopup() {
+        val a = context as? android.app.Activity ?: return
+        val i = Studio.selectedPad
+        editor = GreySlab(context)
+        buildEditor(i)
+        popupOpen = true
+        val d = SnesDialog(a, "Pickup · Pad ${i + 1}", wide = 0.94f)
+        d.view(editor)
+        d.key("Hit it", Snes.YELLOW, close = false) { val p = builtFor; Studio.hitPad(p, 0.85f); Studio.releasePad(p) }
+        d.key("Done", Snes.GREEN) { }
+        d.onDismiss { popupOpen = false; recBtn = null; tuner = null; builtFor = -1; Studio.save(); refresh() }
+        d.show()
         refresh()
     }
 
@@ -651,10 +679,10 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
     private inner class PadSeqPanel(c: Context) : LinearLayout(c) {
         private val pages = StepPages({ pu.length.value.toInt() }, { pu.currentStep })
         private var shownPage = -1
-        private val labW get() = Px.dp(30f)
-        private val rowH get() = Px.dp(34)
+        private val labW get() = Px.dp(38f)
+        private val rowH get() = Px.dp(42)
         private val grid = object : PixelView(c) {
-            private val lab = Px.text(11f, Pal.CREAM, headFont = true)
+            private val lab = Px.text(13f, Pal.CREAM, headFont = true)
             init { animated = true }
             override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(resolveSize(Px.dp(300), w), rowH * Pickup.PADS + Px.dp(4))
             override fun paint(c: Canvas) {
