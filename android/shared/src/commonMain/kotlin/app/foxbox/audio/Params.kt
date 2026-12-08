@@ -33,6 +33,8 @@ class Param(
     val on get() = value >= 0.5f
 
     fun set(v: Float) {
+        // A stray NaN (a zero-width range, a bad preset value) must never reach the audio thread or crash a drag.
+        if (v.isNaN()) return
         var x = v.coerceIn(min, max)
         if (step > 0f) x = (x / step).roundToInt() * step
         if (x == value) return
@@ -47,8 +49,13 @@ class Param(
     }
 
     var norm: Float
-        get() = if (exp) (ln(value / min) / ln(max / min)) else (value - min) / (max - min)
+        get() {
+            if (max <= min) return 0f
+            val n = if (exp && min > 0f && value > 0f) ln(value / min) / ln(max / min) else (value - min) / (max - min)
+            return if (n.isNaN()) 0f else n.coerceIn(0f, 1f)
+        }
         set(n) {
+            if (n.isNaN()) return
             val c = n.coerceIn(0f, 1f)
             set(if (exp) min * (max / min).pow(c) else min + c * (max - min))
         }
