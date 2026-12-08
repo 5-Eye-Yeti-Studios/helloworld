@@ -58,13 +58,13 @@ class Clip(
         val evs = mutableListOf<Ev>()
         val ch = channel and 15
         notes.forEach {
-            val v = (it.vel * 127).roundToInt().coerceIn(1, 127)
+            val v = app.foxbox.audio.Math.round(it.vel * 127).coerceIn(1, 127)
             evs += Ev(it.tick, 1, byteArrayOf((0x90 or ch).toByte(), it.note.toByte(), v.toByte()))
             evs += Ev(it.tick + it.dur, 0, byteArrayOf((0x80 or ch).toByte(), it.note.toByte(), 0))
         }
         xy.forEach {
-            evs += Ev(it.tick, 2, byteArrayOf((0xB0 or ch).toByte(), 74, (it.x * 127).roundToInt().coerceIn(0, 127).toByte()))
-            evs += Ev(it.tick, 2, byteArrayOf((0xB0 or ch).toByte(), 1, (it.y * 127).roundToInt().coerceIn(0, 127).toByte()))
+            evs += Ev(it.tick, 2, byteArrayOf((0xB0 or ch).toByte(), 74, app.foxbox.audio.Math.round(it.x * 127).coerceIn(0, 127).toByte()))
+            evs += Ev(it.tick, 2, byteArrayOf((0xB0 or ch).toByte(), 1, app.foxbox.audio.Math.round(it.y * 127).coerceIn(0, 127).toByte()))
         }
         evs.sortWith(compareBy({ it.tick }, { it.order }))
 

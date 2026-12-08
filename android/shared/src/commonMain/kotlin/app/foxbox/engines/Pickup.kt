@@ -94,7 +94,8 @@ class Pickup : Engine("pickup", "Pickup") {
     /** The pitch a pad's sound sits at as recorded (fractional MIDI note, 0 = no clear pitch), for the pad tuner. */
     fun padPitch(i: Int): Float {
         val d = samples[i]
-        pitchCache[i]?.let { (arr, m) -> if (arr === d) return m }
+        val st = pads[i].start.value
+        if (pitchFor[i] === d && pitchAt[i] == st) return pitchVal[i]
         val track = app.foxbox.audio.PitchTrack(4096)
         val a = (pads[i].start.value * (d.size - 1)).toInt()
         var best = 0f; var bestC = 0f
@@ -106,10 +107,12 @@ class Pickup : Engine("pickup", "Pickup") {
             if (hz > 0f && track.clarity > bestC) { bestC = track.clarity; best = app.foxbox.audio.PitchTrack.midi(hz) }
         }
         val m = if (bestC > 0.6f) best else 0f
-        pitchCache[i] = d to m
+        pitchFor[i] = d; pitchAt[i] = st; pitchVal[i] = m
         return m
     }
-    private val pitchCache = arrayOfNulls<Pair<FloatArray, Float>>(PADS)
+    private val pitchFor = arrayOfNulls<FloatArray>(PADS)
+    private val pitchAt = FloatArray(PADS) { -1f }
+    private val pitchVal = FloatArray(PADS)
 
     /** Which built-in kit fills pads that have no sound of their own. */
     @Volatile var kitId = KIT_STUDIO

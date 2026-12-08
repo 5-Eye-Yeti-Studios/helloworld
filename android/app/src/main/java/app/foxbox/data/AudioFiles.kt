@@ -39,8 +39,8 @@ object AudioFiles {
         val x = v.coerceIn(-1f, 1f)
         when (bits) {
             32 -> bb.putFloat(x)
-            24 -> { val i = (x * 8388607).roundToInt(); bb.put(i.toByte()); bb.put((i shr 8).toByte()); bb.put((i shr 16).toByte()) }
-            else -> bb.putShort((x * 32767).roundToInt().toShort())
+            24 -> { val i = if (x.isNaN()) 0 else (x * 8388607).roundToInt(); bb.put(i.toByte()); bb.put((i shr 8).toByte()); bb.put((i shr 16).toByte()) }
+            else -> bb.putShort((if (x.isNaN()) 0 else (x * 32767).roundToInt()).toShort())
         }
     }
 

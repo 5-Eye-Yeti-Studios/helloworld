@@ -1,6 +1,7 @@
 package app.foxbox.engines
 
 import app.foxbox.audio.Core
+import app.foxbox.audio.Math
 import app.foxbox.audio.Engine
 import app.foxbox.audio.EventRing
 import app.foxbox.audio.Fmt
@@ -337,7 +338,7 @@ class Hollows : Engine("hollows", "Hollows") {
             }
             if (cr > 0.01f) {
                 crushHold += 1f
-                if (crushHold >= hold) { crushHold -= hold; crushL = (a * levels).roundToInt() / levels; crushR = (b * levels).roundToInt() / levels }
+                if (crushHold >= hold) { crushHold -= hold; crushL = Math.round(a * levels) / levels; crushR = Math.round(b * levels) / levels }
                 a += (crushL - a) * min(1f, cr * 3f); b += (crushR - b) * min(1f, cr * 3f)
             }
             if (rm > 0.005f) { val m = sin(ringPh); ringPh += rInc; if (ringPh > TAU) ringPh -= TAU; a += (a * m - a) * rm; b += (b * m - b) * rm }
@@ -936,7 +937,7 @@ class Hollows : Engine("hollows", "Hollows") {
                 if (drive > 0.001f) { val gg = 1f + drive * 6f; yl = yl * gg / (1f + abs(yl * gg)) * (1f + drive * 0.5f); yr = yr * gg / (1f + abs(yr * gg)) * (1f + drive * 0.5f) }
                 if (crushQ > 0f) {
                     // crush: fewer samples a second and fewer steps of loudness
-                    if (crushN <= 0) { crushL = (yl * crushQ).roundToInt() / crushQ; crushR = (yr * crushQ).roundToInt() / crushQ; crushN = 1 + (crush * crush * 24f).toInt() }
+                    if (crushN <= 0) { crushL = Math.round(yl * crushQ) / crushQ; crushR = Math.round(yr * crushQ) / crushQ; crushN = 1 + (crush * crush * 24f).toInt() }
                     crushN--; yl = crushL; yr = crushR
                 }
                 if (choking) { fade *= chokeK; yl *= fade; yr *= fade; if (fade < 0.0005f) { active = false; choking = false } }
