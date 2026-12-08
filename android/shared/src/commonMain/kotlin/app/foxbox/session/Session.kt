@@ -247,6 +247,7 @@ class Session(internal val host: SessionHost) : Transport.Listener {
         Core.leaves.droneNote = 48 + root
         NoteSeq.scale = scaleObj; NoteSeq.root = root
         mx.scaleMask = scaleObj.steps.fold(0) { m, st -> m or (1 shl ((root + st) % 12)) }
+        Core.bumble.chord(built(0).notes)
     }
     fun chordCount() = Chords.SLOTS
     fun built(d: Int, slot: Chords.Slot = palette.slots[d.coerceIn(0, 6)]) = Chords.build(slot, root, base, scaleObj, seventh)
@@ -320,6 +321,8 @@ class Session(internal val host: SessionHost) : Transport.Listener {
         val e = target
         // the chord buttons only play: a running step sequence keeps to the chord set in its own top row
         val ch = built(degree)
+        // whichever block the chord plays, Bumble's Chord harmonics follow it (so a bass line takes on its colour)
+        Core.bumble.chord(ch.notes)
         if (e === Core.bumble) { noteOn(e, keyBase, ch.notes.first(), vel); return }
         ch.notes.forEachIndexed { i, n -> noteOn(e, keyBase + i, n, vel) }
     }

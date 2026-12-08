@@ -5,6 +5,7 @@ import app.foxbox.audio.DelayLine
 import app.foxbox.audio.EnvParams
 import app.foxbox.audio.Engine
 import app.foxbox.audio.Fmt
+import app.foxbox.audio.Math
 import app.foxbox.audio.Param
 import app.foxbox.audio.Patchable
 import app.foxbox.audio.Rng
@@ -25,6 +26,7 @@ import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Bumble — a mono wavetable bass synth with a hive of its own:
@@ -78,6 +80,11 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
     private val harmHeight = p.num("harmHeight", "Height", -1f, 1f, 0f)
     /** Grown from the note's fundamental alone (0, clean and exact) or from the whole wave (1, dense and gritty). */
     private val harmFocus = p.num("harmFocus", "Focus", 0f, 1f, 0.2f, Fmt.PCT)
+    /**
+     * Grows the chord you last tapped out of every note: overtones at the chord's other tones (in just intonation, so
+     * they lock to the note like real harmonics), pushed by Harm Drive and following the note's level like distortion.
+     */
+    private val harmChord = p.num("harmChord", "Chord", 0f, 1f, 0f, Fmt.PCT)
     private val harmPlace = p.choice("harmPlace", "Harmonics Go", listOf("Before Filter", "After Filter"), 0)
     init { p.section("Filter Type") }
     private val ftype = p.choice("ftype", "Filter Type", FILTERS, 1)
@@ -118,7 +125,7 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
     val targets: List<Param> = listOf(pos1, pos2, warp, fine2, l1, l2, subL, noiseL, ringL,
         harm, harmDrive, harmEven, harmOdd, harmHeight, harmFocus,
         env.cutoff, env.res, env.envAmt, env.attack, env.decay, env.sustain, env.release,
-        lfo1Rate, lfo2Rate, glide, reverb)
+        lfo1Rate, lfo2Rate, glide, harmChord, reverb)
     private val targetIndex = HashMap<String, Int>().apply { targets.forEachIndexed { i, q -> put(q.id, i) } }
     @kotlin.concurrent.Volatile override var routes: Array<String?> = arrayOfNulls(4)
     override val cordSides get() = 1
@@ -169,10 +176,20 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
     private var vel = 0.8f; private var accentOn = false; private var note = 36
     private val held = ArrayList<IntArray>()
 
+    /** The chord's notes as pitch classes (a bit each): the last chord tapped, or the key's home chord. */
+    @kotlin.concurrent.Volatile var chordMask = 0b10010001
+        private set
+    /** Sets the chord the Chord harmonics follow (for this voice and its twin). */
+    fun chord(notes: IntArray) { var m = 0; for (x in notes) m = m or (1 shl Math.floorMod(x, 12)); if (m != 0) { chordMask = m; hand?.chordMask = m } }
+    // chord overtones: up to 7 chord tones × 2 octaves
+    private val cRatio = FloatArray(14); private val cGain = FloatArray(14); private val cPh = FloatArray(14)
+    private var cCount = 0; private var cEnv = 0f
+
     private fun start(n: Int, velocity: Float, legato: Boolean) {
         note = n; target = mtof(n.toFloat()); vel = velocity; accentOn = velocity >= 0.95f
         if (!legato || !amp.active) {
             if (!amp.active) freq = target
+            cPh.fill(0f)
             amp.attack = mv(env.attack, offs[T_ATTACK]); amp.decay = mv(env.decay, offs[T_DECAY]); amp.sustain = mv(env.sustain, offs[T_SUSTAIN]); amp.release = mv(env.release, offs[T_RELEASE])
             fenv.attack = v(env.fAttack); fenv.decay = v(env.fDecay); fenv.sustain = v(env.fSustain); fenv.release = v(env.fRelease)
             menv.attack = v(modA); menv.decay = v(modD); menv.sustain = v(modS); menv.release = v(modR)
@@ -285,6 +302,8 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
                 val norm = 1f / maxOf(0.5f, sum)
                 for (k in 2..8) hw[k] *= norm
             }
+            val hc = if (h > 0.001f) mv(harmChord, offs[T_HCHORD]) else 0f
+            if (hc > 0.001f) chordSetup(mv(harmHeight, offs[T_HHEIGHT])) else cCount = 0
             amp.sustain = mv(env.sustain, offs[T_SUSTAIN])
             val res = mv(env.res, offs[T_RES])
             val fe = fenv.level
@@ -313,9 +332,9 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
                 var x = o1 * lv1 + o2 * lv2 + sub * ls * 0.8f + rng.bi() * ln * 0.5f + o1 * o2 * lr
                 // Harmonics: overtones grown from the note (its fundamental, or as much of the wave as Focus lets in)
                 focusZ += focusA * (x - focusZ)
-                if (!after && h > 0.001f) x = harmonics(x, h, hDr, hf)
+                if (!after && h > 0.001f) x = harmonics(x, h, hDr, hf) + chordTones(x, h * hc, hDr, dt1)
                 var y = filter(type, x, res)
-                if (after && h > 0.001f) y = harmonics(y, h, hDr, hf)
+                if (after && h > 0.001f) y = harmonics(y, h, hDr, hf) + chordTones(y, h * hc, hDr, dt1)
                 val out = y * amp.next() * vel * (0.5f + acc * 0.3f) * LEVEL
                 l[j] += out; r[j] += out
             }
@@ -336,6 +355,42 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
         hy = sum - hx + 0.995f * hy; hx = sum
         val level = minOf(1f, abs(x) * 0.6f + 0.4f * abs(focusZ) * dr)
         return x * (1f - h * 0.15f) + h * hy * level * 1.3f
+    }
+
+    /** Lists the chord's tones above the playing note (not the note itself: Harmonics already grows its octaves). */
+    private fun chordSetup(height: Float) {
+        val pc = Math.floorMod(note, 12); val m = chordMask
+        val lo = (0.5f - height * 0.5f) * 0.9f + 0.1f; val hi = (0.5f + height * 0.5f) * 0.9f + 0.1f
+        var c = 0
+        for (iv in 1 until 12) {
+            if (m and (1 shl ((pc + iv) % 12)) == 0) continue
+            cRatio[c] = JUST[iv] * 2f; cGain[c] = lo; c++
+            cRatio[c] = JUST[iv] * 4f; cGain[c] = hi; c++
+            if (c >= 14) break
+        }
+        val norm = if (c == 0) 0f else 1.4f / sqrt(c.toFloat())
+        for (k in 0 until c) cGain[k] *= norm
+        cCount = c
+    }
+
+    /**
+     * The chord grown from the note: its tones as overtones that swell with the note's level and are driven together
+     * through a soft clipper, so they rub into each other like distortion (all in just ratios, so the rub stays in tune).
+     */
+    private fun chordTones(x: Float, amt: Float, dr: Float, dt: Float): Float {
+        val c = cCount
+        if (c == 0 || amt <= 0.001f) return 0f
+        val a = abs(x); cEnv += (if (a > cEnv) 0.02f else 0.0015f) * (a - cEnv)
+        var sum = 0f
+        for (k in 0 until c) {
+            val inc = dt * cRatio[k]
+            if (inc >= 0.42f) continue
+            var ph = cPh[k] + inc; if (ph >= 1f) ph -= 1f; cPh[k] = ph
+            sum += cGain[k] * sin(TAU * ph)
+        }
+        val level = minOf(1f, cEnv * (0.8f + dr * 0.3f))
+        val d = 0.6f + dr * 0.5f
+        return amt * fastTanh(sum * level * d) / fastTanh(d) * 0.55f
     }
 
     private var gV = 0.1f; private var kV = 1f; private var aT = 0.1f; private var kT = 0f; private var kA = 1f; private var kB = 1f
@@ -408,7 +463,9 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
         private const val T_HARM = 9; private const val T_HDRIVE = 10; private const val T_HEVEN = 11; private const val T_HODD = 12; private const val T_HHEIGHT = 13; private const val T_HFOCUS = 14
         private const val T_CUTOFF = 15; private const val T_RES = 16; private const val T_ENVAMT = 17
         private const val T_ATTACK = 18; private const val T_DECAY = 19; private const val T_SUSTAIN = 20; private const val T_RELEASE = 21
-        private const val T_LFO1 = 22; private const val T_LFO2 = 23; private const val T_GLIDE = 24
+        private const val T_LFO1 = 22; private const val T_LFO2 = 23; private const val T_GLIDE = 24; private const val T_HCHORD = 25
+        /** Just-intonation ratios for 0..11 semitones above a note: they repeat with it, so they sound like its own. */
+        private val JUST = floatArrayOf(1f, 16f / 15f, 9f / 8f, 6f / 5f, 5f / 4f, 4f / 3f, 45f / 32f, 3f / 2f, 8f / 5f, 5f / 3f, 9f / 5f, 15f / 8f)
     }
 }
 

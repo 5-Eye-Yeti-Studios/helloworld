@@ -73,12 +73,13 @@ const CH = [
  {id:'bumble', name:'Bumble', sum:'Mono wavetable bass synth with harmonic distortion and patch cords. What you play by hand gets a twin voice, so it plays over the step sequence.',
   stages:[[{t:'Osc 1',s:['wavetable','Position · Warp']},{t:'Osc 2',s:['wavetable','semis · fine','sync to Osc 1']},{t:'Sub · Noise',s:['sub −1 or −2 oct','noise','ring: Osc 1 × 2']}],
    [{t:'Mixer',s:['a level for each']}],
-   [{t:'Harmonics',s:['grows the 2nd–8th','Even · Odd · Height','Drive · Focus']}],
+   [{t:'Harmonics',s:['grows the 2nd–8th','Even · Odd · Height','Drive · Focus','Chord: the tapped chord']}],
    [{t:'Filter',s:['Velvet 12 · Thorn 18','Hive Formant · Comb','Twin Peak']}],
    [{t:'Amp envelope',s:['ADSR · velocity','accent']}],
    [{t:'Out',s:['mono, + the twin','for hand playing']}]],
-  mods:[{t:'Glide',s:['slides the pitch'],to:0},{t:'Mod envelope',s:['→ pitch (+ its cord)'],to:0},{t:'LFO 1',s:['→ pitch (+ its cord)'],to:0},{t:'LFO 2',s:['5 shapes → filter','(+ its cord)'],to:3},{t:'Filter env · accent',s:['→ cutoff'],to:3},{t:'Amp envelope',s:['also a cord source'],to:4}],
+  mods:[{t:'Glide · Mod env · LFO 1',s:['→ pitch (the envelope','and LFO with cords)'],to:0},{t:'Chord buttons',s:['the last chord tapped','→ Chord overtones'],to:2},{t:'LFO 2',s:['5 shapes → filter','(+ its cord)'],to:3},{t:'Filter env · accent',s:['→ cutoff'],to:3},{t:'Amp envelope',s:['also a cord source'],to:4}],
   notes:['Harmonics Go: Before Filter (shown) or After Filter, where it grows overtones from the filtered sound.',
+   'Chord: Harmonics also grows the chord you last tapped (on any block) out of each note, as just-tuned overtones driven together, so the bass line takes on the chord\'s colour.',
    'Tables: Basic, Honeycomb, Wingbeat, Nectar, Pollen, Hum, Stinger, Hive Voice, and eight slots for your own WAV tables (Tables… in the sound panel). Each is band-limited per octave so high notes don\'t alias.',
    'Patch cords into Position, Warp, Fine, every level, every Harmonics setting, the filter, amp envelope times, LFO rates, glide or the reverb send.']},
  {id:'reflections', name:'Reflections', sum:'Sampler: plays a recorded or loaded sound across the keys, at its natural speed or time-stretched.',
@@ -164,8 +165,10 @@ function horizontal(c, avail) {
     if (mods.length) {
       const my = yb + 46, mh = Math.max(...mods.map(([m]) => bh(m))), slots = [];
       mods.forEach(([m, k]) => {
-        let x = PAD + (m.to - from) * (BW + GAP);
-        while (slots.some(s => Math.abs(s - x) < BW + 10)) x += BW + 14;
+        // the free spot nearest the column it moves (spots on the column grid, then past the end)
+        const want = PAD + (m.to - from) * (BW + GAP);
+        const spots = Array.from({length: cols + c.mods.length}, (_, q) => PAD + q * (BW + GAP));
+        const x = spots.filter(sp => !slots.some(s => Math.abs(s - sp) < BW + 10)).sort((p1, p2) => Math.abs(p1 - want) - Math.abs(p2 - want) || p1 - p2)[0];
         slots.push(x); W = Math.max(W, x + BW + PAD);
         out += box(x, my, BW, mh, m, col, true);
         const tr = rects[m.to][rects[m.to].length - 1];

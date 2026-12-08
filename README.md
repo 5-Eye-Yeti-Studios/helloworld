@@ -148,6 +148,8 @@ Every block has an **amp envelope** and a **filter with its own envelope**.
 - sub oscillator (-1/-2 octaves, sine, square or narrow pulse), noise and ring mod
 - **Harmonics**: a distortion that grows exact overtones (2nd to 8th) from the note, with Even, Odd, Height,
   Drive and Focus (just the fundamental, clean; or the whole wave, gritty), before or after the filter
+- **Chord** (in Harmonics): grows the chord you last tapped out of every note, as just-tuned overtones driven
+  together like distortion, so a bass line or step sequence takes on each chord's colour (the key's home chord until you tap one)
 - five filters with their own voices: **Velvet 12** (soft, blooming resonance), **Thorn 18** (three poles,
   uneven clipping in the feedback), **Hive Formant** (vowels u-o-a-e-i along the cutoff), **Comb** (tuned
   echo, plucked and metallic) and **Twin Peak** (two resonant peaks over the body)
