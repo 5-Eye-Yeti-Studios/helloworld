@@ -86,7 +86,7 @@ class MindsPage(c: Context, @Suppress("unused") private val host: Host? = null) 
         builtFor = selected
         drumPanel.removeAllViews()
         val play = Btn(context, "▶ " + Minds.DRUMS[selected], Pal.ORANGE).apply { on = true; onClick = { hit(selected) } }
-        val sound = Btn(context, if (short) "Sound…" else "Sound design…", Snes.PURPLE).apply { onClick = { soundPopup(selected) } }
+        val sound = Btn(context, "Sound Design", Snes.PURPLE).apply { stacked = true; onClick = { soundPopup(selected) } }
         if (short) drumPanel.addView(row(context, play, sound).apply { play.layoutParams = lp(0, Px.dp(40), 1f); sound.layoutParams = lp(0, Px.dp(40), 1f).apply { leftMargin = Px.dp(4) } }, lp(MATCH, WRAP))
         else {
             drumPanel.addView(play, lp(MATCH, Px.dp(40)))

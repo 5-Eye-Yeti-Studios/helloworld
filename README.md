@@ -133,7 +133,7 @@ Every block has an **amp envelope** and a **filter with its own envelope**.
 | --- | --- | --- |
 | 🌬 **Gusts** | Virtual analog synth | 2 oscillators, sub, noise, LFO, glide, step sequencer |
 | 💧 **Reflections** | Sampler | Time stretch, start/end/loop/reverse, de-click ramps, step sequencer |
-| 🍃 **Leaves** | Granular synth | Position, spray, scan, grain size, density, drone, step sequencer |
+| 🍃 **Leaves** | Granular synth | Position, spray, scan, grain size, density, Pitch Match, grain shape, motion, drone; **Lock**, **Glitch**, **8** and **4** under the XY pad |
 | 🍄 **Minds** | Generative drums | Generative 0–100%, density, swing, mutation, chaos, glitch, crush |
 | 🐝 **Bumble** | Mono bass synth in the spirit of the classic analog bass synths | See below |
 | 🛻 **Pickup** | 16-pad sampler with chops and banks | See below |
@@ -231,8 +231,10 @@ drum synthesis; nothing is recorded):
 
 **Pickup** (a 16-pad sampler):
 - **Load to pad** and **● Rec** to pad
-- per-pad tune, level, decay, start, end, pan, reverse and **Hold** (plays
-  only while the pad is held)
+- per-pad sound design on a grey slab: tune and **Fine** (cents) with a pad
+  **tuner** under them (slide its switch to turn it on or off), level, decay,
+  start, end, pan, reverse and **One-shot / Held** (Held plays only while the
+  pad is held)
 - plays **Clean** by default; **Vintage** adds a lower sample rate, bit
   depth and saturation for grit
 - the **Studio Kit** (realistic synthesized drums) by default; the original
@@ -245,7 +247,9 @@ drum synthesis; nothing is recorded):
   it, press **● Chop**, and after a 2-bar count-in tap pads in time to place
   chops; it ends when the sample does, when you press **■ Done**, or once
   all 16 pads hold a chop
-- a pattern of 16, 32, 48 or 64 steps per pad, plus a **Sequencer ON/OFF** switch and **Latch**
+- **Seq**: a scrolling grid with a row for every pad, 16, 32, 48 or 64 steps
+  (tap off → hit → accent, drag along a row to paint), plus a
+  **Sequencer ON/OFF** switch and **Latch**
 - its XY pad is a 1990s truck dashboard with the ignition key as the
   cursor
 

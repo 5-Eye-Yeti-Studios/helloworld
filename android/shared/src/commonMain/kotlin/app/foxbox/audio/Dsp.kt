@@ -38,7 +38,12 @@ class Rng(seed: Int = 0x2545F491) {
 object Hann {
     const val N = 1024
     val table = FloatArray(N + 1) { (0.5 - 0.5 * kotlin.math.cos(2 * PI * it / N)).toFloat() }
-    fun at(phase: Float): Float = table[(phase.coerceIn(0f, 1f) * N).toInt()]
+    /** Interpolated, so long grains fade smoothly instead of in tiny steps (which buzz). */
+    fun at(phase: Float): Float {
+        val x = phase.coerceIn(0f, 1f) * N
+        val i = minOf(x.toInt(), N - 1)
+        return table[i] + (table[i + 1] - table[i]) * (x - i)
+    }
 }
 
 /** Linear-attack, exponential decay/release envelope. */

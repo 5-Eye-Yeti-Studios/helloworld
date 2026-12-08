@@ -87,7 +87,29 @@ class Pickup : Engine("pickup", "Pickup") {
     // Added after the XY pad's targets were fixed, so older projects keep their XY choices.
     /** Where each pad's sound ends (0..1 of the sample) and whether it plays only while held. */
     val padEnd: List<Param> = (0 until PADS).map { i -> p.section("Pad ${i + 1}"); p.num("p${i}end", "Pad ${i + 1} End", 0.05f, 1f, 1f, Fmt.PCT) }
-    val padHold: List<Param> = (0 until PADS).map { i -> p.section("Pad ${i + 1}"); p.toggle("p${i}hold", "Pad ${i + 1} Hold") }
+    val padHold: List<Param> = (0 until PADS).map { i -> p.section("Pad ${i + 1}"); p.choice("p${i}hold", "Pad ${i + 1} Play", listOf("One-shot", "Held"), 0) }
+    /** Fine tuning in cents, beside each pad's semitone Tune. */
+    val padFine: List<Param> = (0 until PADS).map { i -> p.section("Pad ${i + 1}"); p.num("p${i}fine", "Pad ${i + 1} Fine", -50f, 50f, 0f, Fmt.CT) }
+
+    /** The pitch a pad's sound sits at as recorded (fractional MIDI note, 0 = no clear pitch), for the pad tuner. */
+    fun padPitch(i: Int): Float {
+        val d = samples[i]
+        pitchCache[i]?.let { (arr, m) -> if (arr === d) return m }
+        val track = app.foxbox.audio.PitchTrack(4096)
+        val a = (pads[i].start.value * (d.size - 1)).toInt()
+        var best = 0f; var bestC = 0f
+        // a few windows after the attack: the clearest answer wins
+        for (k in 0 until 4) {
+            val at = a + (SR * (0.03f + k * 0.06f)).toInt()
+            if (at + 4096 >= d.size) break
+            val hz = track.detect(d, at, 4096, SRF, 30f, 2000f)
+            if (hz > 0f && track.clarity > bestC) { bestC = track.clarity; best = app.foxbox.audio.PitchTrack.midi(hz) }
+        }
+        val m = if (bestC > 0.6f) best else 0f
+        pitchCache[i] = d to m
+        return m
+    }
+    private val pitchCache = arrayOfNulls<Pair<FloatArray, Float>>(PADS)
 
     /** Which built-in kit fills pads that have no sound of their own. */
     @Volatile var kitId = KIT_STUDIO
@@ -140,7 +162,7 @@ class Pickup : Engine("pickup", "Pickup") {
         val a = (pp.start.value * (d.size - 1)).toDouble()
         val b = (maxOf(pp.start.value + 0.01f, padEnd[pad].value).coerceAtMost(1f) * (d.size - 2)).toDouble().coerceAtLeast(a + 1)
         v.lo = a; v.hi = b
-        v.inc = semis(pp.tune.value + v(pitch)).toDouble() * (if (rev) -1.0 else 1.0)
+        v.inc = semis(pp.tune.value + padFine[pad].value / 100f + v(pitch)).toDouble() * (if (rev) -1.0 else 1.0)
         v.pos = if (rev) b else a
         v.end = if (rev) a else b
         v.gain = vel * pp.level.value

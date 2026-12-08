@@ -45,7 +45,6 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
     private val strum: StrumPad
     private val steps: SeqPanel?
     private val seqBtn = Btn(c, "Seq", Pal.accent(id))
-    private val viewBtn = Btn(c, "Steps", Pal.AQUA)
     private val latchBtn = Btn(c, "Latch", Pal.SUN)
     private val host = host
     private var chordCol: View? = null
@@ -59,8 +58,20 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
     private val leftCol = LinearLayout(c).apply { orientation = VERTICAL }
     private val under = LinearLayout(c).apply { orientation = VERTICAL; visibility = GONE }
     private var compact = false
-    /** The Seq / Latch / Steps switches sit in the sequencer's own top row (steps shown, no chord column). */
-    private var trioInLead = false
+    /** Leaves: momentary moves under the XY pad (Lock, Glitch, and 8 / 4 to loop the grains when there's room). */
+    private val fxRow: LinearLayout? = (engine as? app.foxbox.engines.Leaves)?.let { lv ->
+        fun hold(label: String, col: Int, set: (Boolean) -> Unit) = Btn(c, label, col).apply {
+            onDown = { set(true); on = true }; onUp = { set(false); on = false }
+        }
+        LinearLayout(c).apply {
+            orientation = HORIZONTAL
+            listOf(hold("Lock", Pal.AQUA) { lv.lock = it }, hold("Glitch", Pal.ROSE) { lv.glitch = it },
+                hold("8", Pal.SUN) { lv.repeat = if (it) 8 else 0 }, hold("4", Pal.SUN) { lv.repeat = if (it) 4 else 0 })
+                .forEachIndexed { k, b -> addView(b, lp(0, MATCH, if (k < 2) 1.4f else 0.8f).apply { if (k > 0) leftMargin = Px.dp(3) }) }
+        }
+    }
+    /** How many of the four momentary buttons have room (2 = Lock and Glitch only). */
+    private var fxShown = 4
 
     init {
         orientation = HORIZONTAL
@@ -68,6 +79,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         val accent = Pal.accent(id)
         chords.chords.accent = accent
         leftCol.addView(xyBox, lp(MATCH, WRAP))
+        fxRow?.let { leftCol.addView(it, lp(MATCH, Px.dp(UNDER_ROW)).apply { topMargin = Px.dp(3) }) }
         leftCol.addView(under, lp(MATCH, WRAP))
         addView(leftCol, lp(WRAP, MATCH))
         // the block's level, on an old radio's edgewise meter
@@ -84,8 +96,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         }
         col.addView(chords, lp(MATCH, 0, 1f))
         if (seq != null) {
-            seqBtn.onClick = { seq.enabled.set(if (seq.enabled.on) 0f else 1f); if (seq.enabled.on) showSteps(true); Studio.save(); refresh() }
-            viewBtn.onClick = { showSteps(steps?.visibility != VISIBLE) }
+            seqBtn.onClick = { seq.enabled.set(if (seq.enabled.on) 0f else 1f); showSteps(seq.enabled.on); Studio.save() }
             latchBtn.onClick = { seq.latch.set(if (seq.latch.on) 0f else 1f); Studio.save(); refresh() }
         }
         // the chord column's width is worked out in onMeasure (it gives way on short, narrow screens)
@@ -124,9 +135,18 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             if (spare() < 0) meter = 0f
             // Short screens: when the chord buttons would get too short to hit easily, the switches move
             // under the XY pad (which gives up a little height for them), so the seven chords get the column.
-            val trioInFoot = seq != null && chordsShown && !trioInLead
-            val n = (if (micBtn != null) 3 else 0) + (if (trioInFoot) 3 else 0)
-            val hIn = (h - paddingTop - paddingBottom) / dp
+            val trioInFoot = seq != null && chordsShown
+            val n = if (micBtn != null) 3 else 0
+            var hIn = (h - paddingTop - paddingBottom) / dp
+            // Leaves' momentary buttons sit under the XY pad: the pad gives up the height for their row
+            fxRow?.let { r ->
+                val rowH = UNDER_ROW + 3f
+                xy = minOf(xy, (hIn - rowH) * dp)
+                // too narrow for four: Lock and Glitch keep the row, 8 and 4 step out
+                val want = if (xy / dp >= 150f) 4 else 2
+                if (want != fxShown) { fxShown = want; for (k in 2 until r.childCount) r.getChildAt(k).visibility = if (want == 4) VISIBLE else GONE }
+                hIn -= rowH
+            }
             val panelRow = if (hIn <= 300f) 30f else ChordPanel.ROW.toFloat()
             val footRows = 1 + (if (trioInFoot && chord / dp < 230f) 1 else 0)
             val chordRow = (hIn - panelRow * (1 + footRows) - (if (micBtn != null) 44f else 0f) - 8f) / 7f
@@ -164,15 +184,15 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         bar.visibility = VISIBLE
     }
 
-    /** Puts the page's switches where they fit best: under the XY pad on short screens, else beside the chords. */
+    /** Seq and Latch always sit under the chord buttons; the sampler's Mic / Load / Tuner move under the XY pad on short screens. */
     private fun dock() {
-        val trio = if (seq != null && !trioInLead) listOf(seqBtn, latchBtn, viewBtn) else emptyList()
+        val trio = if (seq != null) listOf(seqBtn, latchBtn) else emptyList()
         val mic = micBtn?.let { listOf(it) + micExtras } ?: emptyList()
         (trio + mic).forEach { (it.parent as? android.view.ViewGroup)?.removeView(it) }
         under.removeAllViews()
         if (compact) {
             micBar?.visibility = GONE
-            (mic + trio).chunked(2).forEach { pair ->
+            mic.chunked(2).forEach { pair ->
                 val r = LinearLayout(context).apply { orientation = HORIZONTAL }
                 pair.forEachIndexed { k, b -> r.addView(b, lp(0, MATCH, 1f).apply { if (k > 0) leftMargin = Px.dp(4) }) }
                 under.addView(r, lp(MATCH, Px.dp(UNDER_ROW)).apply { topMargin = Px.dp(3) })
@@ -181,25 +201,20 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         } else {
             under.visibility = GONE
             fillMicBar()
-            if (trio.isNotEmpty()) chords.footer(*trio.toTypedArray())
         }
+        if (trio.isNotEmpty()) chords.footer(*trio.toTypedArray())
     }
 
     /**
-     * In sequence mode the chord buttons step aside so the sequencer gets the room: the Seq / Latch /
-     * Strum switches move into the sequencer's top row (its rows are single notes of the key and scale).
+     * Seq on: the step sequencer takes the strum pad's place (its rows are single notes of the key and scale);
+     * the chord buttons stay, with Seq and Latch under them, and play on their own over it.
      */
     private fun showSteps(on: Boolean) {
         val s = steps ?: return
         s.visibility = if (on) VISIBLE else GONE
         strum.visibility = if (on) GONE else VISIBLE
-        chordCol?.visibility = if (on && micBtn == null) GONE else VISIBLE
         requestLayout()
-        val btns = listOf(seqBtn, latchBtn, viewBtn)
-        btns.forEach { (it.parent as? android.view.ViewGroup)?.removeView(it) }
-        trioInLead = on && micBtn == null
-        if (trioInLead) btns.forEach { s.lead.addView(it, lp(Px.dp(if (it === seqBtn) 58 else 66), Px.dp(40)).apply { rightMargin = Px.dp(3) }) }
-        else dock()
+        dock()
         refresh()
     }
 
@@ -222,8 +237,8 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         val s = seq ?: return
         seqBtn.on = s.enabled.on; seqBtn.text = "Seq"   // lit when on (fits the narrow footer)
         latchBtn.on = s.latch.on; latchBtn.invalidate()
-        viewBtn.text = if (steps?.visibility == VISIBLE) "Strum" else "Steps"
-        seqBtn.requestLayout(); viewBtn.requestLayout(); seqBtn.invalidate(); viewBtn.invalidate()
+        if (steps != null && (steps.visibility == VISIBLE) != s.enabled.on) showSteps(s.enabled.on)
+        seqBtn.requestLayout(); seqBtn.invalidate()
     }
 }
 
@@ -343,26 +358,27 @@ class SeqPanel(c: Context, private val seq: NoteSeq, private val accent: Int) : 
 
 /**
  * Pickup: truck-dashboard XY pad | 16 pads (classic 4x4 sampler layout, pad 1 bottom left) |
- * the selected pad's editor (load, record, tune, decay…) or its pattern.
+ * the selected pad's sound design (on a grey slab laid on the wood) or the pad sequencer.
  */
 @SuppressLint("ViewConstructor")
 class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
     private val pu = Audio.pickup
     private val pads = PadGrid(c)
     private val right = FrameLayout(c)
-    private val editor = LinearLayout(c).apply { orientation = VERTICAL }
-    private val pattern = PatternPanel(c)
-    private val soundTab = Btn(c, "Sound", Pal.ROSE)
-    private val patternTab = Btn(c, "Pattern", Pal.ROSE)
-    /** 0 the selected pad's sound, 1 its pattern. */
+    private val editor = GreySlab(c)
+    private val seqPanel = PadSeqPanel(c)
+    private val soundTab = Btn(c, "Sound Design", Pal.ROSE).apply { stacked = true }
+    private val seqTab = Btn(c, "Seq", Pal.ROSE)
+    /** 0 the selected pad's sound, 1 the pad sequencer. */
     private var mode = 0
     private lateinit var editorScroll: ScrollView
     private val qualityBtn = Btn(c, "Clean", Pal.AQUA)
     private val seqBtn = Btn(c, "Sequencer", Pal.ORANGE, 120)
     private val latchBtn = Btn(c, "Latch", Pal.SUN)
-    private val nameP = Px.text(13f, Pal.BROWN_D)
+    private val nameP = Px.text(13f, Pal.CREAM)
     private var builtFor = -1
     private var recBtn: Btn? = null
+    private var tuner: PadTuner? = null
     private val xyBox = SquareBox(c, XyPad(c, "pickup") { xy, isX -> host.chooseXyTarget(xy, isX) })
     private val vu = VuMeter(c, "pickup")
     private val padBox = SquareBox(c, pads)
@@ -389,7 +405,18 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
         }
         super.onMeasure(wSpec, hSpec)
     }
-    private companion object { const val COL_MIN = 210f }
+
+    companion object {
+        private const val COL_MIN = 210f
+        /** Pickup's palette: the grey console plate and the four row gems (bottom row first). */
+        val PLATE = 0xFFC8C4CC.toInt(); val PLATE_D = 0xFF8C8794.toInt(); val WELL = 0xFF5A5664.toInt()
+        val PAD = 0xFFDCD8E0.toInt(); val PAD_SEL = 0xFFEDE9F2.toInt(); val SHADOW = 0xFF34303C.toInt()
+        val OUTLINE = 0xFF26222E.toInt(); val HILITE = 0xFFFFFFFF.toInt(); val EDGE_D = 0xFFA7A2B0.toInt()
+        val ROW_GEM = intArrayOf(0xFFE04848.toInt(), 0xFFF2C230.toInt(), 0xFF4CB050.toInt(), 0xFF4870D8.toInt())
+        val ROW_LIT = intArrayOf(0xFFE8746C.toInt(), 0xFFE8B83C.toInt(), 0xFF68B860.toInt(), 0xFF6A8CE0.toInt())
+        /** The pad tuner's switch (kept while the app is open). */
+        var tunerOn = true
+    }
 
     init {
         orientation = HORIZONTAL
@@ -398,20 +425,20 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
         addView(vu, lp(Px.dp(30), MATCH).apply { leftMargin = Px.dp(4) })
         addView(padBox, lp(WRAP, MATCH).apply { leftMargin = Px.dp(4) })
         val col = LinearLayout(c).apply { orientation = VERTICAL }
-        soundTab.onClick = { showMode(0) }; patternTab.onClick = { showMode(1) }
+        soundTab.onClick = { showMode(0) }; seqTab.onClick = { showMode(1) }
         // Like Minds: one switch that stops or starts the whole pad sequencer.
         seqBtn.onClick = { pu.seqOn.set(if (pu.seqOn.on) 0f else 1f); if (!pu.seqOn.on) Audio.post { pu.allOff() }; Studio.save(); Studio.changed() }
         latchBtn.onClick = { pu.latch.set(if (pu.latch.on) 0f else 1f); Studio.save(); Studio.changed() }
         col.addView(row(c, seqBtn, latchBtn).apply { seqBtn.layoutParams = lp(0, Px.dp(44), 1f); latchBtn.layoutParams = lp(Px.dp(80), Px.dp(44)) }, lp(MATCH, WRAP))
         qualityBtn.onClick = { pu.quality.set(if (pu.quality.index == 0) 1f else 0f); Studio.save(); Studio.changed() }
-        col.addView(row(c, soundTab, patternTab, qualityBtn).apply {
-            soundTab.layoutParams = lp(0, Px.dp(42), 1f); patternTab.layoutParams = lp(0, Px.dp(42), 1.15f); qualityBtn.layoutParams = lp(0, Px.dp(42), 1.1f)
+        col.addView(row(c, soundTab, seqTab, qualityBtn).apply {
+            soundTab.layoutParams = lp(0, Px.dp(42), 1.1f); seqTab.layoutParams = lp(0, Px.dp(42), 0.9f); qualityBtn.layoutParams = lp(0, Px.dp(42), 1.1f)
         }, lp(MATCH, WRAP))
         editorScroll = ScrollView(c).apply { addView(editor) }
         right.addView(editorScroll, FrameLayout.LayoutParams(MATCH, MATCH))
-        right.addView(pattern, FrameLayout.LayoutParams(MATCH, MATCH))
-        pattern.visibility = GONE
-        col.addView(right, lp(MATCH, 0, 1f))
+        right.addView(seqPanel, FrameLayout.LayoutParams(MATCH, MATCH))
+        seqPanel.visibility = GONE
+        col.addView(right, lp(MATCH, 0, 1f).apply { topMargin = Px.dp(4) })
         addView(col, lp(0, MATCH, 1f).apply { leftMargin = Px.dp(6) })
         onStudio { refresh() }
     }
@@ -419,20 +446,21 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
     private fun refresh() {
         val i = Studio.selectedPad
         if (i != builtFor) buildEditor(i)
-        soundTab.on = mode == 0; patternTab.on = mode == 1
-        listOf(soundTab, patternTab).forEach { it.invalidate() }
+        soundTab.on = mode == 0; seqTab.on = mode == 1
+        listOf(soundTab, seqTab).forEach { it.invalidate() }
         seqBtn.on = pu.seqOn.on; seqBtn.text = if (pu.seqOn.on) "Sequencer ON" else "Sequencer OFF"; seqBtn.requestLayout(); seqBtn.invalidate()
         latchBtn.on = pu.latch.on; latchBtn.invalidate()
         val vintage = pu.quality.index == 1
         qualityBtn.on = vintage; qualityBtn.text = if (vintage) "Vintage" else "Clean"; qualityBtn.requestLayout(); qualityBtn.invalidate()
         recBtn?.let { b -> val on = host.micTarget() == "pad$i"; b.on = on; b.blink = on; b.text = if (on) "■ Stop" else "● Rec"; b.requestLayout() }
-        pads.invalidate(); pattern.invalidate()
+        tuner?.invalidate()
+        pads.invalidate(); seqPanel.refresh()
     }
 
     private fun showMode(m: Int) {
         mode = m
         editorScroll.visibility = if (m == 0) VISIBLE else GONE
-        pattern.visibility = if (m == 1) VISIBLE else GONE
+        seqPanel.visibility = if (m == 1) VISIBLE else GONE
         refresh()
     }
 
@@ -445,33 +473,119 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
         val c = context
         val pad = pu.pads[i]
         val title = object : PixelView(c) {
-            override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(resolveSize(Px.dp(200), w), Px.dp(30))
-            override fun paint(c: Canvas) { c.pixelBox(0f, 0f, width.toFloat(), height.toFloat(), Pal.CREAM, shade = false); c.textCentered("Pad ${i + 1} · ${pu.names[i]}", width / 2f, height / 2f, nameP) }
+            override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(resolveSize(Px.dp(200), w), Px.dp(26))
+            override fun paint(c: Canvas) {
+                c.pixelBox(0f, 0f, width.toFloat(), height.toFloat(), WELL, border = OUTLINE, shade = false)
+                c.textCentered("Pad ${i + 1} · ${pu.names[i]}", width / 2f, height / 2f, nameP)
+            }
         }
-        editor.addView(title, lp(MATCH, Px.dp(30)))
+        editor.addView(title, lp(MATCH, Px.dp(26)))
         val load = Btn(c, "Load to pad", Pal.AQUA).apply { onClick = { host.pickAudio("pad$i") } }
         recBtn = Btn(c, "● Rec", Pal.ORANGE_D).apply { onClick = { host.toggleMic("pad$i") } }
-        val tune = Btn(c, "Tuner", Pal.SUN).apply { onClick = { host.showTuner(2) } }
-        editor.addView(row(c, load, recBtn!!, tune).apply { load.layoutParams = lp(0, Px.dp(42), 1f); recBtn!!.layoutParams = lp(0, Px.dp(42), 1f); tune.layoutParams = lp(0, Px.dp(42), 0.8f) }, lp(MATCH, WRAP))
+        editor.addView(row(c, load, recBtn!!).apply { load.layoutParams = lp(0, Px.dp(42), 1f); recBtn!!.layoutParams = lp(0, Px.dp(42), 0.8f).apply { leftMargin = Px.dp(4) } }, lp(MATCH, WRAP).apply { topMargin = Px.dp(4) })
         val chop = Btn(c, "Chop…", Pal.ORANGE).apply { onClick = { host.chopMenu(i) } }
         val banks = Btn(c, "Banks…", Pal.HONEY).apply { onClick = { host.bankMenu() } }
-        editor.addView(row(c, chop, banks).apply { chop.layoutParams = lp(0, Px.dp(42), 1f); banks.layoutParams = lp(0, Px.dp(42), 1f) }, lp(MATCH, WRAP))
+        editor.addView(row(c, chop, banks).apply { chop.layoutParams = lp(0, Px.dp(42), 1f); banks.layoutParams = lp(0, Px.dp(42), 1f).apply { leftMargin = Px.dp(4) } }, lp(MATCH, WRAP).apply { topMargin = Px.dp(4) })
+        // Tune (semitones) and Fine (cents) side by side, with the tuner as wide as both and its switch under it
+        val tuneBox = LinearLayout(c).apply { orientation = VERTICAL }
+        tuneBox.addView(row(c, Knob(c, pad.tune, Snes.accent(0)), Knob(c, pu.padFine[i], Snes.accent(1))), lp(WRAP, WRAP))
+        val t = PadTuner(c, i).also { tuner = it }
+        tuneBox.addView(t, lp(MATCH, Px.dp(40)))
+        tuneBox.addView(SlideSwitch(c, { tunerOn }) { tunerOn = it; t.invalidate() }, lp(MATCH, Px.dp(30)).apply { topMargin = Px.dp(3) })
         val flow = Flow(c)
-        listOf(pad.tune, pad.level, pad.decay, pad.start, pu.padEnd[i], pad.pan, pad.reverse, pu.padHold[i]).forEachIndexed { k, p -> flow.addView(Knob(c, p, Snes.accent(k))) }
-        editor.addView(flow, lp(MATCH, WRAP))
+        flow.addView(tuneBox)
+        listOf(pad.level, pad.decay, pad.start, pu.padEnd[i], pad.pan, pad.reverse, pu.padHold[i]).forEachIndexed { k, p -> flow.addView(Knob(c, p, Snes.accent(k + 2))) }
+        editor.addView(flow, lp(MATCH, WRAP).apply { topMargin = Px.dp(4) })
+    }
+
+    /**
+     * A slab of grey console plastic lying on the woodgrain: a soft shadow on the wood, rounded corners,
+     * a light bevel along the top and left and a darker one along the bottom and right.
+     */
+    private class GreySlab(c: Context) : LinearLayout(c) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val r = android.graphics.RectF()
+        init { orientation = VERTICAL; setWillNotDraw(false); setPadding(Px.dp(12), Px.dp(10), Px.dp(14), Px.dp(14)) }
+        override fun onDraw(c: Canvas) {
+            val w = width.toFloat(); val h = height.toFloat(); val rad = Px.dp(14f); val b = Px.dp(4f)
+            p.color = 0x55000000; r.set(Px.dp(3f), Px.dp(4f), w, h); c.drawRoundRect(r, rad, rad, p)
+            p.color = OUTLINE; r.set(0f, 0f, w - Px.dp(3f), h - Px.dp(4f)); c.drawRoundRect(r, rad, rad, p)
+            p.color = EDGE_D; r.set(Px.dp(1f), Px.dp(1f), w - Px.dp(4f), h - Px.dp(5f)); c.drawRoundRect(r, rad - 1, rad - 1, p)
+            p.color = 0xFFF2F0F5.toInt(); r.set(Px.dp(1f), Px.dp(1f), w - Px.dp(4f) - b, h - Px.dp(5f) - b); c.drawRoundRect(r, rad - 1, rad - 1, p)
+            p.color = PLATE; r.set(Px.dp(1f) + b * 0.6f, Px.dp(1f) + b * 0.6f, w - Px.dp(4f) - b * 0.8f, h - Px.dp(5f) - b * 0.8f); c.drawRoundRect(r, rad - b * 0.7f, rad - b * 0.7f, p)
+        }
+    }
+
+    /**
+     * A little LCD tuner for the pad: where the pad's sound sits (its recorded pitch, plus Tune and Fine),
+     * the nearest note and a needle for the cents. Off when its switch is off.
+     */
+    private inner class PadTuner(c: Context, private val pad: Int) : PixelView(c) {
+        private val big = Px.text(15f, 0xFF20302A.toInt(), headFont = true)
+        private val small = Px.text(9f, 0xFF20302A.toInt())
+        override fun paint(c: Canvas) {
+            val w = width.toFloat(); val h = height.toFloat()
+            c.pixelBox(0f, 0f, w, h, OUTLINE, border = OUTLINE, shade = false)
+            val on = tunerOn
+            c.fill(u * 2, u * 2, w - u * 2, h - u * 2, if (on) 0xFF9FD8B0.toInt() else 0xFF2E3A33.toInt())
+            if (!on) { small.color = 0xFF5E7466.toInt(); c.textCentered("TUNER OFF", w / 2, h / 2, small); return }
+            small.color = 0xFF20302A.toInt()
+            val base = pu.padPitch(pad)
+            if (base <= 0f) { c.textCentered("no clear pitch", w / 2, h / 2, small); return }
+            val m = base + pu.pads[pad].tune.value + pu.padFine[pad].value / 100f
+            val note = Math.round(m)
+            val cents = ((m - note) * 100f).coerceIn(-50f, 50f)
+            c.textCentered(Theory.noteNameOct(note), Px.dp(26f), h / 2, big)
+            // the needle's scale
+            val x0 = Px.dp(50f); val x1 = w - Px.dp(10f); val mid = (x0 + x1) / 2
+            for (k in -5..5) { val x = mid + k / 5f * (x1 - x0) / 2; c.fill(x, h * (if (k == 0) 0.22f else 0.32f), x + u, h * 0.5f, 0xFF20302A.toInt()) }
+            val nx = mid + cents / 50f * (x1 - x0) / 2
+            val good = kotlin.math.abs(cents) < 4f
+            c.fill(nx - u, h * 0.18f, nx + u, h * 0.62f, if (good) 0xFF1F7A3A.toInt() else 0xFFC0392B.toInt())
+            small.textSize = Px.dp(9f)
+            c.textCentered((if (cents >= 0) "+" else "") + Math.round(cents) + "¢", mid, h * 0.8f, small)
+        }
+    }
+
+    /** A small physical slide switch: slide the knob across with a finger to flip it (a tap alone doesn't). */
+    private class SlideSwitch(c: Context, private val get: () -> Boolean, private val set: (Boolean) -> Unit) : PixelView(c) {
+        private var dragX = -1f; private var startX = 0f; private var startOn = false
+        private val lab = Px.text(9f, Pal.BROWN_D, headFont = true)
+        override fun paint(c: Canvas) {
+            val w = width.toFloat(); val h = height.toFloat()
+            val trackL = w * 0.28f; val trackR = w * 0.72f; val kw = (trackR - trackL) * 0.5f
+            c.drawText("OFF", trackL - Px.dp(4f) - lab.measureText("OFF"), h / 2 + Px.dp(3f), lab.apply { textAlign = Paint.Align.LEFT })
+            c.drawText("ON", trackR + Px.dp(4f), h / 2 + Px.dp(3f), lab)
+            c.pixelBox(trackL, h * 0.2f, trackR, h * 0.8f, WELL, border = OUTLINE, shade = false)
+            val pos = if (dragX >= 0f) dragX else if (get()) 1f else 0f
+            val kl = trackL + u + pos * (trackR - trackL - kw - u * 2)
+            c.fill(kl, h * 0.12f, kl + kw, h * 0.88f, OUTLINE)
+            c.fill(kl + u, h * 0.12f + u, kl + kw - u, h * 0.88f - u, if (get()) 0xFF9FD8B0.toInt() else PAD)
+            c.fill(kl + u, h * 0.12f + u, kl + kw - u, h * 0.12f + u * 2, HILITE)
+            for (g in 0 until 3) { val gx = kl + kw * (0.3f + g * 0.2f); c.fill(gx, h * 0.3f, gx + u, h * 0.7f, EDGE_D) }
+        }
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            val travel = width * 0.44f * 0.5f
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { startX = e.x; startOn = get(); dragX = if (startOn) 1f else 0f; parent?.requestDisallowInterceptTouchEvent(true) }
+                MotionEvent.ACTION_MOVE -> { dragX = ((if (startOn) 1f else 0f) + (e.x - startX) / travel).coerceIn(0f, 1f); invalidate() }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val now = dragX >= 0.5f
+                    dragX = -1f
+                    if (now != get()) { set(now); performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP) }
+                    invalidate()
+                }
+            }
+            return true
+        }
     }
 
     /** 4×4 pads; pad 1 is bottom left. Velocity follows how high on the pad you hit. */
     private inner class PadGrid(c: Context) : PixelView(c) {
         private val flash = LongArray(Pickup.PADS)
         private val down = HashMap<Int, Int>()
-        private val numP = Px.text(10f, Pal.BROWN, headFont = true, align = Paint.Align.LEFT)
-        private val PLATE = 0xFFC8C4CC.toInt(); private val PLATE_D = 0xFF8C8794.toInt(); private val WELL = 0xFF5A5664.toInt()
-        private val PAD = 0xFFDCD8E0.toInt(); private val PAD_SEL = 0xFFEDE9F2.toInt(); private val SHADOW = 0xFF34303C.toInt()
-        private val OUTLINE = 0xFF26222E.toInt(); private val HILITE = 0xFFFFFFFF.toInt(); private val EDGE_D = 0xFFA7A2B0.toInt()
-        private val ROW_GEM = intArrayOf(0xFFE04848.toInt(), 0xFFF2C230.toInt(), 0xFF4CB050.toInt(), 0xFF4870D8.toInt())
-        private val ROW_LIT = intArrayOf(0xFFE8746C.toInt(), 0xFFE8B83C.toInt(), 0xFF68B860.toInt(), 0xFF6A8CE0.toInt())
-        private val nmP = Px.text(11f, Pal.BROWN_D)
+        private val nmP = Px.text(18f, Pal.BROWN_D, headFont = true)
         init { animated = true }
         private fun padAt(x: Float, y: Float): Int { val col = (x / width * 4).toInt().coerceIn(0, 3); val r = (y / height * 4).toInt().coerceIn(0, 3); return (3 - r) * 4 + col }
         override fun paint(c: Canvas) {
@@ -503,19 +617,10 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
                 val gx = rr - u * 6 + press; val gy = t + u * 4 + press
                 c.fill(gx - u, gy - u, gx + u * 3, gy + u * 3, OUTLINE); c.fill(gx, gy, gx + u * 2, gy + u * 2, ROW_GEM[i / 4]); c.fill(gx, gy, gx + u, gy + u, HILITE)
                 if (sel) { c.fill(l + press, b + press - u * 0.5f, rr + press, b + press + u * 0.5f, Pal.ORANGE) }
-                numP.color = if (lit) Pal.CREAM else 0xFF4A4458.toInt()
+                // just the pad's number, big and centred
                 nmP.color = if (lit) Pal.CREAM else 0xFF2E2A38.toInt()
-                // the pad's name, or (on a pad too small to show it whole) its number, big, in its place
-                val room = rr - l - u * 6
-                nmP.textSize = Px.dp(8f)
-                if (nmP.measureText(pu.names[i]) <= room) {
-                    c.drawText("${i + 1}", l + u * 4 + press, t + u * 4 + Px.dp(9f) + press, numP)
-                    nmP.textSize = Px.dp(11f)
-                    c.textFit(pu.names[i], (l + rr) / 2 + press, t + (b - t) * 0.64f + press, room, nmP, 8f)
-                } else {
-                    nmP.textSize = minOf(Px.dp(18f), (b - t) * 0.4f)
-                    c.textCentered("${i + 1}", (l + rr) / 2 + press, t + (b - t) * 0.58f + press, nmP)
-                }
+                nmP.textSize = minOf(Px.dp(30f), (b - t) * 0.5f, (rr - l) * 0.45f)
+                c.textCentered("${i + 1}", (l + rr) / 2 + press, (t + b) / 2 + press, nmP)
             }
         }
         @SuppressLint("ClickableViewAccessibility")
@@ -538,47 +643,105 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
         }
     }
 
-    /** The selected pad's 16 steps (tap: off → hit → accent → off), plus the pad sequencer's switches. */
-    private inner class PatternPanel(c: Context) : LinearLayout(c) {
+    /**
+     * The pad sequencer, laid out like the melodic blocks' step sequencer: a row for each of the 16 pads
+     * against one bar of 16 steps (page through longer loops). Tap a step: off → hit → accent → off, and drag
+     * along a row to paint it. The rows scroll; a hint at the foot says when more pads are below.
+     */
+    private inner class PadSeqPanel(c: Context) : LinearLayout(c) {
         private val pages = StepPages({ pu.length.value.toInt() }, { pu.currentStep })
         private var shownPage = -1
-        private val steps = object : PixelView(c) {
+        private val labW get() = Px.dp(30f)
+        private val rowH get() = Px.dp(34)
+        private val grid = object : PixelView(c) {
+            private val lab = Px.text(11f, Pal.CREAM, headFont = true)
             init { animated = true }
+            override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(resolveSize(Px.dp(300), w), rowH * Pickup.PADS + Px.dp(4))
             override fun paint(c: Canvas) {
-                val pad = Studio.selectedPad
+                val w = width.toFloat(); val h = height.toFloat()
+                c.fill(0f, 0f, w, h, PLATE_D); c.fill(u, u, w - u, h - u, WELL)
                 val len = pu.length.value.toInt()
-                val cw = width / 8f; val ch = height / 2f
                 val first = pages.first()
                 if (pages.page != shownPage) { shownPage = pages.page; barStep.invalidate() }
-                for (k in 0 until Loop.BAR) {
-                    val s = first + k
-                    val l = (k % 8) * cw; val t = (k / 8) * ch
-                    val v = pu.pattern[pad][s]
-                    val cur = Audio.transport.playing && pu.currentStep == s
-                    val col = when { s >= len -> Pal.alpha(Pal.PAPER, 0.35f); v >= 0.95f -> Pal.ORANGE_D; v > 0f -> Pal.ROSE; cur -> Pal.SUN; s % 4 == 0 -> Pal.PAPER; else -> Pal.CREAM }
-                    c.pixelBox(l + u, t + u, l + cw - u, t + ch - u, col, border = if (cur) Pal.ORANGE else Pal.BROWN_D)
-                    if (s % Loop.BAR == 0 && s < len && v <= 0f) c.barBand(l + u * 2, t + u * 2, l + cw - u * 2, t + ch - u * 2, Pal.ROSE)
+                val cw = (w - labW - u * 2) / Loop.BAR
+                for (r in 0 until Pickup.PADS) {
+                    val pad = r   // pad 1 on top
+                    val ty = Px.dp(2f) + r * rowH
+                    val gem = ROW_GEM[pad / 4]
+                    val sel = pad == Studio.selectedPad
+                    c.fill(u * 2, ty + u, labW - u, ty + rowH - u, if (sel) gem else OUTLINE)
+                    lab.color = if (sel) OUTLINE else Pal.CREAM
+                    c.textCentered("${pad + 1}", (labW + u) / 2, ty + rowH / 2f, lab)
+                    for (col in 0 until Loop.BAR) {
+                        val s = first + col
+                        val v = pu.pattern[pad][s]
+                        val x0 = labW + col * cw
+                        val cur = Audio.transport.playing && pu.currentStep == s
+                        val bc = when {
+                            s >= len -> Pal.alpha(PAD, 0.25f)
+                            v >= 0.95f -> gem
+                            v > 0f -> ROW_LIT[pad / 4]
+                            cur -> PAD_SEL
+                            s % 4 == 0 -> PAD
+                            else -> PLATE
+                        }
+                        c.fill(x0 + u, ty + u, x0 + cw - u, ty + rowH - u, OUTLINE)
+                        c.fill(x0 + u * 2, ty + u * 2, x0 + cw - u * 2, ty + rowH - u * 2, bc)
+                        if (v >= 0.95f) c.fill(x0 + u * 2, ty + u * 2, x0 + cw - u * 2, ty + u * 3, HILITE)
+                        if (cur) c.fill(x0 + u * 2, ty + rowH - u * 3, x0 + cw - u * 2, ty + rowH - u * 2, Pal.ORANGE)
+                        if (s % Loop.BAR == 0 && s < len && v <= 0f) c.barBand(x0 + u * 2, ty + u * 2, x0 + cw - u * 2, ty + rowH - u * 2, gem)
+                    }
                 }
             }
+            private var downX = 0f; private var downY = 0f; private var painting = false; private var paintRow = -1; private var paintV = 0f; private var lastS = -1
+            private fun stepAt(x: Float) = pages.first() + ((x - labW) / ((width - labW - u * 2) / Loop.BAR)).toInt().coerceIn(0, Loop.BAR - 1)
+            private fun rowAt(y: Float) = ((y - Px.dp(2f)) / rowH).toInt().coerceIn(0, Pickup.PADS - 1)
             @SuppressLint("ClickableViewAccessibility")
             override fun onTouchEvent(e: MotionEvent): Boolean {
-                if (e.actionMasked != MotionEvent.ACTION_DOWN) return true
-                val s = pages.first() + ((e.y / height * 2).toInt().coerceIn(0, 1)) * 8 + (e.x / width * 8).toInt().coerceIn(0, 7)
-                if (s >= pu.length.value.toInt()) { Studio.message("Past the end of the loop: lengthen it with Steps"); return true }
-                val row = pu.pattern[Studio.selectedPad]
-                row[s] = when { row[s] <= 0f -> 0.8f; row[s] < 0.95f -> 1f; else -> 0f }
-                Studio.save(); invalidate(); return true
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = e.x; downY = e.y; painting = false
+                        val r = rowAt(e.y)
+                        if (e.x < labW) { Studio.selectPad(r); Studio.hitPad(r, 0.8f); Studio.releasePad(r); return true }
+                        val s = stepAt(e.x)
+                        if (s >= pu.length.value.toInt()) { Studio.message("Past the end of the loop: lengthen it with Steps"); return true }
+                        val row = pu.pattern[r]
+                        row[s] = when { row[s] <= 0f -> 0.8f; row[s] < 0.95f -> 1f; else -> 0f }
+                        paintRow = r; paintV = row[s]; lastS = s
+                        invalidate()
+                    }
+                    MotionEvent.ACTION_MOVE -> if (paintRow >= 0) {
+                        // a sideways drag paints along the row; an up-and-down one scrolls the pads
+                        if (!painting && kotlin.math.abs(e.x - downX) > Px.dp(12f) && kotlin.math.abs(e.x - downX) > kotlin.math.abs(e.y - downY)) {
+                            painting = true; parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                        if (painting) {
+                            val s = stepAt(maxOf(e.x, labW))
+                            if (s != lastS && s < pu.length.value.toInt()) {
+                                for (k in minOf(s, lastS)..maxOf(s, lastS)) if (k != lastS) pu.pattern[paintRow][k] = paintV
+                                lastS = s; invalidate()
+                            }
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { if (paintRow >= 0) Studio.save(); paintRow = -1; painting = false }
+                }
+                return true
             }
         }
-        private val lenStep = pages.lengthStepper(c, { pu.setLength(it) }) { refreshSteps() }
-        private val barStep = pages.barStepper(c) { refreshSteps() }
-        private fun refreshSteps() { lenStep.invalidate(); barStep.invalidate(); steps.invalidate() }
+        private val scroll = ScrollView(c).apply { isVerticalScrollBarEnabled = true; addView(grid) }
+        /** "▼ More pads below": shown while there are rows out of sight under the bottom edge. */
+        private val more = Btn(c, "▼ More pads below: scroll", PAD).apply { onClick = { scroll.smoothScrollBy(0, scroll.height * 2 / 3) } }
+        private fun updateMore() { val v = if (scroll.canScrollVertically(1)) VISIBLE else GONE; if (more.visibility != v) more.visibility = v }
+        private val lenStep = pages.lengthStepper(c, { pu.setLength(it) }) { refresh() }
+        private val barStep = pages.barStepper(c) { refresh() }
+        fun refresh() { lenStep.invalidate(); barStep.invalidate(); grid.invalidate() }
         init {
             orientation = VERTICAL
-            val clear = Btn(c, "Clear pad").apply { onClick = { pu.pattern[Studio.selectedPad].fill(0f); Studio.save(); steps.invalidate() } }
-            addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(row(c, lenStep, barStep, clear)) }, lp(MATCH, Px.dp(44)))
-            addView(steps, lp(MATCH, 0, 1f))
-            addView(row(c, Knob(c, pu.swing, Snes.PURPLE)), lp(MATCH, WRAP))
+            addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(row(c, lenStep, barStep, Stepper(c, "Swing", 90, { pu.swing.text() }) { pu.swing.set(pu.swing.value + it * 0.05f); Studio.save() })) }, lp(MATCH, Px.dp(44)))
+            addView(scroll, lp(MATCH, 0, 1f))
+            addView(more, lp(MATCH, Px.dp(30)))
+            scroll.setOnScrollChangeListener { _, _, _, _, _ -> updateMore() }
+            scroll.viewTreeObserver.addOnGlobalLayoutListener { updateMore() }
         }
     }
 }

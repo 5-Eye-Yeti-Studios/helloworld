@@ -378,7 +378,7 @@ class XyPad(c: Context, private val themeId: String, private val pickAxis: (XySt
             small.textSize = Px.dp(8f); c.textCentered(label, cx, cy + r * 0.45f, small)
         }
         private val small = Px.text(8f, 0xFF2A221E.toInt(), headFont = true)
-        override fun marker(c: Canvas, x: Float, y: Float, t: Float) = c.spriteCentered(key, x, y, Px.u * 1.4f)
+        override fun marker(c: Canvas, x: Float, y: Float, t: Float) = c.spriteCentered(key, x, y, Px.u * 0.75f)   // about the size of Gusts' cloud
         /** A car key: black rubber head with lock/unlock buttons and a ring hole, and a cut steel blade. */
         private val key = Sprite(listOf(
             "..kkkkkk...........",

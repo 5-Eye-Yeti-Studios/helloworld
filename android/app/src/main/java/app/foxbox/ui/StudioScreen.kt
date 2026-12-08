@@ -243,7 +243,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         val e = Studio.current
         // the block's own tools, up in the top bar
         fun tool(v: View) = instr.addView(v, lp(WRAP, Px.dp(KEY)))
-        soundBtn = Btn(c, "Sound", Pal.accent(e.id)).apply { onClick = { if (drawerOpen) closeDrawer() else openDrawer(e) } }.also { tool(it) }
+        soundBtn = Btn(c, "Sound Design", Pal.accent(e.id)).apply { stacked = true; onClick = { if (drawerOpen) closeDrawer() else openDrawer(e) } }.also { tool(it) }
         // (on narrow phones Presets lives in the Sound drawer, so the top bar fits)
         if (!narrow) tool(Btn(c, "Presets", Pal.accent(e.id)).apply { onClick = { host.presetMenu(e.id) } })
         // (samplers' Load and Mic live on the instrument page itself, above the chords, always in view)
@@ -324,7 +324,8 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         e.p.sections.forEach { (name, params) ->
             // the drum blocks show only the whole kit's settings and effects here; each drum or instrument
             // has its own Sound design window on the page
-            if (name == "XY Pad" || name.startsWith("Pad ") || (e === Audio.minds && name in app.foxbox.engines.Minds.DRUMS) ||
+            // the step sequencer lives on the instrument page, not here; Leaves plays its expression from the XY pad
+            if (name == "XY Pad" || name.endsWith("Sequencer") || (e.id == "leaves" && name == "Expression") || name.startsWith("Pad ") || (e === Audio.minds && name in app.foxbox.engines.Minds.DRUMS) ||
                 (e.id == "hollows" && name.startsWith("Instrument "))) return@forEach
             val col = Snes.accent(k++)
             val panel = Panel(context, name, accent = col)

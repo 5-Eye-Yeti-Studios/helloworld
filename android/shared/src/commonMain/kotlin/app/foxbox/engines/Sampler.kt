@@ -24,6 +24,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.pow
 
 /**
  * The sampling engine shared by Reflections and Leaves: a sample slot,
@@ -80,13 +81,34 @@ abstract class SampleEngine(id: String, title: String, attack: Float, release: F
     protected class Grain {
         var owner = -1; var data = FloatArray(1); var pos = 0.0; var inc = 1.0
         var len = 1; var age = 0; var gl = 0f; var gr = 0f; var s = 0; var e = 1
+        /** Window: shape 0 = smooth (Hann) .. 1 = flat-topped; tilt -1 = sharp attack .. +1 = swell. */
+        var shape = 0f; var tilt = 0f
     }
-    protected val grains = Array(96) { Grain() }
+    protected val grains = Array(256) { Grain() }
 
-    protected fun spawnGrain(owner: Int, d: FloatArray, pos: Double, inc: Double, len: Int, gl: Float, gr: Float, s: Int, e: Int): Boolean {
-        val g = grains.firstOrNull { it.owner < 0 } ?: return false
+    protected fun spawnGrain(owner: Int, d: FloatArray, pos: Double, inc: Double, len: Int, gl: Float, gr: Float, s: Int, e: Int, shape: Float = 0f, tilt: Float = 0f): Boolean {
+        var g: Grain? = null
+        for (k in grains.indices) if (grains[k].owner < 0) { g = grains[k]; break }
+        if (g == null) return false
         g.owner = owner; g.data = d; g.pos = pos; g.inc = inc; g.len = max(32, len); g.age = 0; g.gl = gl; g.gr = gr; g.s = s; g.e = e
+        g.shape = shape; g.tilt = tilt
         return true
+    }
+
+    /** The grain window at phase 0..1 for a shape and tilt (Hann when both are 0). */
+    protected fun window(ph: Float, shape: Float, tilt: Float): Float {
+        var p = ph
+        if (tilt != 0f) {
+            val c = 0.5f + tilt.coerceIn(-1f, 1f) * 0.42f
+            p = if (p < c) 0.5f * p / c else 0.5f + 0.5f * (p - c) / (1f - c)
+        }
+        if (shape <= 0f) return Hann.at(p)
+        val edge = (1f - shape.coerceIn(0f, 1f) * 0.85f) * 0.5f
+        return when {
+            p < edge -> Hann.at(0.5f * p / edge)
+            p > 1f - edge -> Hann.at(0.5f + 0.5f * (p - (1f - edge)) / edge)
+            else -> 1f
+        }
     }
 
     /** Add the grains belonging to `owner` into the buffers. */
@@ -95,7 +117,8 @@ abstract class SampleEngine(id: String, title: String, attack: Float, release: F
             if (g.owner != owner) continue
             for (i in 0 until n) {
                 if (g.age >= g.len) { g.owner = -1; break }
-                val w = Hann.at(g.age / g.len.toFloat())
+                val ph = g.age / g.len.toFloat()
+                val w = if (g.shape == 0f && g.tilt == 0f) Hann.at(ph) else window(ph, g.shape, g.tilt)
                 val x = read(g.data, g.pos, g.s, g.e) * w
                 bl[i] += x * g.gl; br[i] += x * g.gr
                 g.pos += g.inc; g.age++
@@ -239,7 +262,14 @@ class Reflections : SampleEngine("reflections", "Reflections", 0.003f, 0.4f) {
     }
 }
 
-/** Leaves — granular synth (plant theme) on the shared sampling engine. */
+/**
+ * Leaves — granular synth (plant theme) on the shared sampling engine.
+ *
+ * Pitch Match (after gRainbow): the sample's pitches are mapped once, and each note plays its grains from up to
+ * six places where the sample already sings that note, so grains are barely shifted and stay clean and in tune.
+ * Momentary moves for the buttons under the XY pad: Lock holds the read head still, Glitch scatters it, and
+ * 8 / 4 catch an eighth or a quarter note of grains and loop that exact pattern while held, on every note you play.
+ */
 class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
     init { p.section("Grains") }
     val source = p.choice("source", "Source", listOf("Own Sample", "Reflections"), 0)
@@ -251,6 +281,17 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
     private val density = p.num("density", "Density", 1f, 90f, 22f, Fmt.HZ, exp = true)
     private val pitchSpray = p.num("pitchSpray", "Pitch Spray", 0f, 12f, 0f, Fmt.ST)
     private val octave = p.num("octave", "Octave Chance", 0f, 1f, 0f, Fmt.PCT)
+    init { p.section("Pitch Match") }
+    private val match = p.num("match", "Pitch Match", 0f, 1f, 0f, Fmt.PCT)
+    private val candidates = p.num("cands", "Candidates", 1f, 6f, 3f, step = 1f)
+    private val matchSpread = p.num("matchSpread", "Match Spread", 0f, 1f, 0.2f, Fmt.PCT)
+    init { p.section("Grain Shape") }
+    private val shape = p.num("shape", "Shape", 0f, 1f, 0f, Fmt.PCT)
+    private val tilt = p.num("tilt", "Tilt", -1f, 1f, 0f)
+    private val revChance = p.num("revChance", "Reverse Chance", 0f, 1f, 0f, Fmt.PCT)
+    init { p.section("Motion") }
+    private val drift = p.num("drift", "Drift", 0f, 1f, 0f, Fmt.PCT)
+    private val wobble = p.num("wobble", "Density Wobble", 0f, 1f, 0f, Fmt.PCT)
     private val width = p.num("width", "Stereo Width", 0f, 1f, 0.6f, Fmt.PCT)
     private val bendVib = expressionParams()
     override val seq = app.foxbox.seq.NoteSeq(this, p, defaultOctave = -1)
@@ -259,56 +300,211 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
     /** Grain events for the tree animation: a = position (0..1), b = pitch in semitones. */
     val grainEvents = EventRing(128)
     @Volatile var reflectionsSample: () -> FloatArray = { sample }
-    override fun mirror(src: Engine) { super.mirror(src); if (src is Leaves && reflectionsSample !== src.reflectionsSample) reflectionsSample = src.reflectionsSample }
+    /** A twin only plays its daisy-chained clips: the drone belongs to the block itself. */
+    private var isTwin = false
+    override fun mirror(src: Engine) {
+        super.mirror(src); isTwin = true
+        if (src is Leaves) {
+            if (reflectionsSample !== src.reflectionsSample) reflectionsSample = src.reflectionsSample
+            lock = src.lock; glitch = src.glitch; repeat = src.repeat
+            pitchMap = src.pitchMap; mapFor = src.mapFor
+        }
+    }
     @Volatile var droneNote = 48
 
-    protected inner class V : SVoice() { var countdown = 0f }
+    // ------------------------------------------------------------------ the momentary buttons (UI sets these)
+    @Volatile var lock = false
+    @Volatile var glitch = false
+    /** 0 = off, 8 = loop an eighth note of grains, 4 = a quarter note. */
+    @Volatile var repeat = 0
+
+    // ------------------------------------------------------------------ pitch map (made off the audio thread)
+    class PitchMap(val hop: Int, val midi: FloatArray)
+    @Volatile var pitchMap: PitchMap? = null; private set
+    @Volatile private var mapFor: FloatArray? = null
+    @Volatile private var playing = FloatArray(1)
+    /** The sample that still needs its pitches mapped, or null. Polled by a background thread. */
+    fun needsPitchMap(): FloatArray? = playing.takeIf { it !== mapFor && it.size > 64 }
+    /** Map the pitches of `d` (slow: call off the audio thread). */
+    fun mapPitches(d: FloatArray) {
+        val dec = maxOf(1, SR / 12000); val rate = SRF / dec
+        val frames = minOf(d.size, SR * 120) / dec
+        val buf = FloatArray(frames) { i -> var a = 0f; for (k in 0 until dec) a += d[i * dec + k]; a / dec }
+        val win = 1024; val hop = 512
+        val count = maxOf(0, (frames - win) / hop + 1)
+        val track = app.foxbox.audio.PitchTrack(win)
+        val out = FloatArray(count) { i ->
+            var e = 0f; for (k in i * hop until i * hop + win step 4) e += buf[k] * buf[k]
+            if (e / (win / 4) < 1e-5f) 0f else {
+                val hz = track.detect(buf, i * hop, win, rate, 55f, 1000f)
+                if (hz > 0f && track.clarity > 0.75f) app.foxbox.audio.PitchTrack.midi(hz) else 0f
+            }
+        }
+        pitchMap = PitchMap(hop * dec, out); mapFor = d
+    }
+
+    protected inner class V : SVoice() {
+        var countdown = 0f
+        var driftPos = 0f; var driftVel = 0f
+        val cand = IntArray(6); val candMidi = FloatArray(6); var nCand = 0
+        var candNote = -1000f; var candMap: PitchMap? = null
+        var patT = 0
+    }
     override val pool = VoicePool(8) { V() }.also { p -> p.voices.forEachIndexed { i, v -> v.index = i } }
     private val rng = Rng(9)
     private var scanPos = 0f
     private var data = FloatArray(1)
+    private var wobblePh = 0f
+    private var lockPos = -1f
+
+    // the caught grain pattern: time in frames from its start, region position, pitch above the note, length, level, pan, direction
+    private val patDt = IntArray(PAT); private val patPos = FloatArray(PAT); private val patSt = FloatArray(PAT)
+    private val patLen = IntArray(PAT); private val patAmp = FloatArray(PAT); private val patPan = FloatArray(PAT); private val patDir = FloatArray(PAT)
+    private var patN = 0; private var patFrames = 1; private var recState = 0; private var recT = 0; private var recVoice = -1
 
     override fun defaultSample() = moss()
 
     override fun noteOn(key: Int, note: Int, vel: Float) {
         val v = pool.start(key, note, vel) as V
-        v.countdown = 0f
+        v.countdown = 0f; v.patT = 0; v.candNote = -1000f
+        v.driftPos = 0f; v.driftVel = 0f
         v.tail.start(env, xy)
         noted(note)
     }
 
     override fun before(n: Int) {
         data = if (source.index == 1) reflectionsSample() else sample
-        scanPos = (scanPos + v(scan) * n / SRF * 0.05f + 1f) % 1f
+        playing = data
+        if (!lock) scanPos = (scanPos + v(scan) * n / SRF * 0.05f + 1f) % 1f
+        wobblePh = (wobblePh + n / SRF * 0.37f) % 1f
+        lockPos = if (lock) (if (lockPos < 0f) (v(position) + scanPos) % 1f else lockPos) else -1f
+        // 8 / 4: catch one eighth or quarter note of grains, then loop it until the button is let go
+        val want = repeat
+        when {
+            want == 0 -> recState = 0
+            recState == 0 -> {
+                recState = 1; patN = 0; recT = 0; recVoice = -1
+                patFrames = maxOf(256, (SRF * 60f / maxOf(20f, Core.transport.bpm) * (if (want == 8) 0.5f else 1f)).toInt())
+            }
+            recState == 1 && recT >= patFrames && patN > 0 -> { recState = 2; pool.voices.forEach { (it as V).patT = 0 } }
+            recState == 1 && recT >= patFrames -> { recT = 0 }   // nothing played yet: keep listening
+        }
+        if (recState == 1 && recVoice >= 0) recT += n
         val dv = pool.find(DRONE)
-        if (drone.on && dv == null) noteOn(DRONE, droneNote, 0.6f) else if (!drone.on && dv != null) noteOff(DRONE)
+        val droning = drone.on && !isTwin
+        if (droning && dv == null) noteOn(DRONE, droneNote, 0.6f) else if (!droning && dv != null) noteOff(DRONE)
+    }
+
+    /** The places in the sample whose pitch best matches `target` (a MIDI note), spread apart. */
+    private fun findCandidates(v: V, target: Float) {
+        val m = pitchMap
+        v.candNote = target; v.candMap = m; v.nCand = 0
+        if (m == null || m.midi.isEmpty()) return
+        val want = v(candidates).toInt().coerceIn(1, 6)
+        val first = regS / m.hop; val last = minOf(m.midi.size - 1, (regE - 1) / m.hop - 2)
+        for (pass in 0 until want) {
+            var best = -1; var bc = Float.MAX_VALUE
+            for (i in first..last) {
+                val p = m.midi[i]
+                if (p <= 0f) continue
+                var near = false
+                for (k in 0 until v.nCand) if (kotlin.math.abs(v.cand[k] - i) < 4) { near = true; break }
+                if (near) continue
+                val d = target - p
+                val pc = kotlin.math.abs(d - 12f * Math.round(d / 12f))
+                val c = pc * 4f + kotlin.math.abs(d) / 12f * 0.5f
+                if (c < bc) { bc = c; best = i }
+            }
+            if (best < 0 || bc > 3f) return
+            v.cand[v.nCand] = best; v.candMidi[v.nCand] = m.midi[best]; v.nCand++
+        }
     }
 
     override fun fill(v: SVoice, n: Int) {
         v as V
         val d = data
         region(d)
-        val dens = v(density) * (if (v.pressure > 0f) 0.4f + v.pressure * 1.6f else 1f)
+        val span = (regE - regS).toFloat()
+        val base = v.note - v(root) + v(tune) + v.bend + v(bendVib.first)
+        if (recState == 2) { replay(v, d, base, n); renderGrains(v.index, bl, br, n); return }
+
+        val wob = 1f + v(wobble) * 0.6f * sin(TAU * (wobblePh + v.index * 0.13f))
+        var dens = v(density) * wob * (if (v.pressure > 0f) 0.4f + v.pressure * 1.6f else 1f) * (if (glitch) 1.5f else 1f)
+        val sz = v(size)
+        dens = min(dens, 22f / sz)   // never more than ~22 grains overlapping in one voice
+        // drift: a slow, smooth random walk of the read head
+        val dr = v(drift)
+        if (dr > 0f && !lock) {
+            v.driftVel = v.driftVel * 0.995f + rng.bi() * 0.00006f * n
+            v.driftPos = (v.driftPos + v.driftVel * dr).coerceIn(-0.5f, 0.5f)
+        }
+        val wantMatch = v(match)
+        val target = v.note + v(tune) + v.bend + v(bendVib.first)
+        if (wantMatch > 0f && (v.candMap !== pitchMap || kotlin.math.abs(v.candNote - target) > 0.2f)) findCandidates(v, target)
+
         v.countdown -= n
         var guard = 0
         while (v.countdown <= 0f && guard++ < 8) {
-            var st = v.note - v(root) + v(tune) + v.bend + v(bendVib.first)
+            var st = base
+            var pos: Float
+            val len: Int
+            if (glitch) {
+                len = ((0.01f + rng.next() * 0.1f) * SRF).toInt()
+                pos = if (rng.next() < 0.35f) rng.next() else (v(position) + scanPos + rng.bi() * 0.05f)
+                if (rng.next() < 0.3f) st += if (rng.next() < 0.5f) -12 else 12
+            } else {
+                len = (sz * SRF).toInt()
+                pos = if (lockPos >= 0f) lockPos + rng.bi() * v(spray) * 0.05f
+                else v(position) + scanPos + v.driftPos + rng.bi() * v(spray) * 0.5f
+            }
+            // Pitch Match: play from a place where the sample already sings this note, shifted only by what's left
+            val m = v.candMap
+            if (!glitch && v.nCand > 0 && m != null && rng.next() < wantMatch) {
+                val k = (rng.next() * v.nCand).toInt().coerceIn(0, v.nCand - 1)
+                val jitter = rng.bi() * v(matchSpread) * m.hop * 3f
+                pos = ((v.cand[k] + 0.5f) * m.hop + jitter - regS) / span
+                st = target - v.candMidi[k]
+            }
             // spray lands only on intervals that sit well over any chord (fourths, fifths, octaves), never a clash
             val ps = v(pitchSpray)
             if (ps > 0f) { var k = 0; while (k < SPRAY.size && SPRAY[k] <= ps + 0.01f) k++; if (k > 0) st += SPRAY[rng.next().times(k).toInt().coerceIn(0, k - 1)] * (if (rng.next() < 0.5f) -1 else 1) }
             if (rng.next() < v(octave)) st += if (rng.next() < 0.5f) -12 else 12
-            val len = (v(size) * SRF).toInt()
-            var pos = v(position) + scanPos + rng.bi() * v(spray) * 0.5f
             pos -= kotlin.math.floor(pos)
-            val at = (regS + pos * (regE - regS)).toDouble()
-            val amp = 0.55f / sqrt(max(1f, dens * v(size)))
+            val at = (regS + pos * span).toDouble()
+            val overlap = max(1f, dens * len / SRF)
+            val amp = 0.55f / overlap.toDouble().pow(0.65).toFloat()
             val pan = rng.bi() * v(width)
-            val inc = semis(st).toDouble() * (if (reverse.on) -1.0 else 1.0) * (1f + rng.bi() * v(bendVib.second) * 0.02f)
-            if (spawnGrain(v.index, d, at, inc, len, amp * (1 - pan) * 0.7f, amp * (1 + pan) * 0.7f, regS, regE)) grainEvents.push(pos, st)
+            val back = reverse.on != (rng.next() < v(revChance) || (glitch && rng.next() < 0.5f))
+            val dir = if (back) -1f else 1f
+            val inc = semis(st).toDouble() * dir * (1f + rng.bi() * v(bendVib.second) * 0.02f)
+            if (spawnGrain(v.index, d, at, inc, len, amp * (1 - pan) * 0.7f, amp * (1 + pan) * 0.7f, regS, regE, v(shape), v(tilt))) {
+                grainEvents.push(pos, st)
+                if (recState == 1 && (recVoice < 0 || recVoice == v.index) && patN < PAT) {
+                    recVoice = v.index
+                    patDt[patN] = recT; patPos[patN] = pos; patSt[patN] = st - base; patLen[patN] = len
+                    patAmp[patN] = amp; patPan[patN] = pan; patDir[patN] = dir; patN++
+                }
+            }
             // a little looseness in the timing keeps it alive; too much and it stutters
-            v.countdown += SRF / dens * (0.8f + rng.next() * 0.4f)
+            v.countdown += SRF / dens * (0.85f + rng.next() * 0.3f)
         }
         renderGrains(v.index, bl, br, n)
+    }
+
+    /** 8 / 4 held: the caught grains again, in the same rhythm, moved to this voice's note. */
+    private fun replay(v: V, d: FloatArray, base: Float, n: Int) {
+        val span = (regE - regS).toFloat()
+        val t0 = v.patT; val t1 = t0 + n
+        for (k in 0 until patN) {
+            val t = patDt[k]
+            if (!((t >= t0 && t < t1) || (t1 > patFrames && t < t1 - patFrames))) continue
+            val st = base + patSt[k]
+            val pan = patPan[k]; val amp = patAmp[k]
+            val at = (regS + patPos[k] * span).toDouble()
+            if (spawnGrain(v.index, d, at, semis(st).toDouble() * patDir[k], patLen[k], amp * (1 - pan) * 0.7f, amp * (1 + pan) * 0.7f, regS, regE, v(shape), v(tilt)))
+                grainEvents.push(patPos[k], st)
+        }
+        v.patT = t1 % patFrames
     }
 
     private fun moss(): FloatArray {
@@ -333,5 +529,6 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
         const val DRONE = 0x7FFF0001
         /** The intervals Pitch Spray may add (either way): unison, fourth, fifth, octave. */
         private val SPRAY = intArrayOf(0, 5, 7, 12)
+        private const val PAT = 96
     }
 }

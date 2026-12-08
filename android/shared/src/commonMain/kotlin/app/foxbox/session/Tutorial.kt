@@ -34,13 +34,13 @@ object Tutorial {
         Step("Steps",
             "Seq turns on the step sequencer: it plays single notes, one per step, never chords. Its rows are the notes of your key and scale, " +
                 "and the chord buttons play on their own over it. Latch keeps it going after you let go. " +
-                "Steps shows the grid: tap steps on and off (or drag along to draw them) and page through loops of up to 64 steps.", icon = "bumble"),
+                "While Seq is on its grid takes the strum pad's place: tap steps on and off (or drag along to draw them) and page through loops of up to 64 steps.", icon = "bumble"),
         Step("Drums and pads",
             "Hollows and Minds are drum machines: play their pads or build patterns in their grids. " +
                 "Pickup is a 16-pad sampler: load or record a sound into a pad, chop it across the pads, " +
-                "and write a pattern for each pad.", icon = "hollows"),
+                "and build beats in its Seq grid, a row for every pad.", icon = "hollows"),
         Step("Sound and presets",
-            "Sound opens the block in front: all of its knobs, and Presets with over 20 ready-made sounds for " +
+            "Sound Design opens the block in front: all of its knobs, and Presets with over 20 ready-made sounds for " +
                 "each instrument. Save your own sounds as presets too.", icon = "minds"),
         Step("Clips",
             "Under the block: choose the clip length, then ● records what you play " +

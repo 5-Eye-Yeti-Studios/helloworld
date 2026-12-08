@@ -144,6 +144,12 @@ object Audio {
         // daisy-chained clips play on a twin of their block, whose output goes through the flower
         transport.route = { c, e -> flowers.clipRoute[c.id] ?: e }
         transport.extraEngines = { flowers.twins.map { it.engine } }
+        // Leaves' Pitch Match: map each new sample's pitches on a quiet background thread
+        Thread({
+            while (true) {
+                try { Thread.sleep(400); Core.leaves.needsPitchMap()?.let { Core.leaves.mapPitches(it) } } catch (_: InterruptedException) { return@Thread } catch (_: Throwable) {}
+            }
+        }, "pitch-map").apply { isDaemon = true; priority = Thread.MIN_PRIORITY; start() }
     }
 
     private fun block(n: Int) {
@@ -227,6 +233,8 @@ object Audio {
             if (c < 0 || c >= 3 || chains[c] == null) continue
             val src = twin.src; val e = twin.engine
             val idx = engineIndex[src] ?: continue
+            // a block taken out of the studio takes its twins' sound with it
+            if (!keyLive[idx]) { e.allOff(); continue }
             e.mirror(src)
             twinL.fill(0f, 0, n); twinR.fill(0f, 0, n)
             e.render(twinL, twinR, n)

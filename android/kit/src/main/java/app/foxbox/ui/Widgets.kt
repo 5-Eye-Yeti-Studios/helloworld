@@ -39,6 +39,8 @@ class Btn(c: Context, var text: String, var accent: Int = Pal.ORANGE, private va
      * leading symbol ("● Record clip" → "●"); labels without one wrap onto two lines instead.
      */
     var short: String? = null
+    /** Each word on its own line, sized to the button (the Sound / Design buttons). */
+    var stacked = false; set(v) { field = v; requestLayout(); invalidate() }
     /** A width cap in dp (0 = none): a longer label wraps onto two lines. */
     var maxW = 0
     private fun shortForm(): String? = short ?: text.substringBefore(' ', "").takeIf { it.isNotEmpty() && it.length <= 2 && it.none { ch -> ch.isLetterOrDigit() } }
@@ -61,7 +63,7 @@ class Btn(c: Context, var text: String, var accent: Int = Pal.ORANGE, private va
 
     override fun onMeasure(w: Int, h: Int) {
         val iconW = if (icon != null) Px.dp(26) else 0
-        var want = maxOf(Px.dp(minW), (textP.measureText(text) + Px.dp(22)).toInt() + iconW)
+        var want = maxOf(Px.dp(minW), (textP.measureText(if (stacked) text.split(' ').maxBy { it.length } else text) + Px.dp(22)).toInt() + iconW)
         if (maxW > 0) want = minOf(want, Px.dp(maxW))
         setMeasuredDimension(resolveSize(want, w), resolveSize(Px.dp(40), h))
     }
@@ -99,6 +101,14 @@ class Btn(c: Context, var text: String, var accent: Int = Pal.ORANGE, private va
     /** The label, always whole: one line (down to 11sp), else its symbol, else two lines, else smaller still. */
     private fun drawLabel(c: Canvas, room: Float) {
         val cx = width / 2f; val cy = height / 2f
+        if (stacked && ' ' in text) {
+            val lines = text.split(' ')
+            textP.textSize = minOf(height * 0.6f / lines.size, Px.dp(15f))
+            while (lines.any { textP.measureText(it) > room } && textP.textSize > Px.dp(6f)) textP.textSize -= Px.dp(0.5f)
+            val lh = textP.textSize * 1.08f
+            lines.forEachIndexed { i, l -> c.textCentered(l, cx, cy + (i - (lines.size - 1) / 2f) * lh, textP) }
+            return
+        }
         // a symbol label (♫, ●, ■, ✕, ≡…) scales with the button, like an icon
         if (text.isNotEmpty() && text.length <= 3 && text.none { it.isLetterOrDigit() }) {
             textP.textSize = minOf(height * 0.55f, room * 0.9f).coerceAtLeast(Px.dp(10f))
