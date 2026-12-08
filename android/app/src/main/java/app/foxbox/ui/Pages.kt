@@ -24,12 +24,14 @@ class SquareBox(c: Context, child: View, private val scale: Float = 1f) : FrameL
     init { addView(child, LayoutParams(MATCH, MATCH)) }
     /** The page can make it smaller still (pixels), so what's beside it keeps room to play. */
     var maxSize = Int.MAX_VALUE
+    /** An XY pad keeps its picture square and adds its settings strips above and below. */
+    private val extra = if (child is XyPad) Px.dp(XyPad.STRIP_DP).toInt() * 2 else 0
     override fun onMeasure(w: Int, h: Int) {
         // a little smaller on narrow phones, leaving the strum pad room to play (scale shrinks it more, e.g. beside a drum grid)
         val wpx = resources.displayMetrics.widthPixels
         val share = (if (wpx / Px.density < 760f) 0.36f else 0.42f) * scale
-        val size = minOf(MeasureSpec.getSize(h), (wpx * share).toInt(), maxSize)
-        super.onMeasure(MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY))
+        val size = maxOf(1, minOf(MeasureSpec.getSize(h) - extra, (wpx * share).toInt(), maxSize))
+        super.onMeasure(MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(size + extra, MeasureSpec.EXACTLY))
     }
 }
 
@@ -403,7 +405,9 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
             val inner = (h - paddingTop - paddingBottom).toFloat()
             val wpx = resources.displayMetrics.widthPixels
             val share = wpx * (if (wpx / dp < 760f) 0.36f else 0.42f)
-            var xy = minOf(inner, share); var padsW = minOf(inner, share); var meter = 34 * dp
+            // with the sequencer up, the XY pad and meter step back so the steps get the room
+            val seqUp = mode == 1
+            var xy = minOf(inner, share * (if (seqUp) 0.62f else 1f)); var padsW = minOf(inner, share); var meter = if (seqUp) 0f else 34 * dp
             val fixed = paddingLeft + paddingRight + 10 * dp + COL_MIN * dp
             fun spare() = w - fixed - xy - padsW - meter
             if (spare() < 0) xy = maxOf(120 * dp, xy + spare())
@@ -420,7 +424,7 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
     companion object {
         private const val COL_MIN = 210f
         /** The switches' column beside the sequencer. */
-        private const val COL_SEQ = 170f
+        private const val COL_SEQ = 158f
         /** Pickup's palette: the grey console plate and the four row gems (bottom row first). */
         val PLATE = 0xFFC8C4CC.toInt(); val PLATE_D = 0xFF8C8794.toInt(); val WELL = 0xFF5A5664.toInt()
         val PAD = 0xFFDCD8E0.toInt(); val PAD_SEL = 0xFFEDE9F2.toInt(); val SHADOW = 0xFF34303C.toInt()

@@ -33,8 +33,33 @@ class XyPad(c: Context, private val themeId: String, private val pickAxis: (XySt
 
     init { animated = true }
 
+    /** The pad's picture sits between two dark strips (the TV's bezel) that hold its settings, off the glass. */
+    private val strip get() = Px.dp(STRIP_DP).toFloat()
+    private val padH get() = (height - 2 * strip).coerceAtLeast(1f)
+
     override fun paint(c: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat()
+        val w = width.toFloat(); val full = height.toFloat(); val st = strip; val h = padH
+        // the strips, then the settings in them: Y and Home/Stay above the pad, X below
+        c.fill(0f, 0f, w, st, Tv.BEZEL); c.fill(0f, full - st, w, full, Tv.BEZEL)
+        val pad0 = xy
+        val m0 = if (pad0.stay.on) "STAY" else "HOME"
+        val modeW = label.measureText(m0) + Px.dp(12f)
+        tag(c, m0, w - modeW - u, (st - Px.dp(20f)) / 2, modeTag)
+        tag(c, fit("Y ▾ ${pad0.yParam.name}  ${Glyph.waves(pad0.yParam.text())}", w - modeW - u * 3 - Px.dp(12f)), u, (st - Px.dp(20f)) / 2, yTag)
+        tag(c, fit("X ▾ ${pad0.xParam.name}  ${Glyph.waves(pad0.xParam.text())}", w - u * 2 - Px.dp(12f)), u, full - st + (st - Px.dp(20f)) / 2, xTag)
+        c.save(); c.translate(0f, st)
+        paintPad(c, w, h)
+        c.restore()
+    }
+    /** Shortens a label to fit `max` pixels, ending it with an ellipsis. */
+    private fun fit(s: String, max: Float): String {
+        if (label.measureText(s) <= max) return s
+        var t = s
+        while (t.length > 1 && label.measureText("$t…") > max) t = t.dropLast(1)
+        return "$t…"
+    }
+
+    private fun paintPad(c: Canvas, w: Float, h: Float) {
         val time = (System.nanoTime() - t0) / 1e9f
         val pad = xy
         val dx = if (pad.touching) pad.x else pad.restX()
@@ -64,10 +89,6 @@ class XyPad(c: Context, private val themeId: String, private val pickAxis: (XySt
             val hx = pad.homeX.value * w; val hy = (1 - pad.homeY.value) * h
             c.fill(hx - u * 2, hy, hx + u * 3, hy + u, Pal.alpha(Pal.CREAM, 0.7f)); c.fill(hx, hy - u * 2, hx + u, hy + u * 3, Pal.alpha(Pal.CREAM, 0.7f))
         }
-        tag(c, "Y ▾ ${pad.yParam.name}  ${Glyph.waves(pad.yParam.text())}", u * 3, u * 3, yTag)
-        tag(c, "X ▾ ${pad.xParam.name}  ${Glyph.waves(pad.xParam.text())}", u * 3, h - u * 3 - Px.dp(20f), xTag)
-        val m = if (pad.stay.on) "STAY" else "HOME"
-        tag(c, m, w - u * 3 - label.measureText(m) - Px.dp(12f), u * 3, modeTag)
     }
 
     // ---- the glass: shapes and shaders rebuilt when the pad changes size
@@ -107,6 +128,8 @@ class XyPad(c: Context, private val themeId: String, private val pickAxis: (XySt
                 val x = e.getX(i); val y = e.getY(i)
                 if (inBox(xTag, x, y)) { pickAxis(xy, true); return true }
                 if (inBox(yTag, x, y)) { pickAxis(xy, false); return true }
+                // a touch on a strip (not on a setting) does nothing: the pad is only the picture
+                if (y < strip && !inBox(modeTag, x, y) || y > height - strip) return true
                 if (inBox(modeTag, x, y)) {
                     val pad = xy
                     pad.stay.set(if (pad.stay.on) 0f else 1f)
@@ -115,7 +138,7 @@ class XyPad(c: Context, private val themeId: String, private val pickAxis: (XySt
                 }
                 val now = System.currentTimeMillis()
                 val pad = xy
-                val cx = (if (pad.touching) pad.x else pad.restX()) * width; val cy = (1 - (if (pad.touching) pad.y else pad.restY())) * height
+                val cx = (if (pad.touching) pad.x else pad.restX()) * width; val cy = strip + (1 - (if (pad.touching) pad.y else pad.restY())) * padH
                 if (now - lastTap < 320 && kotlin.math.hypot(x - cx, y - cy) < Px.dp(48f) && pad.stay.on) {
                     pad.setHome(); app.foxbox.Studio.message("Home set here"); app.foxbox.Studio.save(); lastTap = 0L; return true
                 }
@@ -135,8 +158,9 @@ class XyPad(c: Context, private val themeId: String, private val pickAxis: (XySt
     }
 
     private fun move(px: Float, py: Float) {
-        Studio.setXy(xy, (px / width).coerceIn(0f, 1f), (1 - py / height).coerceIn(0f, 1f), true)
-        theme.touch(px, py)
+        val y = py - strip
+        Studio.setXy(xy, (px / width).coerceIn(0f, 1f), (1 - y / padH).coerceIn(0f, 1f), true)
+        theme.touch(px, y.coerceIn(0f, padH))
     }
 
     private abstract inner class Theme {
@@ -193,7 +217,7 @@ class XyPad(c: Context, private val themeId: String, private val pickAxis: (XySt
         var lastTouch = 0f
         override fun touch(x: Float, y: Float) {
             val now = System.nanoTime() / 1e9f
-            if (now - lastTouch > 0.12f) { ripples += floatArrayOf(x / width, y / height, 0f, 0.8f); lastTouch = now }
+            if (now - lastTouch > 0.12f) { ripples += floatArrayOf(x / width, y / padH, 0f, 0.8f); lastTouch = now }
         }
         override fun draw(c: Canvas, w: Float, h: Float, t: Float, x: Float, y: Float) {
             val hz = h * 0.28f
@@ -534,5 +558,10 @@ class XyPad(c: Context, private val themeId: String, private val pickAxis: (XySt
             val bloom = if (Studio.auditioning) 1f else 0.35f
             c.flower(w / 2, h * 0.45f, 3.2f, bloom, f.variant, t, Studio.auditioning)
         }
+    }
+
+    companion object {
+        /** Height of each settings strip, above and below the pad (dp). */
+        const val STRIP_DP = 26f
     }
 }
