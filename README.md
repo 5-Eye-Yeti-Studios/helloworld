@@ -133,7 +133,7 @@ Every block has an **amp envelope** and a **filter with its own envelope**.
 | --- | --- | --- |
 | 🌬 **Gusts** | Virtual analog synth | 2 oscillators, sub, noise, LFO, glide, step sequencer |
 | 💧 **Reflections** | Sampler | Time stretch, start/end/loop/reverse, de-click ramps, step sequencer |
-| 🍃 **Leaves** | Granular synth | Position, spray, scan, grain size, density, Pitch Match, grain shape, motion, drone; **Lock**, **Glitch**, **8** and **4** under the XY pad |
+| 🍃 **Leaves** | Granular synth | Position, spray, scan, grain size, density, Pitch Match, grain shape, motion, drone, an optional oscillator (Gusts' waves) with its own envelope; **Lock**, **Glitch**, **8** and **4** under the XY pad |
 | 🍄 **Minds** | Generative drums | Generative 0–100%, density, swing, mutation, chaos, glitch, crush |
 | 🐝 **Bumble** | Mono bass synth in the spirit of the classic analog bass synths | See below |
 | 🛻 **Pickup** | 16-pad sampler with chops and banks | See below |

@@ -36,8 +36,8 @@ import kotlin.math.tanh
  * into any modulatable setting on either side, or the reverb send.
  */
 class Gusts : Engine("gusts", "Gusts") {
-    /** Saw, Square, Triangle, Sine (kept in their old places for saved sounds), then Super Saw. */
-    private val waves = listOf("Saw", "Square", "Triangle", "Sine", "Super Saw")
+    /** Super Saw first, then Saw, Square, Triangle, Sine (sounds saved before this order are moved over on load). */
+    private val waves = WAVES
 
     init { p.section("Binaural") }
     val binaural = p.toggle("binaural", "Binaural")
@@ -47,8 +47,8 @@ class Gusts : Engine("gusts", "Gusts") {
         private val sfx = if (index == 0) "" else "R"
         private val ns = if (index == 0) "" else " R"
         init { p.section("Oscillators$ns") }
-        val wave1 = p.choice("wave1$sfx", "Osc 1 Wave$ns", waves, 0)
-        val wave2 = p.choice("wave2$sfx", "Osc 2 Wave$ns", waves, 1)
+        val wave1 = p.choice("wave1$sfx", "Osc 1 Wave$ns", waves, 1)
+        val wave2 = p.choice("wave2$sfx", "Osc 2 Wave$ns", waves, 2)
         val oscMix = p.num("oscMix$sfx", "Osc Mix$ns", 0f, 1f, 0.35f, Fmt.PCT)
         val detune = p.num("detune$sfx", "Detune$ns", 0f, 50f, 9f, Fmt.CT)
         val sub = p.num("sub$sfx", "Sub Osc$ns", 0f, 1f, 0.3f, Fmt.PCT)
@@ -65,22 +65,22 @@ class Gusts : Engine("gusts", "Gusts") {
         val env = if (index == 0) EnvParams(p, cutoff = 2200f, res = 0.25f, envAmt = 0.45f, attack = 0.01f, decay = 0.45f, sustain = 0.6f, release = 0.6f)
             else EnvParams(p, cutoff = 2200f, res = 0.25f, envAmt = 0.45f, attack = 0.01f, decay = 0.45f, sustain = 0.6f, release = 0.6f, sfx = "R")
         init { p.section("Amp Envelope$ns") }
-        val ampAmt = p.num("ampAmt$sfx", "Amp Env Cord$ns", -1f, 1f, 0.5f)
+        val ampAmt = p.num("ampAmt$sfx", "Amp Envelope Push$ns", -1f, 1f, 0.5f)
 
         init { p.section("LFO 1$ns") }
         val lfoRate = p.num("lfoRate$sfx", "LFO Rate$ns", 0.05f, 14f, 4.5f, Fmt.HZ, exp = true)
         val lfoCut = p.num("lfoCut$sfx", "LFO > Cutoff$ns", 0f, 1f, 0.1f, Fmt.PCT)
-        val lfoAmt = p.num("lfoAmt$sfx", "LFO 1 Cord$ns", -1f, 1f, 0.5f)
+        val lfoAmt = p.num("lfoAmt$sfx", "LFO 1 Push$ns", -1f, 1f, 0.5f)
         init { p.section("LFO 2$ns") }
         val lfo2Rate = p.num("lfo2Rate$sfx", "LFO 2 Rate$ns", 0.02f, 20f, 0.8f, Fmt.HZ, exp = true)
         val lfo2Shape = p.choice("lfo2Shape$sfx", "LFO 2 Shape$ns", listOf("Sine", "Triangle", "Square", "Saw", "Random"), 0)
-        val lfo2Amt = p.num("lfo2Amt$sfx", "LFO 2 Cord$ns", -1f, 1f, 0.5f)
+        val lfo2Amt = p.num("lfo2Amt$sfx", "LFO 2 Push$ns", -1f, 1f, 0.5f)
         init { p.section("Mod Envelope$ns") }
         val mAttack = p.num("mAttack$sfx", "Mod Attack$ns", 0.001f, 5f, 0.3f, Fmt.SEC, exp = true)
         val mDecay = p.num("mDecay$sfx", "Mod Decay$ns", 0.01f, 6f, 0.8f, Fmt.SEC, exp = true)
         val mSustain = p.num("mSustain$sfx", "Mod Sustain$ns", 0f, 1f, 0.3f, Fmt.PCT)
         val mRelease = p.num("mRelease$sfx", "Mod Release$ns", 0.01f, 8f, 0.8f, Fmt.SEC, exp = true)
-        val mAmt = p.num("mAmt$sfx", "Mod Env Cord$ns", -1f, 1f, 0.5f)
+        val mAmt = p.num("mAmt$sfx", "Mod Envelope Push$ns", -1f, 1f, 0.5f)
         init { p.section("Delay$ns") }
         val delayMix = p.num("delayMix$sfx", "Delay Mix$ns", 0f, 1f, 0f, Fmt.PCT)
         val delayFb = p.num("delayFb$sfx", "Delay Feedback$ns", 0f, 0.95f, 0.35f, Fmt.PCT)
@@ -123,9 +123,11 @@ class Gusts : Engine("gusts", "Gusts") {
     fun cordsInto(id: String) = routes.indices.filter { routes[it] == id }
 
     override fun mirror(src: Engine) { super.mirror(src); if (src is Gusts) routes = src.routes }
-    override fun saveExtra(o: JSONObject) { super.saveExtra(o); o.put("cords", JSONArray(routes.map { it ?: "" })) }
+    override fun saveExtra(o: JSONObject) { super.saveExtra(o); o.put("cords", JSONArray(routes.map { it ?: "" })); o.put("waveOrder", 2) }
     override fun loadExtra(o: JSONObject?) {
         super.loadExtra(o)
+        // sounds saved when Super Saw was last on the dial: move each wave to its new place
+        if (o != null && o.optInt("waveOrder", 1) < 2) for (sd in sides) for (w in listOf(sd.wave1, sd.wave2)) w.set(oldWave(w.index).toFloat())
         val a = o?.optJSONArray("cords"); val r = arrayOfNulls<String>(8)
         if (a != null) for (k in 0 until minOf(8, a.length())) r[k] = a.getString(k).takeIf { it.isNotEmpty() && canPlug(it) }
         routes = r
@@ -280,7 +282,8 @@ class Gusts : Engine("gusts", "Gusts") {
                 val sd = sides[k]
                 val b0 = k * sd.targets.size
                 val out = sd.buf
-                val w1 = sd.wave1.index; val w2 = sd.wave2.index
+                // -1 is Super Saw; 0 saw, 1 square, 2 triangle, 3 sine
+                val w1 = sd.wave1.index - 1; val w2 = sd.wave2.index - 1
                 val warm = sd.character.index == 0
                 val gl = if (sd.glide.value > 0f) exp(-16f / (maxOf(0.001f, v(sd.glide)) * SRF * 0.3f)) else 0f
                 if (warm) sv.warmLp.set(7500f)
@@ -314,8 +317,8 @@ class Gusts : Engine("gusts", "Gusts") {
                     val d1 = (inc * dt).coerceIn(1e-6f, 0.5f); val d2 = (inc / dt).coerceIn(1e-6f, 0.5f)
                     var t1 = sv.ph1 + po; t1 -= floor(t1)
                     var t2 = sv.ph2 + po; t2 -= floor(t2)
-                    val a = if (w1 == 4) superSaw(sv.sup1, inc * dt, spread, po) else osc(w1, t1, d1)
-                    val b = if (w2 == 4) superSaw(sv.sup2, inc / dt, spread, po) else osc(w2, t2, d2)
+                    val a = if (w1 < 0) superSaw(sv.sup1, inc * dt, spread, po) else osc(w1, t1, d1)
+                    val b = if (w2 < 0) superSaw(sv.sup2, inc / dt, spread, po) else osc(w2, t2, d2)
                     sv.ph1 += d1; if (sv.ph1 >= 1f) sv.ph1 -= 1f
                     sv.ph2 += d2; if (sv.ph2 >= 1f) sv.ph2 -= 1f
                     var o = a * (1f - mix) + b * mix
@@ -381,6 +384,10 @@ class Gusts : Engine("gusts", "Gusts") {
     private fun softClip(x: Float): Float { val c = x.coerceIn(-3f, 3f); return c * (27f + c * c) / (27f + 9f * c * c) }
 
     companion object {
+        /** Every oscillator dial's waves, Super Saw first (Leaves' oscillator uses them too). */
+        val WAVES = listOf("Super Saw", "Saw", "Square", "Triangle", "Sine")
+        /** A wave saved in the old order (Saw, Square, Triangle, Sine, Super Saw) in the new one. */
+        fun oldWave(i: Int) = if (i >= 4) 0 else i + 1
         /** The most notes Gusts plays at once. */
         const val MAX_NOTES = 8
         // where each setting sits in a side's cord targets (see Side.targets)

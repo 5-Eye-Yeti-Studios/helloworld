@@ -44,6 +44,7 @@ import app.foxbox.ui.Px
 import app.foxbox.ui.StudioScreen
 import app.foxbox.ui.ClibbinsScreen
 import app.foxbox.ui.SnesDialog
+import app.foxbox.ui.Snes
 
 /** One activity, three screens: projects → studio ⇄ Clibbins. */
 class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui.FireHost {
@@ -778,7 +779,17 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
 
     override fun chooseXyTarget(xy: XyState, isX: Boolean) {
         val choice = if (isX) xy.xTarget else xy.yTarget
-        choose(if (isX) "X axis controls…" else "Y axis controls…", xy.targets.map { it.name }, choice.index) { i -> choice.set(i.toFloat()); Studio.save(); Studio.changed() }
+        val amt = if (isX) xy.amtX else xy.amtY
+        // how much the axis moves its setting, then what it controls
+        val d = SnesDialog(this, if (isX) "X axis controls…" else "Y axis controls…")
+        d.message("Amount: how far the pad moves the setting. All the way sweeps its whole range; less moves it that much either side of where its knob is set.")
+        d.view(android.widget.LinearLayout(this).apply {
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            addView(app.foxbox.ui.Knob(this@MainActivity, amt, Snes.YELLOW))
+        })
+        xy.targets.forEachIndexed { i, p -> d.item(p.name, Snes.accent(i), checked = i == choice.index) { choice.set(i.toFloat()); Studio.save(); Studio.changed() } }
+        d.key("Done", Snes.GREEN) { Studio.save(); Studio.changed() }
+        d.show()
     }
 
     override fun flowerMenu(f: Flower) {

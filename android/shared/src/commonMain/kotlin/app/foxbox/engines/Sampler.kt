@@ -145,6 +145,8 @@ abstract class SampleEngine(id: String, title: String, attack: Float, release: F
 
     protected abstract fun fill(v: SVoice, n: Int)
     protected open fun before(n: Int) {}
+    /** After the voice's filter and amp: anything else it adds straight to the output (Leaves' oscillator). */
+    protected open fun after(v: SVoice, l: FloatArray, r: FloatArray, n: Int, gain: Float) {}
     protected open fun filterMod(v: SVoice): Float = 0f
 
     override fun render(l: FloatArray, r: FloatArray, n: Int) {
@@ -163,6 +165,7 @@ abstract class SampleEngine(id: String, title: String, attack: Float, release: F
                 v.tail.stereo(bl[i], br[i])
                 l[i] += v.tail.outL * gain; r[i] += v.tail.outR * gain
             }
+            after(v, l, r, n, gain)
         }
         activeVoices = count
     }
@@ -289,6 +292,19 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
     private val shape = p.num("shape", "Shape", 0f, 1f, 0f, Fmt.PCT)
     private val tilt = p.num("tilt", "Tilt", -1f, 1f, 0f)
     private val revChance = p.num("revChance", "Reverse Chance", 0f, 1f, 0f, Fmt.PCT)
+    init { p.section("Oscillator") }
+    /** A plain synth oscillator under the grains (the same waves as Gusts), with its own envelope. */
+    private val oscOn = p.toggle("oscOn", "Oscillator")
+    private val oscWave = p.choice("oscWave", "Osc Wave", Gusts.WAVES, 1)
+    private val oscLevel = p.num("oscLevel", "Osc Level", 0f, 1f, 0.4f, Fmt.PCT)
+    private val oscOct = p.num("oscOct", "Osc Octave", -2f, 2f, 0f, step = 1f)
+    private val oscDetune = p.num("oscDetune", "Osc Detune", 0f, 50f, 8f, Fmt.CT)
+    private val oscTone = p.num("oscTone", "Osc Tone", 200f, 16000f, 5000f, Fmt.HZ, exp = true)
+    init { p.section("Osc Envelope") }
+    private val oAttack = p.num("oAttack", "Osc Attack", 0.001f, 5f, 0.02f, Fmt.SEC, exp = true)
+    private val oDecay = p.num("oDecay", "Osc Decay", 0.01f, 6f, 0.6f, Fmt.SEC, exp = true)
+    private val oSustain = p.num("oSustain", "Osc Sustain", 0f, 1f, 0.6f, Fmt.PCT)
+    private val oRelease = p.num("oRelease", "Osc Release", 0.01f, 8f, 0.8f, Fmt.SEC, exp = true)
     init { p.section("Motion") }
     private val drift = p.num("drift", "Drift", 0f, 1f, 0f, Fmt.PCT)
     private val wobble = p.num("wobble", "Density Wobble", 0f, 1f, 0f, Fmt.PCT)
@@ -349,6 +365,10 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
         val cand = IntArray(6); val candMidi = FloatArray(6); var nCand = 0
         var candNote = -1000f; var candMap: PitchMap? = null
         var patT = 0
+        // the oscillator
+        val oenv = app.foxbox.audio.Adsr(); val o = app.foxbox.audio.Osc(); val sup = Array(5) { app.foxbox.audio.Osc().apply { phase = it * 0.173f } }
+        val otone = app.foxbox.audio.Svf()
+        override val active get() = tail.active || oenv.active
     }
     override val pool = VoicePool(8) { V() }.also { p -> p.voices.forEachIndexed { i, v -> v.index = i } }
     private val rng = Rng(9)
@@ -369,6 +389,10 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
         v.countdown = 0f; v.patT = 0; v.candNote = -1000f
         v.driftPos = 0f; v.driftVel = 0f
         v.tail.start(env, xy)
+        if (oscOn.on) {
+            v.oenv.attack = v(oAttack); v.oenv.decay = v(oDecay); v.oenv.sustain = v(oSustain); v.oenv.release = v(oRelease)
+            v.oenv.gateOn()
+        } else v.oenv.kill()
         noted(note)
     }
 
@@ -393,6 +417,35 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
         val dv = pool.find(DRONE)
         val droning = drone.on && !isTwin
         if (droning && dv == null) noteOn(DRONE, droneNote, 0.6f) else if (!droning && dv != null) noteOff(DRONE)
+    }
+
+    override fun noteOff(key: Int) {
+        val v = pool.find(key) ?: return
+        v.tail.release(env, xy)
+        v.oenv.release = v(oRelease); v.oenv.gateOff()
+    }
+    override fun allOff() { super.allOff(); pool.voices.forEach { it.oenv.kill() } }
+
+    override fun after(v: SVoice, l: FloatArray, r: FloatArray, n: Int, gain: Float) {
+        v as V
+        if (!v.oenv.active) return
+        if (!oscOn.on) { v.oenv.gateOff() }
+        val f = mtof(v.note + v(oscOct) * 12f + v(tune) + v.bend + v(bendVib.first))
+        val inc = f / SRF
+        val w = oscWave.index
+        val spread = v(oscDetune) / 50f
+        val lev = v(oscLevel) * 0.35f * gain
+        v.otone.set(v(oscTone), 0.1f)
+        for (i in 0 until n) {
+            var x = if (w == 0) {
+                // Super Saw: five saws spread around the note
+                var s = 0f
+                for (j in 0 until 5) s += v.sup[j].next(0, inc * (1f + SUPER_SPREAD[j] * spread))
+                s * 0.42f
+            } else v.o.next(w - 1, inc)
+            x = v.otone.process(x) * v.oenv.next() * lev
+            l[i] += x; r[i] += x
+        }
     }
 
     /** The places in the sample whose pitch best matches `target` (a MIDI note), spread apart. */
@@ -530,5 +583,6 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
         /** The intervals Pitch Spray may add (either way): unison, fourth, fifth, octave. */
         private val SPRAY = intArrayOf(0, 5, 7, 12)
         private const val PAT = 96
+        private val SUPER_SPREAD = floatArrayOf(0f, -0.011f, 0.011f, -0.023f, 0.023f)
     }
 }
