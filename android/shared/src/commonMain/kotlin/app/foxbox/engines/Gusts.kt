@@ -136,6 +136,8 @@ class Gusts : Engine("gusts", "Gusts") {
     // ------------------------------------------------------------------ voices
     private inner class SV {
         var ph1 = 0f; var ph2 = 0f; var subPh = 0f; var ringPh = 0f
+        /** Live phase offset in turns, glided toward Phase (knob, XY and cords) so a move never clicks. */
+        var po = 0f
         val sup1 = FloatArray(SUPER); val sup2 = FloatArray(SUPER)
         val bp = Svf(); val tail = VoiceTail(); val menv = Adsr(); val warmLp = OnePole()
         var freq = 440f; var target = 440f
@@ -165,12 +167,12 @@ class Gusts : Engine("gusts", "Gusts") {
             if (!sv.on) { sv.tail.kill(); continue }
             sv.target = target
             sv.freq = if (sd.glide.value > 0f && lastFreq > 0f) lastFreq else target
-            // the Phase knob sets where every oscillator starts (in binaural, left against right). A voice that's
-            // still sounding keeps running: jumping its waveform mid-sound would click.
+            // oscillators restart from zero and Phase is applied as a live offset on top (in binaural, left
+            // against right). A voice that's still sounding keeps running: jumping its waveform would click.
             if (!sv.tail.active || sv.tail.amp.level < 0.002f) {
-                val ph = v(sd.phase) / 360f
-                sv.ph1 = ph; sv.ph2 = ph; sv.subPh = ph * 0.5f; sv.ringPh = 0f
-                for (j in 0 until SUPER) { sv.sup1[j] = (ph + j * 0.137f) % 1f; sv.sup2[j] = (ph + j * 0.291f) % 1f }
+                sv.ph1 = 0f; sv.ph2 = 0f; sv.subPh = 0f; sv.ringPh = 0f
+                for (j in 0 until SUPER) { sv.sup1[j] = (j * 0.137f) % 1f; sv.sup2[j] = (j * 0.291f) % 1f }
+                sv.po = v(sd.phase) / 360f
             }
             sv.tail.start(sd.env, xy)
             sv.menv.attack = v(sd.mAttack); sv.menv.decay = v(sd.mDecay); sv.menv.sustain = v(sd.mSustain); sv.menv.release = v(sd.mRelease)
@@ -287,7 +289,7 @@ class Gusts : Engine("gusts", "Gusts") {
                 val warm = sd.character.index == 0
                 val gl = if (sd.glide.value > 0f) exp(-16f / (maxOf(0.001f, v(sd.glide)) * SRF * 0.3f)) else 0f
                 if (warm) sv.warmLp.set(7500f)
-                var mix = 0f; var dt = 1f; var spread = 0f; var subL = 0f; var nz = 0f; var ringMix = 0f; var ringR = 1f; var po = 0f
+                var mix = 0f; var dt = 1f; var spread = 0f; var subL = 0f; var nz = 0f; var ringMix = 0f; var ringR = 1f; var poT = 0f; var po = sv.po
                 var lc = 0f; var lfoNow = 0f; var inc = 0f
                 for (i in 0 until n) {
                     if (i and 15 == 0) {
@@ -301,8 +303,8 @@ class Gusts : Engine("gusts", "Gusts") {
                         val nres = mv(sd.noiseRes, o, b0 + T_NOISERES)
                         nz = mv(sd.noise, o, b0 + T_NOISE) * (1f + nres * 3f)
                         ringMix = mv(sd.ringMix, o, b0 + T_RINGMIX); ringR = mv(sd.ringRatio, o, b0 + T_RINGRATIO)
-                        // a cord into Phase sweeps the oscillators' phase as it plays
-                        po = (mv(sd.phase, o, b0 + T_PHASE) - v(sd.phase)) / 360f
+                        // Phase (knob, XY pad or a cord) shifts the oscillators' phase live as it plays
+                        poT = mv(sd.phase, o, b0 + T_PHASE) / 360f
                         lc = v(sd.lfoCut); lfoNow = l1[k]
                         sv.freq = sv.target + (sv.freq - sv.target) * gl
                         if (warm) { sv.driftV = sv.driftV * 0.98f + rng.bi() * 0.02f; sv.drift = (sv.drift + sv.driftV * 0.02f).coerceIn(-1f, 1f) } else sv.drift = 0f
@@ -314,6 +316,11 @@ class Gusts : Engine("gusts", "Gusts") {
                         inc = sv.freq * semis(vo.bend + bend + sv.drift * 0.06f) * (1f + lfoNow * vib0) / SRF
                     }
                     sv.menv.next()
+                    // glide toward the target phase the short way round (359° to 1° is 2°, not 358°), over ~5 ms,
+                    // so a knob turn or XY jump bends the wave smoothly instead of stepping it
+                    var dp = poT - po; dp -= floor(dp + 0.5f); po += dp * PHASE_GLIDE
+                    // kept in 0..2 turns, not 0..1, so the sub (half the pitch) never jumps when it wraps
+                    po -= 2f * floor(po * 0.5f)
                     val d1 = (inc * dt).coerceIn(1e-6f, 0.5f); val d2 = (inc / dt).coerceIn(1e-6f, 0.5f)
                     var t1 = sv.ph1 + po; t1 -= floor(t1)
                     var t2 = sv.ph2 + po; t2 -= floor(t2)
@@ -333,6 +340,7 @@ class Gusts : Engine("gusts", "Gusts") {
                     x = if (warm) softClip(sv.warmLp.process(x) * 1.5f) * 0.75f else x
                     out[i] += sv.tail.process(x) * vo.vel * 0.32f * (1f + vo.pressure * 0.5f)
                 }
+                sv.po = po
             }
         }
         // each side's delay, then left / right (binaural) or the first side in the middle
@@ -392,6 +400,7 @@ class Gusts : Engine("gusts", "Gusts") {
         const val MAX_NOTES = 8
         // where each setting sits in a side's cord targets (see Side.targets)
         private const val T_OSCMIX = 0; private const val T_DETUNE = 1; private const val T_SUB = 2; private const val T_NOISE = 3
+        private const val PHASE_GLIDE = 0.004f
         private const val T_NOISERES = 4; private const val T_PHASE = 5; private const val T_RINGMIX = 6; private const val T_RINGRATIO = 7
         private const val T_CUTOFF = 8; private const val T_RES = 9; private const val T_ENVAMT = 10
         private const val T_DELAYMIX = 17; private const val T_DELAYFB = 18; private const val T_DELAYMS = 19; private const val T_DELAYTONE = 20
