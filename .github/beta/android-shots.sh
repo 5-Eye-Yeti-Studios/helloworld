@@ -44,8 +44,18 @@ start --es screen clibbins --es demo clips; shot 04c-clibbins-clips 6
 start --es screen studio --es page gusts --es demo clips; shot 04d-studio-clips 6
 start --es screen studio --es page gusts --es menu 1; shot 07a-menu 4
 start --es screen fireescape; shot 04b-fireescape 7
+# the newer Clip Launcher and Fire Escape: a flower's grow and bloom faders; the song laid out from scenes; the
+# mixer with lanes on flower buses, the flower boxes and Automate Flower; then a self-test of those features
+start --es screen clibbins --es demo clips --es select flower; shot 04e-clibbins-flower 6
+start --es screen fireescape --es demo song; shot 04f-fireescape-song 7
+start --es screen fireescape --es demo song --es mix 1; shot 04g-fireescape-mixer 7
+adb shell input swipe $(( W * 3 / 4 )) $(( H / 2 )) $(( W / 8 )) $(( H / 2 )) 400; shot 04h-fireescape-flowers 3
+start --es screen fireescape --es demo clips --es mix 1 --es selftest 1; sleep 16; shot 04i-fireescape-selftest 1
+adb logcat -d -s app.foxbox.selftest:E | grep -o '\(PASS\|FAIL\|START\|DONE\).*' | tee "$OUT/selftest.txt"
+grep FAIL "$OUT/selftest.txt" >> "$OUT/problems.txt"
+grep -q "DONE" "$OUT/selftest.txt" || echo "SELFTEST did not finish" >> "$OUT/problems.txt"
 start --es screen notebook; shot 05-notebook 6
-for t in 0 2 4 5 8 9 10 12; do start --es screen studio --es page gusts --es tutorial $t; shot 05t-tutorial-$t 5; done
+for t in 0 1 2 3 4 5 6 13 14 15 16 18; do start --es screen studio --es page gusts --es tutorial $t; shot 05t-tutorial-$t 5; done
 # Noodle Forge (each step) and the Noodler's settings
 start --es screen forge --es forge intro; shot 08a-forge-intro 6
 for st in ready count idea working result done fail; do

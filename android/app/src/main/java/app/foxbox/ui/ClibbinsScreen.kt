@@ -839,6 +839,8 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
     private val stone = FloatArray(4)
     private fun overStone() = curX in stone[0]..stone[2] && curY in stone[1]..stone[3]
     private var selected: String? = null
+    /** Screenshot runs only: pick an item as if it had been held and let go. */
+    fun selectForCheck(id: String) { selected = id; invalidate() }
     private var drag = 0 // 1 volume, 2 pan, 3 master
     private var chainFlower: String? = null
     private val chainPath = ArrayList<FloatArray>()

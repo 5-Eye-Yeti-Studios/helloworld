@@ -101,13 +101,18 @@ class AutoPoint(val tick: Int, val value: Float)
  * An immutable snapshot, rebuilt whenever the automation changes.
  */
 class FlowerAutoPlayer(private val lanes: Array<Lane>) {
-    class Lane(val set: (Float) -> Unit, val step: Boolean, val ticks: IntArray, val values: FloatArray)
+    class Lane(val set: (Float) -> Unit, val step: Boolean, val ticks: IntArray, val values: FloatArray) {
+        /** Where the last block was (audio thread): the next search starts here, so a long lane costs no more. */
+        var at = 0
+    }
     fun apply(t: Double) {
         for (l in lanes) {
             val n = l.ticks.size
             if (n == 0) continue
-            var i = 0
+            var i = l.at.coerceIn(0, n - 1)
+            if (l.ticks[i] > t) i = 0          // jumped back (a loop, a seek, a new pass)
             while (i + 1 < n && l.ticks[i + 1] <= t) i++
+            l.at = i
             val v = if (l.step || i + 1 >= n || t <= l.ticks[i]) l.values[i]
             else { val a = l.ticks[i]; val b = l.ticks[i + 1]; val k = ((t - a) / maxOf(1, b - a)).toFloat().coerceIn(0f, 1f); l.values[i] + (l.values[i + 1] - l.values[i]) * k }
             l.set(v)

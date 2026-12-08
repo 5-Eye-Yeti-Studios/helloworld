@@ -128,6 +128,22 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         if (a != null) Studio.makeChain(f.id, listOf(a.id), emptyList())
     }
 
+    /** Screenshot runs only: clips, two flowers, the scene twice in the Arranger, buses and automation. */
+    private fun seedSong() {
+        seedClips()
+        val p = Studio.project
+        if (p.flowers.size < 2) Studio.newFlower()
+        p.arrangement.load(null)
+        val ids = Studio.clibbinsClips.map { it.id }
+        FireEscape.addScene(ids); FireEscape.addScene(ids)
+        val fs = Studio.clibbinsFlowers
+        p.blocks.forEachIndexed { i, b -> p.arrangement.flowerBus[b] = fs[i % fs.size].id }
+        val bar = app.foxbox.seq.Ticks.BAR
+        p.arrangement.auto["${fs[0].id}/bloom"] = mutableListOf(app.foxbox.seq.AutoPoint(0, 0.2f), app.foxbox.seq.AutoPoint(bar, 0.9f))
+        p.arrangement.auto["${fs.last().id}/mute"] = mutableListOf(app.foxbox.seq.AutoPoint(0, 0f), app.foxbox.seq.AutoPoint(bar, 1f))
+        Studio.save()
+    }
+
     private fun openForCheck(): Boolean {
         val target = intent?.getStringExtra("screen") ?: return false
         val p = ProjectStore.list().firstOrNull { it.name == "Beta check" } ?: ProjectStore.create("Beta check")
@@ -145,9 +161,17 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 // `--es demo clips` (screenshot runs): two clips on Gusts and one on Minds, the first Gusts
                 // clip daisy-chained to the first flower, so the launcher and the chain can be checked
                 if (intent.getStringExtra("demo") == "clips") runCatching { seedClips() }
+                // `--es demo song`: those clips, a second flower, and the scene laid twice in the Arranger, each
+                // block lane on a flower bus, with a little flower automation (for the mixer's screenshots)
+                if (intent.getStringExtra("demo") == "song") runCatching { seedSong() }
                 studio = StudioScreen(this, this); showStudio()
                 if (target == "clibbins") showClibbins()
                 if (target == "fireescape") showFireEscape()
+                // `--es mix 1`: the Fire Escape's mixer; `--es selftest 1`: drive its newer features and log the results
+                if (target == "fireescape" && intent.getStringExtra("mix") != null) fireScreen?.openMixer()
+                if (target == "fireescape" && intent.getStringExtra("selftest") != null) main.postDelayed({ SelfTest.arranger() }, 1500)
+                // `--es select flower`: the first flower picked in the Clip Launcher (its grow and bloom faders show)
+                if (target == "clibbins" && intent.getStringExtra("select") == "flower") clibbinsView?.selectForCheck(Studio.clibbinsFlowers.first().id)
                 // `--es hold 2` (screenshot runs): hold that chord down so the strum pad shows its strings
                 intent.getStringExtra("hold")?.toIntOrNull()?.let { d -> main.postDelayed({ holdChord(window.decorView, d) }, 1500) }
                 // `--es tutorial 3` (screenshot runs): that page of the tour
@@ -242,11 +266,12 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         addTopKeys()
     }
 
+    private var clibbinsView: ClibbinsScreen? = null
     override fun showClibbins() {
         Studio.enterClibbins()
         screen = 2
         (studio?.parent as? android.view.ViewGroup)?.removeView(studio)
-        setContentView(ClibbinsScreen(this, this).apply { backToStudio = { showStudio() }; toArranger = { showFireEscape() } })
+        setContentView(ClibbinsScreen(this, this).apply { backToStudio = { showStudio() }; toArranger = { showFireEscape() } }.also { clibbinsView = it })
         addTopKeys()
     }
 

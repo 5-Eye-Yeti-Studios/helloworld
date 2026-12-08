@@ -173,6 +173,8 @@ class Gusts : Engine("gusts", "Gusts") {
         val bp = Svf(); val tail = VoiceTail(); val menv = Adsr(); val warmLp = OnePole()
         var freq = 440f; var target = 440f
         var drift = 0f; var driftV = 0f
+        /** DC blocker after the grit stage (its uneven curve leaves a little offset while a note plays). */
+        var dcX = 0f; var dcY = 0f
         var on = false
         fun active() = on && tail.active
     }
@@ -386,7 +388,11 @@ class Gusts : Engine("gusts", "Gusts") {
                     sv.bp.process(rng.bi())
                     var x = o * 0.5f + fastSin(sv.subPh + po * 0.5f) * subL + sv.bp.band * nz
                     // grit: driven through an off-centre curve (even harmonics, no DC at rest), with hiss that follows the wave
-                    if (grit > 0.001f) x = (softClip(x * gDrive + gBias) - gZero) * gOut + rng.bi() * abs(o) * grit * 0.03f
+                    if (grit > 0.001f) {
+                        val gx = (softClip(x * gDrive + gBias) - gZero) * gOut + rng.bi() * abs(o) * grit * 0.03f
+                        sv.dcY = gx - sv.dcX + 0.9985f * sv.dcY; sv.dcX = gx
+                        x = sv.dcY
+                    }
                     // Warm: rounded top and a soft drive into the filter; Cold: exact and clean
                     x = if (warm) softClip(sv.warmLp.process(x) * 1.5f) * 0.75f else x
                     out[i] += sv.tail.process(x) * vo.vel * 0.32f * (1f + vo.pressure * 0.5f)

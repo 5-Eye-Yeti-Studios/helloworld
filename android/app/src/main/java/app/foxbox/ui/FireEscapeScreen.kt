@@ -70,6 +70,9 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
     private val mixer = MixerView(c)
     private var mixing = false
 
+    /** The mixer, straight away (screenshot runs). */
+    fun openMixer() = showMixer(true)
+
     /** Swap the timeline for the mixer (or back). */
     private fun showMixer(on: Boolean) {
         mixing = on

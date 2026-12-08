@@ -255,7 +255,8 @@ object FireEscape {
             var at = 0
             while (at < len) { arr.items += ArrItem(lane = lane, ref = ref, start = start + at, length = minOf(l, len - at)); at += l }
         }
-        Studio.message("Scene laid at bar ${start / Ticks.BAR + 1} of the Arranger (${len / Ticks.BAR} bars)")
+        val bars = (len + Ticks.BAR - 1) / Ticks.BAR
+        Studio.message("Scene laid at bar ${start / Ticks.BAR + 1} of the Arranger ($bars bar${if (bars == 1) "" else "s"})")
         changed()
         return true
     }
@@ -307,6 +308,8 @@ object FireEscape {
         val last = pts.last()
         if (tick <= last.tick) { pts[pts.size - 1] = app.foxbox.seq.AutoPoint(last.tick, v); return }
         if (last.value == v) return
+        // a fader moving fast: one point every few ticks is plenty (keeps long songs light)
+        if (p != "mute" && p != "solo" && pts.size > 1 && tick - last.tick < 4) { pts[pts.size - 1] = app.foxbox.seq.AutoPoint(last.tick, v); return }
         // held still since the last move: hold there, then move (no slow glide across the gap)
         if (tick - last.tick > Ticks.STEP / 2) pts += app.foxbox.seq.AutoPoint(tick - 1, last.value)
         pts += app.foxbox.seq.AutoPoint(tick, v)
@@ -455,6 +458,7 @@ object FireEscape {
 
     /** Record every armed lane: blocks record what's played on them, audio tracks their input. Again to stop. */
     fun record() {
+        if (autoPass) return Studio.message("Stop the flower automation pass first")
         val busy = recording
         if (t.freeRec) Audio.post { t.recordFree(null, 0.0) }
         if (t.audioFree && t.audioRec != Transport.Rec.OFF) Studio.recordAudio(0.0)

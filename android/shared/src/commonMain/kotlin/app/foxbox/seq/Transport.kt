@@ -341,7 +341,8 @@ class Transport {
         for (i in players.indices) players[i].process(t0, t1)
         val arr = arrangement
         arr?.process(t0, t1)
-        if (arr != null && t0 >= 0) flowerAuto?.apply(t0)
+        // flower automation (during a count-in the flowers wait where the song starts)
+        if (arr != null) flowerAuto?.apply(maxOf(0.0, t0))
         // Each block takes the pan of the clips playing on it.
         for (i in engines.indices) { engines[i].panSum = 0f; engines[i].panCount = 0 }
         for (i in players.indices) { val p = players[i]; if (!p.clip.muted) { p.home.panSum += p.clip.pan; p.home.panCount++ } }

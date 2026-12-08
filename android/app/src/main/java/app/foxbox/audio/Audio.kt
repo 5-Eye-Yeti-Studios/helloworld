@@ -275,7 +275,10 @@ object Audio {
             val fx = laneFx[E + ch]
             if (!trackIdleNow[ch]) {
                 if (fx.active) fx.process(bl, br, n, keyFor(fx.compKey), keyFor(fx.bandKey), bpm, tk, mask) else fx.wraith.idle()
-                stripFx[ch].process(bl, br, n, revL, revR)
+                // its reverb send goes quiet with it (a muted bus, or another bus soloed)
+                val rc = rack.channelRoute[ch]
+                val hushed = if (rc in 0 until nb && chains[rc] != null) rack.busGain(rc) == 0f else direct == 0f
+                stripFx[ch].process(bl, br, n, if (hushed) null else revL, if (hushed) null else revR)
                 laneGate[E + ch].after(bl, br, n)
             } else if (!fx.active) fx.wraith.idle()
             val c = rack.channelRoute[ch]
