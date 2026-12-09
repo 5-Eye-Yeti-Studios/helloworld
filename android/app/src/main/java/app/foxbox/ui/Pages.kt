@@ -422,6 +422,19 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
     }
 
     companion object {
+        /**
+         * With its sequencer up, how much wider Pickup's step sequencer is than its XY pad on a page [w] pixels wide
+         * and [inner] high (Hollows lays out its grid and pad in the same proportion).
+         */
+        fun seqToXy(w: Int, inner: Float, wpx: Int): Float {
+            val dp = Px.density
+            val share = wpx * (if (wpx / dp < 760f) 0.36f else 0.42f)
+            var xy = minOf(inner, share * 0.62f); val padsW = minOf(inner, share)
+            val spare = w - 8 * dp - 10 * dp - COL_MIN * dp - xy - padsW
+            if (spare < 0) xy = maxOf(120 * dp, xy + spare)
+            val seq = w - 8 * dp - 10 * dp - COL_SEQ * dp - xy
+            return maxOf(1f, seq / xy)
+        }
         private const val COL_MIN = 210f
         /** The switches' column beside the sequencer. */
         private const val COL_SEQ = 158f

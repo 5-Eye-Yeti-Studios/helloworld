@@ -31,6 +31,13 @@ class XyState(private val params: Params, defaultX: String, defaultY: String, al
      */
     val amtX: Param
     val amtY: Param
+    /**
+     * For an axis on part of its range: the setting's 0..1 value at the middle of the pad, fixed when the axis was
+     * chosen or its amount set (-1 until then: the knob's value), so the pad keeps the same map before and after
+     * you let go and the dot stays where you left it, as on a full-range axis.
+     */
+    private val cenX: Param
+    private val cenY: Param
 
     init {
         params.section("XY Pad")
@@ -41,24 +48,31 @@ class XyState(private val params: Params, defaultX: String, defaultY: String, al
         homeY = params.num("xyHomeY", "Home Y", 0f, 1f, 0.5f)
         amtX = params.num("xyAmtX", "X Amount", 0.05f, 1f, 1f, Fmt.PCT)
         amtY = params.num("xyAmtY", "Y Amount", 0.05f, 1f, 1f, Fmt.PCT)
+        cenX = params.num("xyCenX", "X Centre", -1f, 1f, -1f)
+        cenY = params.num("xyCenY", "Y Centre", -1f, 1f, -1f)
     }
 
     private fun full(a: Param) = a.value >= 0.995f
+    private fun centre(p: Param, c: Param) = if (c.value < 0f) p.norm else c.value
     /** The setting's 0..1 position for pad position `s` on an axis with amount `a`. */
-    private fun mapped(p: Param, a: Param, s: Float) = if (full(a)) s else (p.norm + (s - 0.5f) * a.value).coerceIn(0f, 1f)
+    private fun mapped(p: Param, a: Param, c: Param, s: Float) = if (full(a)) s else (centre(p, c) + (s - 0.5f) * a.value).coerceIn(0f, 1f)
 
-    /** Finger lifted: keep the values (stay) or glide back home. */
-    fun release() {
-        if (stay.on) {
-            xParam.norm = mapped(xParam, amtX, x); yParam.norm = mapped(yParam, amtY, y)
-            // a part-range axis is centred on its knob again
-            if (!full(amtX)) x = 0.5f
-            if (!full(amtY)) y = 0.5f
-        } else {
-            x = homeX.value; y = homeY.value
-            if (full(amtX)) xParam.norm = x
-            if (full(amtY)) yParam.norm = y
+    /** A finger lands: a part-range axis fixes its centre (the knob's value) the first time, then keeps it. */
+    fun press() {
+        if (!touching) {
+            if (!full(amtX) && cenX.value < 0f) cenX.set(xParam.norm)
+            if (!full(amtY) && cenY.value < 0f) cenY.set(yParam.norm)
         }
+        touching = true
+    }
+
+    /** The axis's setting or amount changed: its range centres on where the setting is now. */
+    fun recentre() { cenX.set(-1f); cenY.set(-1f) }
+
+    /** Finger lifted: keep the values where the dot is left (stay), or glide back home. Same for any amount. */
+    fun release() {
+        if (!stay.on) { x = homeX.value; y = homeY.value }
+        xParam.norm = mapped(xParam, amtX, cenX, x); yParam.norm = mapped(yParam, amtY, cenY, y)
         touching = false
     }
 
@@ -85,14 +99,15 @@ class XyState(private val params: Params, defaultX: String, defaultY: String, al
     /** Effective value of a parameter, including the XY override. */
     fun v(p: Param): Float {
         if (!live) return p.value
-        if (p === xParam) return p.valueAt(mapped(p, amtX, sx))
-        if (p === yParam) return p.valueAt(mapped(p, amtY, sy))
+        if (p === xParam) return p.valueAt(mapped(p, amtX, cenX, sx))
+        if (p === yParam) return p.valueAt(mapped(p, amtY, cenY, sy))
         return p.value
     }
 
     /** Where the dot sits when nobody is touching the pad. */
-    fun restX() = if (full(amtX)) xParam.norm else 0.5f
-    fun restY() = if (full(amtY)) yParam.norm else 0.5f
+    fun restX() = rest(xParam, amtX, cenX)
+    fun restY() = rest(yParam, amtY, cenY)
+    private fun rest(p: Param, a: Param, c: Param) = if (full(a)) p.norm else (0.5f + (p.norm - centre(p, c)) / a.value).coerceIn(0f, 1f)
 
     private companion object {
         /** Per block (about 4 ms): reaches the finger in about 15 ms. */

@@ -142,7 +142,7 @@ class ChordButtons(c: Context) : PixelView(c) {
                 val d = (e.getY(i) / height * count).toInt().coerceIn(0, count - 1)
                 if (editing) { if (e.actionMasked == MotionEvent.ACTION_DOWN) ChordPaletteUi.editSlot(context as android.app.Activity, d); return true }
                 pressed[e.getPointerId(i)] = d
-                if (e.getX(i) < tabW) muted.add(d)   // the strings tab: strum pad up, chord silent
+                if (e.getX(i) < tabW) { muted.add(d); Studio.chordHeld(d) }   // the strings tab: strum pad up, chord silent
                 else { muted.remove(d); Studio.chordOn(d, keyBase(d), 0.55f + 0.4f * (e.getX(i) / width)) }
                 onHeld?.invoke(); invalidate()
             }

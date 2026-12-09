@@ -91,7 +91,7 @@ object IosAudio {
     fun setXy(id: String, x: Float, y: Float, touching: Boolean) {
         val xy = Core.engine(id).xy
         xy.x = x.coerceIn(0f, 1f); xy.y = y.coerceIn(0f, 1f)
-        if (touching) xy.touching = true else xy.release()
+        if (touching) xy.press() else xy.release()
     }
     fun xyX(id: String) = Core.engine(id).xy.let { if (it.touching) it.x else it.restX() }
     fun xyY(id: String) = Core.engine(id).xy.let { if (it.touching) it.y else it.yParam.norm }

@@ -182,6 +182,8 @@ class Gusts : Engine("gusts", "Gusts"), app.foxbox.audio.Patchable {
     private inner class NV : Voice() {
         val s = arrayOf(SV(), SV())
         val offs = FloatArray(targets.size)
+        /** The left voice's warm drift at each control step of this block: the right one follows it (see render). */
+        val driftAt = FloatArray(64)
         override val active get() = s[0].active() || s[1].active()
     }
     /** 8 notes at once (in Binaural each note is a left and a right voice: 16 voices). */
@@ -356,7 +358,11 @@ class Gusts : Engine("gusts", "Gusts"), app.foxbox.audio.Patchable {
                         gOut = (1f + grit * 0.3f) / gDrive
                         lc = v(sd.lfoCut); lfoNow = l1[k]
                         sv.freq = sv.target + (sv.freq - sv.target) * gl
-                        if (warm) { sv.driftV = sv.driftV * 0.98f + rng.bi() * 0.02f; sv.drift = (sv.drift + sv.driftV * 0.02f).coerceIn(-1f, 1f) } else sv.drift = 0f
+                        // Warm drift: in Binaural a note's two voices drift together, so the space between them is
+                        // only what Phase (and the other settings) put there, not two pitches wandering apart
+                        if (warm && k == 1 && vo.s[0].on && sides[0].character.index == 0) sv.drift = vo.driftAt[i shr 4]
+                        else if (warm) { sv.driftV = sv.driftV * 0.98f + rng.bi() * 0.02f; sv.drift = (sv.drift + sv.driftV * 0.02f).coerceIn(-1f, 1f) } else sv.drift = 0f
+                        if (k == 0) vo.driftAt[i shr 4] = sv.drift
                         val e = sd.env
                         sv.tail.updateRaw(mv(e.cutoff, o, b0 + T_CUTOFF), mv(e.res, o, b0 + T_RES), mv(e.envAmt, o, b0 + T_ENVAMT), v(e.keyTrack),
                             vo.note, vo.pressure * 1.5f + (vo.slide - 0.5f) * 3f + lfoNow * lc * 2f)

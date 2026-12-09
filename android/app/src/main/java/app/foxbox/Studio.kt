@@ -276,6 +276,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         Audio.leaves.droneNote = 48 + project.root
         NoteSeq.scale = scale; NoteSeq.root = project.root
         Audio.scaleMask = scale.steps.fold(0) { m, st -> m or (1 shl ((project.root + st) % 12)) }
+        Audio.bumble.chord(chord(0).notes)   // Bumble's Chord harmonics: the key's home chord until one is tapped
     }
 
     // ------------------------------------------------------------------ playing notes
@@ -287,7 +288,11 @@ object Studio : Transport.Listener, MidiInput.Sink {
     fun noteOff(e: Engine, key: Int) = Audio.post { e.noteOff(key); t.recNoteOff(e, key) }
     fun expr(e: Engine, key: Int, kind: Int, v: Float) = Audio.post { e.expr(key, kind, v) }
 
+    /** A chord was tapped (or its strings held): whichever block it plays, Bumble's Chord harmonics follow it. */
+    fun chordHeld(degree: Int) = Audio.bumble.chord(chord(degree).notes)
+
     fun chordOn(degree: Int, keyBase: Int, vel: Float = 0.8f) {
+        chordHeld(degree)
         val e = target
         // The chord buttons only play: a running step sequence keeps to the chord set in its own top row.
         if (e === Audio.bumble) { noteOn(e, keyBase, chord(degree).notes.first(), vel); return }
@@ -297,7 +302,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
 
     fun setXy(xy: XyState, x: Float, y: Float, touching: Boolean) {
         xy.x = x; xy.y = y
-        if (touching) xy.touching = true else { xy.release(); save() }
+        if (touching) xy.press() else { xy.release(); save() }
     }
     /** The XY pad shown on the current page. */
     val pad: XyState get() = if (page == FLOWERS) (flower ?: project.flowers.first()).xy else current.xy

@@ -62,7 +62,7 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
     private val lenStep = pages.lengthStepper(c, { h.setLength(it) }) { refreshSteps() }.apply { face = HollowsLook.WHITE }
     private val barStep = pages.barStepper(c) { refreshSteps() }.apply { face = HollowsLook.WHITE }
 
-    private val xyBox = SquareBox(c, XyPad(c, "hollows") { xy, isX -> host?.chooseXyTarget(xy, isX) }, XY_SHARE)
+    private val xyBox = SquareBox(c, XyPad(c, "hollows") { xy, isX -> host?.chooseXyTarget(xy, isX) })
     private val vu = VuMeter(c, "hollows")
     private var sidePanel: android.view.View? = null
     private fun Btn.white() = apply { face = HollowsLook.WHITE }
@@ -112,28 +112,27 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
 
 
     /**
-     * Keeps the step grid wide enough to see and tap (names plus 16 steps): on narrow screens the XY pad
-     * gives way first, then the side panel, then the level meter.
+     * The step grid and XY pad share the room in the same proportion as Pickup's sequencer and pad; on narrow
+     * screens the level meter, then the side panel, give way so the grid stays wide enough to tap.
      */
     override fun onMeasure(wSpec: Int, hSpec: Int) {
         val w = MeasureSpec.getSize(wSpec); val hgt = MeasureSpec.getSize(hSpec)
         if (w > 0 && hgt > 0) {
             val dp = Px.density
             val wpx = resources.displayMetrics.widthPixels
-            var xy = minOf(hgt.toFloat(), wpx * (if (wpx / dp < 760f) 0.36f else 0.42f) * XY_SHARE)
+            val ratio = PickupPage.seqToXy(w, hgt - Px.dp(XyPad.STRIP_DP) * 2f, wpx)
             var side = 214 * dp; var meter = 32 * dp
-            fun spare() = w - GRID_MIN * dp - xy - side - meter
-            if (spare() < 0) xy = maxOf(80 * dp, xy + spare())
-            if (spare() < 0) meter = 0f
-            if (spare() < 0) side = maxOf(184 * dp, side + spare())
-            xyBox.maxSize = xy.toInt()
+            val gaps = paddingLeft + paddingRight + 8 * dp
+            fun avail() = w - gaps - side - meter
+            if (avail() / (1 + ratio) * ratio < GRID_MIN * dp) meter = 0f
+            if (avail() / (1 + ratio) * ratio < GRID_MIN * dp) side = maxOf(184 * dp, w - gaps - meter - GRID_MIN * dp * (1 + ratio) / ratio)
+            xyBox.maxSize = maxOf(80 * dp, avail() / (1 + ratio)).toInt()
             vu.visibility = if (meter > 0f) VISIBLE else GONE
             sidePanel?.layoutParams?.let { if (it.width != side.toInt()) it.width = side.toInt() }
         }
         super.onMeasure(wSpec, hSpec)
     }
-    /** The grid gets at least this much (dp) so its steps are easy to hit: the rest of the page gives way first. */
-    private companion object { const val GRID_MIN = 520f; const val XY_SHARE = 0.38f }
+    private companion object { const val GRID_MIN = 360f }
 
     private fun refresh() {
         latchBtn.on = h.latch.on; latchBtn.invalidate()
