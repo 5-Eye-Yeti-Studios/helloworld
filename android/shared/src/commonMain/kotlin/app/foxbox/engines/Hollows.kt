@@ -190,7 +190,7 @@ class Hollows : Engine("hollows", "Hollows") {
         /** The settings in groups: what strikes it, the body, how it rings, and where it's heard. */
         val groups: List<Pair<String, List<Param>>> get() = listOf(
             "Strike" to listOf(stick, hard, pos, variation, velSens, alt),
-            "Body" to listOf(note, ch, reso, resoTune, shell, complexity, thick, cast),
+            "Body" to listOf(model, note, ch, reso, resoTune, shell, complexity, thick, cast),
             "Ring" to listOf(decay, bright, muffle, drop, wash, link, open, sympathy, choke),
             "Tone A" to toneA.all,
             "Tone B" to toneB.all,
@@ -214,7 +214,7 @@ class Hollows : Engine("hollows", "Hollows") {
         val velSens = num("velSens", "Velocity Feel", 0f, 1f, 0.75f)
         val alt = p.choice("s${i}alt", "Second Hit", ALTS, 0)
         p.section("$n · Body")
-        val model = p.choice("s${i}model", "Model", MODELS, r.model)
+        val model = p.choice("s${i}model", "Body", MODELS, r.model)
         val note = num("note", "Pitch / Size", 24f, 108f, r.note, Fmt.NOTE, step = 1f)
         val ch = num("ch", "Character", 0f, 1f, r.ch)
         val reso = num("reso", "Resonant Head", 0f, 1f, 0.5f)
@@ -261,8 +261,9 @@ class Hollows : Engine("hollows", "Hollows") {
         Slot(model, note, decay, bright, hard, pos, drop, ch, level, pan, stick, alt, muffle, variation, reso, resoTune, shell, complexity, thick, cast, wash, link, open, sympathy, width, mic,
             velSens, toneA, toneB, bodyLvl, into, grit, crush, choke)
     }
-    /** The names shown for the eight (the recipe each started from, or renamed). */
-    val names = Array(SLOTS) { KITS[0].second[it] }
+    /** The names shown for the eight: numbered until you name them (you decide what each one is). */
+    val names = Array(SLOTS) { defaultName(it) }
+    fun defaultName(i: Int) = "Sound ${i + 1}"
     // ------------------------------------------------------------------ effects (on the whole kit, for the XY pad)
     init { p.section("Effects") }
     /** Left of centre a low-pass closes down; right of centre a high-pass thins it out; centre is off. */
@@ -391,9 +392,26 @@ class Hollows : Engine("hollows", "Hollows") {
         s.pos.set(r.pos); s.drop.set(r.drop); s.ch.set(r.ch); s.level.set(r.level)
         if (r.model == 6) { s.complexity.set(56f); s.width.set(0.6f) }
         r.more.forEach { (k, v) -> p.all["s$slot$k"]?.set(v) }
-        names[slot] = r.name
     }
-    fun applyKit(k: Int) { KITS[k].second.forEachIndexed { i, n -> applyRecipe(i, recipe(n)) } }
+    /** A kit sets all eight sounds; their names go back to numbers, since they're new sounds. */
+    fun applyKit(k: Int) { KITS[k].second.forEachIndexed { i, n -> applyRecipe(i, recipe(n)); names[i] = defaultName(i) } }
+
+    /** One sound's settings and name, to keep in your library or share as a file. */
+    fun soundJson(slot: Int): JSONObject {
+        val pre = "s$slot"
+        val v = JSONObject()
+        for (q in slots[slot].all) v.put(q.id.removePrefix(pre), q.value.toDouble())
+        return JSONObject().put("type", "hollows-sound").put("version", 1).put("name", names[slot]).put("params", v)
+    }
+    /** Puts a saved sound onto a slot: settings it doesn't mention start from their defaults. Returns its name. */
+    fun loadSound(slot: Int, o: JSONObject): String {
+        val v = o.optJSONObject("params") ?: throw IllegalArgumentException("that isn't a Hollows sound")
+        val pre = "s$slot"
+        for (q in slots[slot].all) { val k = q.id.removePrefix(pre); q.set(if (v.has(k)) v.getDouble(k).toFloat() else q.def) }
+        val n = o.optString("name", "").trim().take(14).ifEmpty { defaultName(slot) }
+        names[slot] = n
+        return n
+    }
     /** Copies every setting of one instrument (and its name) onto another. */
     fun copySlot(from: Int, to: Int) {
         if (from == to) return
@@ -1054,6 +1072,7 @@ class Hollows : Engine("hollows", "Hollows") {
         }
         val b = o?.optJSONArray("alt")
         if (b != null) for (v in 0 until min(b.length(), SLOTS)) { val row = b.getJSONArray(v); for (s in 0 until min(row.length(), STEPS)) alt[v][s] = row.getBoolean(s) }
-        o?.optJSONArray("names")?.let { nm -> for (i in 0 until min(nm.length(), SLOTS)) names[i] = nm.getString(i) }
+        // names that were only a factory recipe's go back to numbers: what a sound is, is yours to say
+        o?.optJSONArray("names")?.let { nm -> for (i in 0 until min(nm.length(), SLOTS)) names[i] = nm.getString(i).let { n -> if (RECIPES.any { it.name == n }) defaultName(i) else n } }
     }
 }

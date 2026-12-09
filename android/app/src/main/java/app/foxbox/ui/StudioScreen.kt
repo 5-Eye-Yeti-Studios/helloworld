@@ -42,6 +42,8 @@ interface Host {
     fun presetMenu(engineId: String)
     /** Bumble's imported wavetables: import a WAV into a slot, or clear one. */
     fun wavetableMenu()
+    /** Hollows: your library of sounds for sound [slot] (save, import, load, export, delete); [after] when one is loaded. */
+    fun hollowsSounds(slot: Int, after: () -> Unit)
     /** Pickup sample banks: load, save, import, share. */
     fun bankMenu()
     /** Chop a Pickup pad's sound across the pads. */

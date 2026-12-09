@@ -16,8 +16,16 @@ class XyState(private val params: Params, defaultX: String, defaultY: String, al
     @Volatile private var live = false
 
     /** What the pad can play: any setting that isn't a choice (or only those an engine allows). */
-    val targets: List<Param> = params.all.values.filter { !it.isChoice && allow(it) }
-    private fun idx(id: String) = targets.indexOfFirst { it.id == id }.coerceAtLeast(0)
+    val targets: List<Param> = params.all.values.filter { !it.isChoice && allow(it) }.let { all ->
+        // settings added later go to the end, so a pad's choice saved in an older project still points at the same one
+        all.filter { it.id !in LATE } + all.filter { it.id in LATE }
+    }
+    /**
+     * Whether the pad's menu offers a target: not a sequencer's length (Steps), which isn't a sound to play.
+     * (It stays in [targets] so the choices saved in older projects keep pointing at the same settings.)
+     */
+    fun offers(p: Param) = p.id !in NOT_OFFERED
+        private fun idx(id: String) = targets.indexOfFirst { it.id == id }.coerceAtLeast(0)
 
     val xTarget: Param
     val yTarget: Param
@@ -110,6 +118,9 @@ class XyState(private val params: Params, defaultX: String, defaultY: String, al
     private fun rest(p: Param, a: Param, c: Param) = if (full(a)) p.norm else (0.5f + (p.norm - centre(p, c)) / a.value).coerceIn(0f, 1f)
 
     private companion object {
+        val NOT_OFFERED = setOf("seqSteps", "padSteps", "steps")
+        /** Settings added after the XY pad's list was first saved in projects (kept at the end of [targets]). */
+        val LATE = setOf("osc1Semi", "osc2Semi", "osc1SemiR", "osc2SemiR", "oscSemi")
         /** Per block (about 4 ms): reaches the finger in about 15 ms. */
         const val GLIDE = 0.25f
     }

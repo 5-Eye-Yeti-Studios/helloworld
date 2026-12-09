@@ -52,6 +52,8 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
 
     init { p.section("Oscillator 1") }
     private val t1 = p.choice("t1", "Osc 1 Table", tables, 0)
+    /** Osc 1's own pitch in whole steps (semitones), on top of the note (the sub stays with the note). */
+    private val semi1 = p.num("osc1Semi", "Osc 1 Semitones", -24f, 24f, 0f, Fmt.ST, step = 1f)
     private val pos1 = p.num("pos1", "Osc 1 Position", 0f, 1f, 0.67f, Fmt.PCT)
     /** Bends the cycle's timing (0.5 = straight): on a square it's pulse width, on anything else a new tone. */
     private val warp = p.num("pw1", "Warp", 0.05f, 0.95f, 0.5f, Fmt.PCT)
@@ -291,6 +293,7 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
             lph2 += mv(lfo2Rate, offs[T_LFO2]) / SRF * step; if (lph2 >= 1f) { lph2 -= 1f; lfo2Hold = rng.bi() }
             val p1 = mv(pos1, offs[T_POS1]); val p2 = mv(pos2, offs[T_POS2])
             val wp = mv(warp, offs[T_WARP])
+            val o1ratio = semis(v(semi1))
             val o2ratio = semis(v(semi2) + mv(fine2, offs[T_FINE2]) / 100f)
             val lv1 = mv(l1, offs[T_L1]); val lv2 = mv(l2, offs[T_L2]); val ls = mv(subL, offs[T_SUB]); val ln = mv(noiseL, offs[T_NOISE]); val lr = mv(ringL, offs[T_RING])
             val h = mv(harm, offs[T_HARM]); val hd = mv(harmDrive, offs[T_HDRIVE]); val hf = mv(harmFocus, offs[T_HFOCUS])
@@ -314,12 +317,13 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
             val dt1c = (f0 / SRF).coerceIn(1e-6f, 0.45f)
             // a warped cycle runs faster in its short half: read the copy with fewer harmonics so it can't alias
             val squeeze = 0.5f / minOf(wp, 1f - wp)
-            val lev1 = Wavetables.levelFor(dt1c * squeeze); val lev2 = Wavetables.levelFor(dt1c * o2ratio * squeeze)
+            val lev1 = Wavetables.levelFor(dt1c * o1ratio * squeeze); val lev2 = Wavetables.levelFor(dt1c * o2ratio * squeeze)
             val focusA = 1f - exp(-TAU * minOf(f0 * 1.6f, SRF * 0.4f) / SRF)
             for (j in i until end) {
                 freq = target + (freq - target) * gl
                 val f = freq * semis(bend + menv.level * mPitch) * (1f + lfo1 * l1p + sin(TAU * lph1 * 0.9f) * vib)
-                val dt1 = (f / SRF).coerceIn(1e-6f, 0.45f)
+                val dtN = (f / SRF).coerceIn(1e-6f, 0.45f)
+                val dt1 = (f * o1ratio / SRF).coerceIn(1e-6f, 0.45f)
                 val dt2 = (f * o2ratio / SRF).coerceIn(1e-6f, 0.45f)
                 menv.next(); fenv.next()
                 val o1 = tab1.read(lev1, p1, warped(ph1, wp))
@@ -327,14 +331,14 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
                 ph1 += dt1
                 if (ph1 >= 1f) { ph1 -= 1f; if (syncOn) ph2 = ph1 * (dt2 / dt1) }
                 ph2 += dt2; if (ph2 >= 1f) ph2 -= 1f
-                phSub += dt1 * subDiv; if (phSub >= 1f) phSub -= 1f
+                phSub += dtN * subDiv; if (phSub >= 1f) phSub -= 1f
                 val sub = when (sw) { 0 -> sin(TAU * phSub); 1 -> if (phSub < 0.5f) 1f else -1f; else -> if (phSub < 0.2f) 1f else -0.25f }
                 var x = o1 * lv1 + o2 * lv2 + sub * ls * 0.8f + rng.bi() * ln * 0.5f + o1 * o2 * lr
                 // Harmonics: overtones grown from the note (its fundamental, or as much of the wave as Focus lets in)
                 focusZ += focusA * (x - focusZ)
-                if (!after && h > 0.001f) x = harmonics(x, h, hDr, hf) + chordTones(x, h * hc, hDr, dt1)
+                if (!after && h > 0.001f) x = harmonics(x, h, hDr, hf) + chordTones(x, h * hc, hDr, dtN)
                 var y = filter(type, x, res)
-                if (after && h > 0.001f) y = harmonics(y, h, hDr, hf) + chordTones(y, h * hc, hDr, dt1)
+                if (after && h > 0.001f) y = harmonics(y, h, hDr, hf) + chordTones(y, h * hc, hDr, dtN)
                 val out = y * amp.next() * vel * (0.5f + acc * 0.3f) * LEVEL
                 l[j] += out; r[j] += out
             }

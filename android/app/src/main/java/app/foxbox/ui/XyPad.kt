@@ -217,10 +217,11 @@ class XyPad(c: Context, private val themeId: String, private val pickAxis: (XySt
         var lastTouch = 0f
         override fun touch(x: Float, y: Float) {
             val now = System.nanoTime() / 1e9f
-            if (now - lastTouch > 0.12f) { ripples += floatArrayOf(x / width, y / padH, 0f, 0.8f); lastTouch = now }
+            // a touch in the sky drops its ripple onto the water just below: ripples only ever form on the pond
+            if (now - lastTouch > 0.12f) { ripples += floatArrayOf(x / width, maxOf(y / padH, HORIZON + 0.04f), 0f, 0.8f); lastTouch = now }
         }
         override fun draw(c: Canvas, w: Float, h: Float, t: Float, x: Float, y: Float) {
-            val hz = h * 0.28f
+            val hz = h * HORIZON
             c.bands(0f, 0f, w, hz, intArrayOf(Pal.CREAM, 0xFFF7E7C9.toInt(), 0xFFF2CFA2.toInt(), Pal.ORANGE_L))
             c.bands(0f, hz, w, h, intArrayOf(Pal.AQUA, 0xFF37AAA1.toInt(), 0xFF2F9A93.toInt(), 0xFF28857F.toInt(), Pal.AQUA_D))
             if (pulse()) ripples += floatArrayOf(0.2f + Random.nextFloat() * 0.6f, 0.45f + Random.nextFloat() * 0.4f, 0f, 1f)
@@ -238,7 +239,11 @@ class XyPad(c: Context, private val themeId: String, private val pickAxis: (XySt
                     if (a <= 0f) continue
                     val rx = a * w * 0.25f * r[3]; val ry = rx * 0.3f
                     val n = (rx / Px.u).toInt().coerceIn(8, 80)
-                    for (i in 0 until n) { val ang = i * 6.283f / n; c.dot(r[0] * w + cos(ang) * rx, r[1] * h + sin(ang) * ry, if (ring == 0) Pal.CREAM else Pal.AQUA_L) }
+                    for (i in 0 until n) {
+                        val ang = i * 6.283f / n; val py = r[1] * h + sin(ang) * ry
+                        if (py < hz + Px.u) continue   // the far side of a ring meets the shore: never drawn on the sky
+                        c.dot(r[0] * w + cos(ang) * rx, py, if (ring == 0) Pal.CREAM else Pal.AQUA_L)
+                    }
                 }
             }
             val sway = (x - 0.5f) * 10f
@@ -251,6 +256,8 @@ class XyPad(c: Context, private val themeId: String, private val pickAxis: (XySt
             }
         }
         override fun marker(c: Canvas, x: Float, y: Float, t: Float) = c.spriteCentered(Sprites.drop, x, y, Px.u * 1.5f)
+        /** Where the sky meets the water, as a share of the picture's height. */
+        val HORIZON = 0.28f
     }
 
     // ------------------------------------------------------------------ Leaves: a branching tree

@@ -54,7 +54,7 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
     private val padsBtn = Btn(c, "Pads", Y).white()
     private val secondBtn = Btn(c, "2nd hit", Y).white()
     private val recBtn = Btn(c, "● Rec", Y).white()
-    private val panel = Panel(c, "Instrument", accent = Y)
+    private val panel = Panel(c, "Sound", accent = Y)
     private val latchBtn = Btn(c, "Latch", Y).white()
     /** Sequencer on/off, as on Minds: off, the pattern stays but doesn't play (the pads still do). */
     private val onBtn = Btn(c, "Sequencer", Y, 120).white()
@@ -184,27 +184,12 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
     /** Switch the sound-design window to another instrument. */
     private fun chooseInstrument(then: () -> Unit) {
         val a = act() ?: return
-        SnesDialog.choose(a, "Which instrument?", (0 until Hollows.SLOTS).map { "${it + 1}. ${h.names[it]} (${Hollows.MODELS[h.slots[it].model.index].lowercase()})" }, selected) { i ->
+        SnesDialog.choose(a, "Which sound?", (0 until Hollows.SLOTS).map { "${it + 1}. ${h.names[it]}" }, selected) { i ->
             selected = i; builtFor = -1; refresh(); then()
         }
     }
 
     private fun act() = context as? android.app.Activity
-
-    private fun pickModel() {
-        val a = act() ?: return
-        val sl = h.slots[selected]
-        SnesDialog.choose(a, "What is ${h.names[selected]}?", Hollows.MODELS.mapIndexed { i, m -> "$m — " + Hollows.CHARACTER[i].substringBefore(":").lowercase() }, sl.model.index) { m ->
-            sl.model.set(m.toFloat()); Studio.save(); builtFor = -1; refresh(); hit(selected); soundPopup()
-        }
-    }
-
-    private fun pickRecipe() {
-        val a = act() ?: return
-        SnesDialog.choose(a, "Make instrument ${selected + 1} a…", Hollows.RECIPES.map { "${it.name} (${Hollows.MODELS[it.model].lowercase()})" }) { i ->
-            h.applyRecipe(selected, Hollows.RECIPES[i]); Studio.save(); builtFor = -1; refresh(); hit(selected); soundPopup()
-        }
-    }
 
     /**
      * The chosen instrument's settings in groups (what strikes it, its body, how it rings, its tones, the
@@ -214,8 +199,8 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
         val a = act() ?: return
         val d = SnesDialog(a, "Hollows · ${h.names[selected]}", wide = 0.94f)
         val sl = h.slots[selected]
-        d.message("${Hollows.MODELS[sl.model.index]}. Character: ${Hollows.CHARACTER[sl.model.index]} " +
-            "Every hit lands on what's still ringing, so a ride played fast builds up a wash and the next hit sounds different.")
+        d.message("Body sets what's struck (tap it to change). Every hit lands on what's still ringing, so a sound played fast builds up a wash and the next hit sounds different. " +
+            "Name it whatever you like with Rename, and keep it with Sounds….")
         sl.groups.forEachIndexed { gi, (name, ps) ->
             val flow = Flow(context)
             ps.forEachIndexed { k, p -> flow.addView(Knob(context, p, Snes.accent(gi * 2 + k))) }
@@ -227,11 +212,10 @@ class HollowsPage(c: Context, private val host: Host? = null) : LinearLayout(c) 
             box.addView(flow, lp(MATCH, WRAP))
             d.view(box)
         }
-        d.key("Instrument ▾", Snes.YELLOW) { chooseInstrument { soundPopup() } }
+        d.key("Sound ▾", Snes.YELLOW) { chooseInstrument { soundPopup() } }
         d.key("Hit it", Snes.YELLOW, close = false) { hit(selected) }
         d.key("2nd hit", Snes.accent(4), close = false) { hit(selected, alt = true) }
-        d.key("Is a…", Snes.accent(3)) { pickModel() }
-        d.key("Make it a…", Snes.accent(2)) { pickRecipe() }
+        d.key("Sounds…", Snes.accent(3)) { host?.hollowsSounds(selected) { builtFor = -1; refresh(); hit(selected); soundPopup() } }
         d.key("Done", Snes.GREEN) { Studio.save(); builtFor = -1; refresh() }
         d.onDismiss { Studio.save(); builtFor = -1; refresh() }
         d.show()

@@ -53,6 +53,9 @@ class Gusts : Engine("gusts", "Gusts"), app.foxbox.audio.Patchable {
         val wave2 = p.choice("wave2$sfx", "Osc 2 Wave$ns", waves, 2)
         val oscMix = p.num("oscMix$sfx", "Osc Mix$ns", 0f, 1f, 0.35f, Fmt.PCT)
         val detune = p.num("detune$sfx", "Detune$ns", 0f, 50f, 9f, Fmt.CT)
+        /** Each oscillator's own pitch in whole steps (semitones), on top of the note: fifths, octaves, any interval. */
+        val semi1 = p.num("osc1Semi$sfx", "Osc 1 Semitones$ns", -24f, 24f, 0f, Fmt.ST, step = 1f)
+        val semi2 = p.num("osc2Semi$sfx", "Osc 2 Semitones$ns", -24f, 24f, 0f, Fmt.ST, step = 1f)
         val sub = p.num("sub$sfx", "Sub Osc$ns", 0f, 1f, 0.3f, Fmt.PCT)
         val noise = p.num("noise$sfx", "Noise Level$ns", 0f, 1f, 0.12f, Fmt.PCT)
         val noiseRes = p.num("noiseRes$sfx", "Noise Resonance$ns", 0f, 1f, 0.5f, Fmt.PCT)
@@ -369,9 +372,10 @@ class Gusts : Engine("gusts", "Gusts"), app.foxbox.audio.Patchable {
                         sv.bp.set(sv.freq * 2f, 0.3f + nres * 0.65f)
                         // pitch (glide, bend, warm drift, vibrato) changes at control rate: no costly power per sample
                         inc = sv.freq * semis(vo.bend + bend + sv.drift * 0.06f) * (1f + lfoNow * vib0) / SRF
-                        d1 = clampf(inc * dt, 1e-6f, 0.5f); d2 = clampf(inc / dt, 1e-6f, 0.5f)
-                        if (w1 < 0) superSteps(sv.supDt1, inc * dt, spread)
-                        if (w2 < 0) superSteps(sv.supDt2, inc / dt, spread)
+                        val k1 = semis(v(sd.semi1)); val k2 = semis(v(sd.semi2))
+                        d1 = clampf(inc * dt * k1, 1e-6f, 0.5f); d2 = clampf(inc / dt * k2, 1e-6f, 0.5f)
+                        if (w1 < 0) superSteps(sv.supDt1, inc * dt * k1, spread)
+                        if (w2 < 0) superSteps(sv.supDt2, inc / dt * k2, spread)
                     }
                     sv.menv.next()
                     // follow the target phase the short way round (359° to 1° is 2°, not 358°) at up to a speed

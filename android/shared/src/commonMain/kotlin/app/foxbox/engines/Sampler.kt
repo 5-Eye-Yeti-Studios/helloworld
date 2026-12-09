@@ -340,6 +340,8 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
     private val oscWave = p.choice("oscWave", "Osc Wave", Gusts.WAVES, 1)
     private val oscLevel = p.num("oscLevel", "Osc Level", 0f, 1f, 0.4f, Fmt.PCT)
     private val oscOct = p.num("oscOct", "Osc Octave", -2f, 2f, 0f, step = 1f)
+    /** Whole steps (semitones) up or down, on top of the octave. */
+    private val oscSemi = p.num("oscSemi", "Osc Semitones", -12f, 12f, 0f, Fmt.ST, step = 1f)
     private val oscDetune = p.num("oscDetune", "Osc Detune", 0f, 50f, 8f, Fmt.CT)
     private val oscTone = p.num("oscTone", "Osc Tone", 200f, 16000f, 5000f, Fmt.HZ, exp = true)
     init { p.section("Osc Envelope") }
@@ -475,7 +477,7 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
         v as V
         if (!v.oenv.active) return
         if (!oscOn.on) { v.oenv.gateOff() }
-        val f = mtof(v.note + v(oscOct) * 12f + v(tune) + v.bend + v(bendVib.first))
+        val f = mtof(v.note + v(oscOct) * 12f + v(oscSemi) + v(tune) + v.bend + v(bendVib.first))
         val inc = f / SRF
         val w = oscWave.index
         val spread = v(oscDetune) / 50f

@@ -229,11 +229,10 @@ drum synthesis; nothing is recorded):
   hit** plays the second hits; **● Rec** writes what you play into the grid
   (at the nearest step, at the velocity you hit) while it plays. A MIDI pad
   controller plays them with its own velocity (pads 9–16: the second hits)
-- **Make it a…** sets an instrument from 38 recipes (jazz and sizzle rides,
-  china, splash, pedal hat, brush snare, and drum-synth ones: boom and click
-  kicks, noise snare, laser and tube toms, metal hats, zap); **Kits…** loads
-  all eight (Wooden kit, Jazz kit, Synth kit, Hand percussion, Mallets,
-  Junkyard)
+- the eight are **Sound 1–8** until you name them (**Rename…**): what each one is, is yours to say. **Body**
+  (in its sound design) picks what's struck. **Sounds…** keeps your library: save a sound, put a saved one on
+  any of the eight, export it as a `.hollows` file to share, import one, or delete it. Presets load whole
+  kits (Driftwood, Glasshouse, Scrapyard, Night Swamp, Circuit, Moon Garden)
 - a step grid of 16, 32, 48 or 64 steps, a bar at a time (tap a step for soft, medium, loud, off), swing and **Human
   feel** (a player's small timing, strength and position changes)
 - keys C2–G2 play the eight, any other key plays the chosen instrument at that

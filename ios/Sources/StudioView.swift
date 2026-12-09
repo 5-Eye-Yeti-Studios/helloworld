@@ -290,7 +290,10 @@ struct XYPad: View {
     private func axisMenu(_ pid: String, _ text: @escaping () -> String) -> some View {
         Menu {
             ForEach(Array(st.paramChoices(id: block, pid: pid).enumerated()), id: \.offset) { i, n in
-                Button(n) { st.setParamIndex(id: block, pid: pid, i: Int32(i)); m.s.save(); m.refresh() }
+                // a sequencer's length isn't a sound to play from the pad
+                if n != "Steps" {
+                    Button(n) { st.setParamIndex(id: block, pid: pid, i: Int32(i)); m.s.save(); m.refresh() }
+                }
             }
         } label: {
             TimelineView(.periodic(from: .now, by: 0.1)) { _ in

@@ -73,6 +73,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         Presets.init(this)
         app.foxbox.data.AmpLibrary.init(this)
         app.foxbox.data.WavetableStore.init(this)
+        app.foxbox.data.HollowsSounds.init(this)
         app.foxbox.data.WraithPresets.init(this)
         Noodler.init(this)
         Noodler.onChange = { noodleKey?.invalidate() }
@@ -833,7 +834,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
             addView(app.foxbox.ui.Knob(this@MainActivity, amt, Snes.YELLOW))
         })
         val amt0 = amt.value
-        xy.targets.forEachIndexed { i, p -> d.item(p.name, Snes.accent(i), checked = i == choice.index) { choice.set(i.toFloat()); xy.recentre(); Studio.save(); Studio.changed() } }
+        xy.targets.forEachIndexed { i, p -> if (xy.offers(p) || i == choice.index) d.item(p.name, Snes.accent(i), checked = i == choice.index) { choice.set(i.toFloat()); xy.recentre(); Studio.save(); Studio.changed() } }
         d.key("Done", Snes.GREEN) { if (amt.value != amt0) xy.recentre(); Studio.save(); Studio.changed() }
         d.show()
     }
@@ -957,6 +958,45 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 if (j == 0) openDocument(REQ_TABLE, "audio/*")
                 else ask("Clear slot ${k + 1}?", "Sounds that use ${W.userName(k)} will play Basic until you import a table here.",
                     "Clear" to { app.foxbox.data.WavetableStore.clear(k); Studio.message("Slot ${k + 1} cleared"); Studio.changed() }, "Keep" to null)
+            }
+        }
+    }
+
+    /** Your library of Hollows sounds: save the chosen one, import a file, or load / export / delete one. */
+    override fun hollowsSounds(slot: Int, after: () -> Unit) {
+        val S = app.foxbox.data.HollowsSounds
+        val h = Audio.hollows
+        val list = S.list()
+        val items = listOf("Save ${h.names[slot]} to your sounds…", "Import a sound file…") + list.map { it.name }
+        choose(if (list.isEmpty()) "Your Hollows sounds (none saved yet)" else "Your Hollows sounds", items) { i ->
+            when (i) {
+                0 -> textDialog("Save as", h.names[slot]) { name ->
+                    val saved = S.save(name, h.soundJson(slot))
+                    Studio.message("Saved ${saved.name} to your sounds")
+                }
+                1 -> openDocument(REQ_SOUND, "*/*")
+                else -> {
+                    val snd = list[i - 2]
+                    choose(snd.name, listOf("Put it on ${h.names[slot]}", "Export…", "Delete")) { k ->
+                        when (k) {
+                            0 -> runCatching { h.loadSound(slot, S.read(snd)) }
+                                .onSuccess { Studio.save(); Studio.changed(); after(); Studio.message("${snd.name} is on sound ${slot + 1}") }
+                                .onFailure { Studio.message("Couldn't read ${snd.name}") }
+                            1 -> Thread {
+                                val uri = S.export(snd)
+                                runOnUiThread {
+                                    if (uri == null) return@runOnUiThread Studio.message("Couldn't export ${snd.name}")
+                                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/json"; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_SUBJECT, "${snd.name} (Hollows sound)")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }, "Export ${snd.name}"))
+                                }
+                            }.start()
+                            2 -> ask("Delete ${snd.name}?", "It goes from your sounds on this phone. Sounds already in your projects stay as they are.",
+                                "Keep it" to null, "Delete" to { S.delete(snd); Studio.message("Deleted ${snd.name}") })
+                        }
+                    }
+                }
             }
         }
     }
@@ -1287,6 +1327,11 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                     } catch (ex: Exception) { Studio.message("Couldn't read that file: ${ex.message}") }
                 }.start()
             }
+            REQ_SOUND -> Thread {
+                val msg = try { val snd = app.foxbox.data.HollowsSounds.import(this, uri); "Imported ${snd.name}: find it under Sounds… in Hollows' sound design" }
+                    catch (ex: Exception) { ex.message ?: "Couldn't import that sound" }
+                runOnUiThread { Studio.message(msg) }
+            }.start()
             REQ_TABLE -> {
                 val slot = tableSlot
                 Studio.message("Reading the wavetable…")
@@ -1404,7 +1449,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         private const val REQ_TREE = 6
         private const val REQ_AMP = 30
         private const val REQ_CAB = 31
-        private const val REQ_TABLE = 32
+        private const val REQ_TABLE = 34
+        private const val REQ_SOUND = 35
         private const val REQ_AMP_SAVE = 60
         private const val REQ_ANALYZE = 32
         private const val REQ_IMAGE = 33
