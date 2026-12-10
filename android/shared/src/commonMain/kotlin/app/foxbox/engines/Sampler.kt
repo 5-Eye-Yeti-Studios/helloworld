@@ -361,8 +361,8 @@ class Reflections : SampleEngine("reflections", "Reflections", 0.003f, 0.4f) {
  * 8 / 4 catch an eighth or a quarter note of grains and loop that exact pattern while held, on every note you play.
  */
 class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
-    /** Output level (+5.0 dB): see [Engine.outLevel]. */
-    override val outLevel: Float get() = 1.778f
+    /** Output level (-0.5 dB, for the single-note built-in source and Focus): see [Engine.outLevel]. */
+    override val outLevel: Float get() = 0.944f
 
     init { p.section("Grains") }
     val source = p.choice("source", "Source", listOf("Own Sample", "Reflections"), 0)
@@ -382,6 +382,11 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
     private val shape = p.num("shape", "Shape", 0f, 1f, 0f, Fmt.PCT)
     private val tilt = p.num("tilt", "Tilt", -1f, 1f, 0f)
     private val revChance = p.num("revChance", "Reverse Chance", 0f, 1f, 0f, Fmt.PCT)
+    /**
+     * Lines each grain up with the waveform of the ones already sounding, so they add up to one clear, solid
+     * note instead of smearing into a chorus. 0 = the classic shimmering cloud.
+     */
+    private val focus = p.num("focus", "Focus", 0f, 1f, 0.6f, Fmt.PCT)
     init { p.section("Oscillator") }
     /** A plain synth oscillator under the grains (the same waves as Gusts), with its own envelope. */
     private val oscOn = p.toggle("oscOn", "Oscillator")
@@ -457,6 +462,8 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
         val cand = IntArray(6); val candMidi = FloatArray(6); var nCand = 0
         var candNote = -1000f; var candMap: PitchMap? = null
         var patT = 0
+        /** Frames since the note began, and the waveform phase its grains line up to (Focus); -1 until the first grain. */
+        var clock = 0L; var ref = -1.0
         // the oscillator
         val oenv = app.foxbox.audio.Adsr(); val o = app.foxbox.audio.Osc(); val sup = Array(5) { app.foxbox.audio.Osc().apply { phase = it * 0.173f } }
         val otone = app.foxbox.audio.Svf()
@@ -481,7 +488,7 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
 
     override fun noteOn(key: Int, note: Int, vel: Float) {
         val v = claim(key, note, vel) as V
-        v.countdown = 0f; v.patT = 0; v.candNote = -1000f
+        v.countdown = 0f; v.patT = 0; v.candNote = -1000f; v.clock = 0L; v.ref = -1.0
         v.driftPos = 0f; v.driftVel = 0f
         v.tail.start(env, xy)
         if (oscOn.on) {
@@ -574,6 +581,7 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
         region(d)
         val span = (regE - regS).toFloat()
         val base = v.note - v(root) + (v(tune) + v(fine) / 100f) + v.bend + v(bendVib.first)
+        val now = v.clock; v.clock += n
         if (recState == 2) { replay(v, d, base, n); renderGrains(v.index, bl, br, n); return }
 
         val wob = 1f + v(wobble) * 0.6f * sin(TAU * (wobblePh + v.index * 0.13f))
@@ -594,6 +602,7 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
         var guard = 0
         while (v.countdown <= 0f && guard++ < 8) {
             var st = base
+            var srcNote = v(root)   // the pitch the grain reads at (the sample's own note, or a Pitch Match spot)
             var pos: Float
             val len: Int
             if (glitch) {
@@ -611,20 +620,31 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
                 val k = (rng.next() * v.nCand).toInt().coerceIn(0, v.nCand - 1)
                 val jitter = rng.bi() * v(matchSpread) * m.hop * 3f
                 pos = ((v.cand[k] + 0.5f) * m.hop + jitter - regS) / span
-                st = target - v.candMidi[k]
+                st = target - v.candMidi[k]; srcNote = v.candMidi[k]
             }
             // spray lands only on intervals that sit well over any chord (fourths, fifths, octaves), never a clash
             val ps = v(pitchSpray)
             if (ps > 0f) { var k = 0; while (k < SPRAY.size && SPRAY[k] <= ps + 0.01f) k++; if (k > 0) st += SPRAY[rng.next().times(k).toInt().coerceIn(0, k - 1)] * (if (rng.next() < 0.5f) -1 else 1) }
             if (rng.next() < v(octave)) st += if (rng.next() < 0.5f) -12 else 12
             pos -= kotlin.math.floor(pos)
-            val at = (regS + pos * span).toDouble()
+            var at = (regS + pos * span).toDouble()
             val overlap = max(1f, dens * len / SRF)
             val amp = 0.55f / overlap.toDouble().pow(0.65).toFloat()
             val pan = rng.bi() * v(width)
             val back = reverse.on != (rng.next() < v(revChance) || (glitch && rng.next() < 0.5f))
             val dir = if (back) -1f else 1f
             val inc = semis(st).toDouble() * dir * (1f + rng.bi() * v(bendVib.second) * 0.02f)
+            // Focus: nudge the start (by under half a cycle) so this grain's waveform lines up with the others'
+            val foc = v(focus)
+            if (foc > 0f && !glitch && dir > 0f) {
+                val per = SRF / mtof(srcNote)
+                val c = at - now * inc
+                val ph = c - kotlin.math.floor(c / per) * per
+                if (v.ref < 0.0) v.ref = ph
+                var dlt = v.ref - ph
+                if (dlt > per / 2) dlt -= per else if (dlt < -per / 2) dlt += per
+                at = (at + dlt * foc).coerceIn(regS.toDouble(), (regE - 2).toDouble())
+            }
             if (spawnGrain(v.index, d, at, inc, len, amp * (1 - pan) * 0.7f, amp * (1 + pan) * 0.7f, regS, regE, v(shape), v(tilt))) {
                 grainEvents.push(pos, st)
                 if (recState == 1 && (recVoice < 0 || recVoice == v.index) && patN < PAT) {
@@ -655,22 +675,85 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
         v.patT = t1 % patFrames
     }
 
+    /**
+     * The built-in source: one sustained C (the Root Note, so every grain lands in tune with what you play)
+     * whose tone changes along its 8 seconds: a breathy flute, a bowed string, glassy partials, a voice
+     * going from "ah" to "oo", then a soft reed, each melting into the next. Position picks the colour,
+     * Spray and Scan blend them, and Pitch Match has a clear pitch to follow.
+     */
     private fun moss(): FloatArray {
-        val notes = floatArrayOf(48f, 55f, 60f, 63f, 67f, 70f, 74f).map { mtof(it) }
-        val ph = DoubleArray(notes.size) { it * 0.9 }
-        var nz = 0f
-        val rnd = Rng(5)
-        return FloatArray(SR * 6) { i ->
-            val t = i / SRF
-            var s = 0.0
-            for (k in notes.indices) {
-                ph[k] += 2 * Math.PI * notes[k] * (1 + 0.002 * Math.sin(t * (0.7 + k * 0.3))) / SR
-                val e = 0.5 + 0.5 * Math.sin(t * (0.5 + k * 0.23) + k)
-                s += (Math.sin(ph[k]) + 0.3 * Math.sin(2 * ph[k]) + 0.12 * Math.sin(3 * ph[k])) * e
-            }
-            nz = nz * 0.97f + rnd.bi() * 0.03f
-            (s * 0.11 + nz * 0.3 * (0.5 + 0.5 * Math.sin(t * 2.1))).toFloat()
+        val f0 = 261.6256   // C4: the default Root Note
+        val K = 24
+        val seconds = 8
+        val total = SR * seconds
+        // the five colours, each a harmonic spectrum normalised to the same power
+        fun formant(f: Double, peaks: DoubleArray, widths: DoubleArray, gains: DoubleArray): Double {
+            var a = 0.04
+            for (q in peaks.indices) { val d = (f - peaks[q]) / widths[q]; a += gains[q] * kotlin.math.exp(-d * d) }
+            return a
         }
+        val spec = Array(6) { DoubleArray(K + 1) }
+        for (k in 1..K) {
+            val f = k * f0
+            spec[0][k] = 1.0 / k.toDouble().pow(2.3) * (if (k % 2 == 1) 1.0 else 0.6)                            // flute
+            spec[1][k] = 1.0 / k.toDouble().pow(1.05) * (1.0 + 0.8 * kotlin.math.exp(-((f - 3000) / 900).let { it * it }))  // bowed string
+            spec[2][k] = when (k) { 1 -> 1.0; 2 -> 0.55; 3 -> 0.22; 4 -> 0.5; 6 -> 0.25; 8 -> 0.3; 12 -> 0.12; 16 -> 0.1; else -> 0.01 }   // glass
+            spec[3][k] = formant(f, doubleArrayOf(730.0, 1090.0, 2440.0), doubleArrayOf(130.0, 160.0, 260.0), doubleArrayOf(1.0, 0.55, 0.25)) / k.toDouble().pow(0.5)  // "ah"
+            spec[4][k] = formant(f, doubleArrayOf(300.0, 870.0, 2240.0), doubleArrayOf(90.0, 140.0, 240.0), doubleArrayOf(1.0, 0.35, 0.12)) / k.toDouble().pow(0.5)   // "oo"
+            spec[5][k] = (if (k % 2 == 1) 1.0 / k else 0.07 / k) * (if (f > 4000) 0.4 else 1.0)                      // reed
+        }
+        for (sp in spec) { var e = 0.0; for (k in 1..K) e += sp[k] * sp[k]; val g = 1.0 / kotlin.math.sqrt(e); for (k in 1..K) sp[k] *= g }
+        // where each colour sits (seconds): voice "ah" melts into "oo" in the fourth stretch
+        val centre = doubleArrayOf(0.7, 2.2, 3.7, 4.9, 5.9, 7.3)
+        val width = doubleArrayOf(1.0, 1.0, 0.9, 0.7, 0.7, 1.0)
+        val breathAmt = doubleArrayOf(0.10, 0.025, 0.0, 0.03, 0.04, 0.02)
+        val vibAmt = doubleArrayOf(0.0015, 0.0035, 0.0, 0.003, 0.003, 0.0008)
+        val table = FloatArray(4097) { kotlin.math.sin(it * 2 * Math.PI / 4096).toFloat() }
+        val ph = DoubleArray(K + 1) { (it * 0.37) % 1.0 }
+        val amp = DoubleArray(K + 1); val w = DoubleArray(6)
+        val out = FloatArray(total)
+        val rnd = Rng(5)
+        var bp1 = 0f; var bp2 = 0f; var vibPh = 0.0
+        val blk = 64
+        var i = 0
+        while (i < total) {
+            val t = i / SRF.toDouble()
+            var ws = 0.0
+            for (c in 0 until 6) { val d = (t - centre[c]) / width[c]; w[c] = kotlin.math.exp(-d * d); ws += w[c] }
+            var breath = 0.0; var vib = 0.0
+            for (c in 0 until 6) { w[c] /= ws; breath += w[c] * breathAmt[c]; vib += w[c] * vibAmt[c] }
+            for (k in 1..K) {
+                var a = 0.0
+                for (c in 0 until 6) a += w[c] * spec[c][k]
+                // the glass colour's partials shimmer, each at its own slow rate (still on the harmonics)
+                a *= 1.0 + w[2] * 0.45 * kotlin.math.sin(t * (0.9 + k * 0.37) + k)
+                amp[k] = if (k * f0 < 7000.0) a else 0.0
+            }
+            val swell = 0.8 + 0.2 * kotlin.math.sin(t * 0.9 + 0.5)
+            val end = minOf(total, i + blk)
+            for (x in i until end) {
+                vibPh += 5.3 / SRF
+                val fm = 1.0 + vib * kotlin.math.sin(2 * Math.PI * vibPh)
+                var s = 0.0
+                for (k in 1..K) {
+                    if (amp[k] == 0.0) continue
+                    ph[k] += k * f0 * fm / SRF; if (ph[k] >= 1.0) ph[k] -= 1.0
+                    val tp = ph[k] * 4096; val ti = tp.toInt(); val fr = (tp - ti).toFloat()
+                    s += amp[k] * (table[ti] + (table[ti + 1] - table[ti]) * fr)
+                }
+                // breath: noise in a band around the low harmonics
+                val nz = rnd.bi()
+                bp1 += 0.18f * (nz - bp1); bp2 += 0.05f * (bp1 - bp2)
+                out[x] = ((s * 0.32 + (bp1 - bp2) * breath * 9.0) * swell).toFloat()
+            }
+            i = end
+        }
+        // fade the ends in and out, and set the level
+        val fade = SR / 50
+        for (k in 0 until fade) { val g = k / fade.toFloat(); out[k] *= g; out[total - 1 - k] *= g }
+        var pk = 0f; for (x in out) pk = max(pk, kotlin.math.abs(x))
+        if (pk > 0f) { val g = 0.9f / pk; for (k in out.indices) out[k] *= g }
+        return out
     }
 
     companion object {

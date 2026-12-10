@@ -69,7 +69,12 @@ cut & stitch and the game maker (with its script language and file format), and 
 6. **Presets:** every block has **Presets**: factory sounds, your own, and
    import/share. Presets are `.foxpreset` files. Sampler presets
    (Reflections, Leaves, Pickup) include their samples, so a shared preset
-   sounds the same on another phone.
+   sounds the same on another phone. **Share this sound** sends the current
+   sound without saving it first; **Share all my presets** puts every one of a
+   block's presets in one `.foxpresets` bundle; **Import** takes several files at
+   once (single presets, bundles, or plain JSON with `name`, `block` and
+   `params`) and files each preset under its own block.
+   The arpeggiator is how you play a block, not part of its sound, so presets leave it as it is.
 7. **Flowers** are effects you design:
    - **Pitch** shift
    - **Resonators:** three tuned combs playing a chord
@@ -133,11 +138,13 @@ Every block has an **amp envelope** and a **filter with its own envelope**.
 | --- | --- | --- |
 | 🌬 **Gusts** | Virtual analog synth | 2 oscillators, sub, noise, LFO, glide, step sequencer |
 | 💧 **Reflections** | Sampler | Time stretch, start/end/loop/reverse, de-click ramps, step sequencer |
-| 🍃 **Leaves** | Granular synth | Position, spray, scan, grain size, density, Pitch Match, grain shape, motion, drone, an optional oscillator (Gusts' waves) with its own envelope; **Lock**, **Glitch**, **8** and **4** under the XY pad |
+| 🍃 **Leaves** | Granular synth | Its built-in source is one sustained note whose colour changes along it (flute, bowed string, glass, a voice going "ah" to "oo", reed), so every grain is in tune and Position picks the colour; **Focus** lines grains up into one clear note (0 = the classic shimmering cloud); spray, scan, grain size, density, Pitch Match, grain shape, motion, drone, an optional oscillator (Gusts' waves) with its own envelope; **Lock**, **Glitch**, **8** and **4** under the XY pad |
 | 🍄 **Minds** | Generative drums | Starts on a plain kick, snare and hat beat; Generative 0–100%, density, swing, mutation, chaos, glitch, crush |
 | 🐝 **Bumble** | Mono wavetable bass synth with harmonic distortion and patch cords | See below |
 | 🛻 **Pickup** | 16-pad sampler with chops and banks | See below |
 | 🥁 **Hollows** | Physically modelled drums and percussion | See below |
+
+Every melodic block (Gusts, Reflections, Leaves, Bumble) has an **Arp** key beside Seq and Latch under the chord buttons. Tap it and the notes you hold (a chord, strings, note tiles, MIDI keys) play one at a time on the beat; hold it to choose the pattern (Up, Down, Up & Down, Random, As Played, Chord), rate (1/4 to 1/32, with triplets), octaves (1–4), gate and **Hold** (the last chord keeps going until you play another). It follows the tempo, keeps time on its own when the transport is stopped, and what it plays records into clips. On Bumble it spells out a tapped chord.
 
 Every sampler (Reflections, Leaves and each Pickup pad) has a **Bars / Free** switch beside its record button: **Bars** cuts the mic take from bar line to bar line so a loop fits the music; **Free** keeps it exactly as long as you recorded. Each instrument remembers its own choice (Reflections starts in Bars).
 
