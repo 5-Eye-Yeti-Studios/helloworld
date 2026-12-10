@@ -171,6 +171,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 if (target == "fireescape") showFireEscape()
                 // `--es mix 1`: the Fire Escape's mixer; `--es selftest 1`: drive its newer features and log the results
                 if (target == "fireescape" && intent.getStringExtra("mix") != null) fireScreen?.openMixer()
+                // `--es perform 1`: a block's play surface over the alley
+                if (target == "fireescape" && intent.getStringExtra("perform") != null) fireScreen?.performForCheck()
                 if (target == "fireescape" && intent.getStringExtra("selftest") != null) main.postDelayed({ SelfTest.arranger() }, 1500)
                 // `--es select flower`: the first flower picked in the Clip Launcher (its grow and bloom faders show)
                 if (target == "clibbins" && intent.getStringExtra("select") == "flower") clibbinsView?.selectForCheck(Studio.clibbinsFlowers.first().id)

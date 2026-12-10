@@ -51,6 +51,7 @@ start --es screen fireescape; shot 04b-fireescape 7
 start --es screen clibbins --es demo clips --es select flower; shot 04e-clibbins-flower 6
 start --es screen fireescape --es demo song; shot 04f-fireescape-song 7
 start --es screen fireescape --es demo song --es mix 1; shot 04g-fireescape-mixer 7
+start --es screen fireescape --es demo song --es perform 1; shot 04j-fireescape-perform 7
 adb shell input swipe $(( W * 3 / 4 )) $(( H / 2 )) $(( W / 8 )) $(( H / 2 )) 400; shot 04h-fireescape-flowers 3
 start --es screen fireescape --es demo clips --es mix 1 --es selftest 1; sleep 16; shot 04i-fireescape-selftest 1
 adb logcat -d -s app.foxbox.selftest:E | grep -o '\(PASS\|FAIL\|START\|DONE\).*' | tee "$OUT/selftest.txt"

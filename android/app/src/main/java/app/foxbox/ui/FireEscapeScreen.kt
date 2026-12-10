@@ -69,12 +69,58 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
     override fun onDetachedFromWindow() { removeCallbacks(autoTick); super.onDetachedFromWindow() }
     private val mixer = MixerView(c)
     private var mixing = false
+    private lateinit var bottom: View
+    /** A block's play surface over the alley (from its lane pop-up), for recording a performance. */
+    private var perform: View? = null
+
+    /**
+     * Shows [lane]'s play surface over the alley wall: the lanes, the bottom bar and any drawer go, the top bar
+     * (transport, ● Rec) stays, and a Close key sits bottom left. The lane is armed so ● Rec records it.
+     */
+    fun openPerform(lane: FireEscape.Lane) {
+        if (lane.isTrack) return
+        closePerform(fade = false); if (drawerKind.isNotEmpty()) closeDrawer()
+        if (mixing) showMixer(false)
+        FireEscape.selectedLane = lane.id
+        if (!FireEscape.isArmed(lane.id)) FireEscape.toggleArm(lane.id)
+        Studio.select(lane.id)
+        val page: View = when (lane.id) {
+            "minds" -> MindsPage(context, host)
+            "hollows" -> HollowsPage(context, host)
+            "pickup" -> PickupPage(context, host)
+            else -> InstrumentPage(context, lane.id, host)
+        }
+        val box = FrameLayout(context)
+        box.addView(page, LayoutParams(MATCH, MATCH).apply { bottomMargin = Px.dp(52) })
+        box.addView(Btn(context, "✕ Close", Pal.BROWN).apply { onClick = { closePerform() } },
+            LayoutParams(WRAP, Px.dp(44)).apply { gravity = android.view.Gravity.BOTTOM or android.view.Gravity.START; leftMargin = Px.dp(4); bottomMargin = Px.dp(4) })
+        tl.visibility = INVISIBLE; bottom.visibility = INVISIBLE
+        perform = box
+        addView(box, LayoutParams(MATCH, MATCH).apply { topMargin = Px.dp(48) })
+        refresh()
+    }
+
+    /** Back to the arrangement: the lanes and the bottom bar fade in over half a second. */
+    fun closePerform(fade: Boolean = true) {
+        val box = perform ?: return
+        perform = null
+        removeView(box)
+        listOf(tl, bottom).forEach { v ->
+            v.animate().cancel()
+            v.visibility = VISIBLE
+            if (fade) { v.alpha = 0f; v.animate().alpha(1f).setDuration(500).start() } else v.alpha = 1f
+        }
+        refresh()
+    }
 
     /** The mixer, straight away (screenshot runs). */
     fun openMixer() = showMixer(true)
+    /** The first block's play surface (screenshot runs). */
+    fun performForCheck() { FireEscape.lanes().firstOrNull { !it.isTrack }?.let { openPerform(it) } }
 
     /** Swap the timeline for the mixer (or back). */
     private fun showMixer(on: Boolean) {
+        if (on) closePerform(fade = false)
         mixing = on
         tl.visibility = if (on) GONE else VISIBLE
         mixer.visibility = if (on) VISIBLE else GONE
@@ -88,7 +134,8 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
         col.addView(tl, lp(MATCH, 0, 1f))
         col.addView(mixer, lp(MATCH, 0, 1f))
         mixer.visibility = GONE
-        col.addView(bottomBar(c), lp(MATCH, Px.dp(48)))
+        bottom = bottomBar(c)
+        col.addView(bottom, lp(MATCH, Px.dp(48)))
         addView(col, LayoutParams(MATCH, MATCH))
         addView(drawer, LayoutParams(MATCH, MATCH).apply { topMargin = Px.dp(48) })
         drawer.visibility = GONE
@@ -180,6 +227,7 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
     // ------------------------------------------------------------------ drawers
 
     private fun toggleDrawer(kind: String) {
+        closePerform(fade = false)
         if (drawerKind == kind) { closeDrawer(); return }
         drawerKind = kind
         drawer.removeAllViews(); drawer.visibility = VISIBLE
@@ -330,7 +378,7 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
         }
     }
 
-    fun back(): Boolean { if (drawerKind.isNotEmpty()) { closeDrawer(); return true }; return false }
+    fun back(): Boolean { if (perform != null) { closePerform(); return true }; if (drawerKind.isNotEmpty()) { closeDrawer(); return true }; return false }
 
     // ------------------------------------------------------------------ the position readout
 
@@ -810,6 +858,10 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
             row.addView(Btn(a, "Mute", Snes.YELLOW).apply { on = FireEscape.isMuted(lane.id); onClick = { FireEscape.toggleMute(lane.id); rebuild() } }, lp(0, Px.dp(42), 1f).apply { leftMargin = Px.dp(4) })
             if (lane.isTrack) row.addView(Btn(a, if (fx.stereo.on) "Stereo" else "Mono", Pal.AQUA).apply { on = fx.stereo.on; onClick = { FireEscape.toggleStereo(lane.channel); rebuild() } }, lp(0, Px.dp(42), 1f).apply { leftMargin = Px.dp(4) })
             box.addView(row, lp(MATCH, Px.dp(44)))
+            // a block: play it full screen over the alley, armed, to record a performance
+            if (!lane.isTrack) box.addView(Btn(a, "▶ Play surface: perform & record", laneColor(lane.id)).apply {
+                icon = Sprites.icon(lane.id); onClick = { d.dismiss(); openPerform(lane) }
+            }, lp(MATCH, Px.dp(42)).apply { topMargin = Px.dp(6) })
             box.addView(Slider(a, "Volume", { levelOf(lane) }, { setLevel(lane, it) }, { dbText(it) }), lp(MATCH, Px.dp(44)).apply { topMargin = Px.dp(6) })
             box.addView(Slider(a, "Pan", { (fx.pan.value + 1f) / 2f }, { v -> var x = v * 2f - 1f; if (abs(x) < 0.05f) x = 0f; fx.pan.set(x) },
                 { val v = fx.pan.value; if (abs(v) < 0.01f) "Centre" else (if (v < 0) "L " else "R ") + (abs(v) * 100).toInt() }), lp(MATCH, Px.dp(44)).apply { topMargin = Px.dp(4) })
