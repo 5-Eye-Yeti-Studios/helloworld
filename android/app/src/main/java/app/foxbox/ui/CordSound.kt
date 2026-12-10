@@ -49,24 +49,24 @@ class CordSound(c: Context, private val e: Engine, private val onClose: () -> Un
     init {
         setBackgroundColor(Pal.alpha(Snes.INK, 0.6f))
         val accent = Pal.accent(e.id)
-        val first = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
-        val keys = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-        keys.addView(Btn(c, "✕ Close", accent).apply { onClick = { onClose() } }, lp(Px.dp(96), Px.dp(44)))
-        keys.addView(Btn(c, "Presets", accent).apply { onClick = { onPresets() } }, lp(Px.dp(96), Px.dp(44)).apply { topMargin = Px.dp(6) })
         binBtn.onClick = {
             // switching on: the right side starts with all the same settings as the left
             val gs = gusts
             if (gs != null) { if (!gs.binaural.on) { gs.copyLeftToRight(); gs.binaural.set(1f) } else gs.binaural.set(0f) }
             Studio.save(); build()
         }
-        if (gusts != null) keys.addView(binBtn, lp(Px.dp(96), Px.dp(52)).apply { topMargin = Px.dp(6) })
-        for ((label, go) in extraKeys) keys.addView(Btn(c, label, accent).apply { onClick = go }, lp(Px.dp(96), Px.dp(44)).apply { topMargin = Px.dp(6) })
-        first.addView(keys, lp(WRAP, WRAP).apply { rightMargin = Px.dp(6) })
-        first.addView(rows, lp(WRAP, WRAP))
-        hScroll.addView(first)
+        val own = ArrayList<Pair<View, Int>>()
+        if (gusts != null) own += binBtn to Px.dp(52)
+        for ((label, go) in extraKeys) own += Btn(c, label, accent).apply { onClick = go } to Px.dp(44)
+        // the panels (and their cables) scroll under a fixed column of keys, ghosting out before they reach it
+        rows.setPadding(Px.dp(SoundKeys.START), Px.dp(6), Px.dp(6), Px.dp(6))
+        hScroll.addView(rows)
         vScroll.addView(hScroll)
-        addView(vScroll, LayoutParams(MATCH, MATCH))
-        addView(layer, LayoutParams(MATCH, MATCH))
+        val fade = FadeLeft(c)
+        fade.addView(vScroll, LayoutParams(MATCH, MATCH))
+        fade.addView(layer, LayoutParams(MATCH, MATCH))
+        addView(fade, LayoutParams(MATCH, MATCH))
+        addView(SoundKeys.column(c, e, onClose, onPresets, own), SoundKeys.columnParams())
         // the cables follow the panels as they scroll
         val redraw = android.view.ViewTreeObserver.OnScrollChangedListener { layer.invalidate() }
         viewTreeObserver.addOnScrollChangedListener(redraw)
@@ -181,6 +181,7 @@ class CordSound(c: Context, private val e: Engine, private val onClose: () -> Un
         var best: Hole? = null; var bd = Float.MAX_VALUE
         for (h in holes) {
             if (!h.isShown) continue
+            if (pt.let { at(h, 1f, 0.5f, it); it[0] } < Px.dp(SoundKeys.EDGE.toFloat())) continue   // ghosted out under the keys
             at(h, 0.5f, 0.5f, pt)
             val dx = x - pt[0]; val dy = y - pt[1]
             if (kotlin.math.abs(dx) > h.width / 2 + slop || kotlin.math.abs(dy) > h.height / 2 + slop) continue
@@ -285,8 +286,8 @@ class CordSound(c: Context, private val e: Engine, private val onClose: () -> Un
         private val auto = object : Runnable {
             override fun run() {
                 if (carrying < 0) return
-                val edge = Px.dp(56f); val sp = Px.dp(20f)
-                val dx = when { fingerX < edge -> -(edge - fingerX) / edge * sp; fingerX > width - edge -> (fingerX - (width - edge)) / edge * sp; else -> 0f }
+                val edge = Px.dp(56f); val sp = Px.dp(20f); val left = Px.dp(SoundKeys.EDGE.toFloat())
+                val dx = when { fingerX < left + edge -> -(left + edge - fingerX) / edge * sp; fingerX > width - edge -> (fingerX - (width - edge)) / edge * sp; else -> 0f }
                 val dy = when { fingerY < edge -> -(edge - fingerY) / edge * sp; fingerY > height - edge -> (fingerY - (height - edge)) / edge * sp; else -> 0f }
                 if (dx != 0f) hScroll.scrollBy(dx.toInt(), 0)
                 if (dy != 0f) vScroll.scrollBy(0, dy.toInt())

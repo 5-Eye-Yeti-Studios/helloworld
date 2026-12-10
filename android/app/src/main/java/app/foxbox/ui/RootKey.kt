@@ -23,7 +23,15 @@ class RootKey(c: Context, private val engine: Engine) : PixelView(c) {
     private val accent = Pal.accent(engine.id)
     private var down = -1
     private var playing = -1
-    private val note get() = Studio.scaleNote(0)
+    /** The key's root in the octave picked with the arrows under it (kept per block while the app runs). */
+    private val note get() = (Studio.scaleNote(0) + 12 * (OCTAVES[engine.id] ?: 0)).coerceIn(12, 108)
+
+    /** Moves the key an octave down (-1) or up (+1), up to three either way. */
+    fun octave(d: Int) {
+        val o = ((OCTAVES[engine.id] ?: 0) + d).coerceIn(-3, 3)
+        if (Studio.scaleNote(0) + 12 * o !in 12..108) return
+        OCTAVES[engine.id] = o; invalidate()
+    }
 
     override fun paint(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
@@ -60,6 +68,8 @@ class RootKey(c: Context, private val engine: Engine) : PixelView(c) {
     companion object {
         /** In the note grid's key range, so it plays exactly like a note key (Bumble's hand-played twin included). */
         const val KEY = 0x12000000 + 0x7F
+        /** Each block's octave shift for its root key. */
+        val OCTAVES = HashMap<String, Int>()
     }
 }
 

@@ -326,16 +326,13 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
             // Gusts and Bumble have their own: patch cords (and Gusts' left / right voice sets, Bumble's tables)
             drawer.setBackgroundColor(0)
             val extra = if (e is app.foxbox.engines.Bumble) listOf("Tables…" to { host.wavetableMenu() }) else emptyList()
-            drawer.addView(CordSound(context, e, { closeDrawer() }, { host.presetMenu(e.id) }, extra), LayoutParams(MATCH, MATCH).apply { bottomMargin = rootBand(e) })
-            addRootKey(e)
+            drawer.addView(CordSound(context, e, { closeDrawer() }, { host.presetMenu(e.id) }, extra), LayoutParams(MATCH, MATCH))
             drawer.visibility = VISIBLE; drawer.bringToFront()
             return
         }
         drawer.setBackgroundColor(Pal.alpha(Snes.INK, 0.6f))
-        val strip = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(Px.dp(6), Px.dp(6), Px.dp(6), Px.dp(6)) }
-        val accent = Pal.accent(e.id)
-        strip.addView(Btn(context, "✕ Close", accent).apply { onClick = { closeDrawer() } }, lp(WRAP, Px.dp(44)).apply { rightMargin = Px.dp(6) })
-        strip.addView(Btn(context, "Presets", accent).apply { onClick = { host.presetMenu(e.id) } }, lp(WRAP, Px.dp(44)).apply { rightMargin = Px.dp(6) })
+        // the panels scroll under a fixed column of keys on the left, ghosting out before they reach it
+        val strip = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(Px.dp(SoundKeys.START), Px.dp(6), Px.dp(6), Px.dp(6)) }
         var k = 0
         e.p.sections.forEach { (name, params) ->
             // the drum blocks show only the whole kit's settings and effects here; each drum or instrument
@@ -358,23 +355,10 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
                 strip.addView(tp, lp(WRAP, WRAP).apply { rightMargin = Px.dp(6) })
             }
         }
-        drawer.addView(HorizontalScrollView(context).apply { addView(strip) }, LayoutParams(MATCH, MATCH).apply { bottomMargin = rootBand(e) })
-        addRootKey(e)
+        drawer.addView(FadeLeft(context).apply { addView(HorizontalScrollView(context).apply { addView(strip) }, LayoutParams(MATCH, MATCH)) }, LayoutParams(MATCH, MATCH))
+        drawer.addView(SoundKeys.column(context, e, { closeDrawer() }, { host.presetMenu(e.id) }), SoundKeys.columnParams())
         drawer.visibility = VISIBLE
         drawer.bringToFront()
-    }
-
-    /** Melodic blocks keep a band at the foot of their sound design for the root-note key (0 for drums). */
-    private fun rootBand(e: Engine) = if (Blocks.get(e.id)?.melodic == true) Px.dp(ROOT_BAND) else 0
-
-    /** The root-note key, bottom centre and always in view, on a strip of its own so it never covers a setting. */
-    private fun addRootKey(e: Engine) {
-        if (rootBand(e) == 0) return
-        drawer.addView(View(context).apply { setBackgroundColor(Tv.BEZEL); isClickable = true },
-            LayoutParams(MATCH, Px.dp(ROOT_BAND)).apply { gravity = android.view.Gravity.BOTTOM })
-        drawer.addView(RootKey(context, e), LayoutParams(Px.dp(96), Px.dp(ROOT_BAND - 8)).apply {
-            gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL; bottomMargin = Px.dp(4)
-        })
     }
 
     private fun closeDrawer() {
@@ -383,11 +367,6 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         soundBtn?.on = false
         drawer.visibility = GONE
         Studio.save()
-    }
-
-    private companion object {
-        /** The root-note key's band at the foot of a melodic block's sound design (dp). */
-        const val ROOT_BAND = 64
     }
 }
 
