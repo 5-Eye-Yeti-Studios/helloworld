@@ -38,7 +38,10 @@ abstract class SampleEngine(id: String, title: String, attack: Float, release: F
     protected val root = p.num("root", "Root Note", 24f, 96f, 60f, Fmt.NOTE, step = 1f)
     /** The note that plays the sample at its original pitch. */
     val rootNote get() = root.value.toInt()
-    protected val tune = p.num("tune", "Fine Tune", -12f, 12f, 0f, Fmt.ST)
+    /** Half steps up or down (an octave either way); "tune" is its id from when it was a free ±12 st knob. */
+    protected val tune = p.num("tune", "Semitones", -12f, 12f, 0f, Fmt.ST, step = 1f)
+    /** Fine tune, in cents. */
+    protected val fine = p.num("fine", "Fine Tune", -50f, 50f, 0f, Fmt.CT)
     protected val start = p.num("start", "Sample Start", 0f, 1f, 0f, Fmt.PCT)
     protected val end = p.num("end", "Sample End", 0f, 1f, 1f, Fmt.PCT)
     protected val reverse = p.toggle("reverse", "Reverse")
@@ -54,7 +57,21 @@ abstract class SampleEngine(id: String, title: String, attack: Float, release: F
     protected abstract fun defaultSample(): FloatArray
 
     /** The Fine Tune setting (semitones), for the sample tuner. */
-    val fineTune get() = tune.value
+    /**
+     * Projects saved before Fine Tune had its own knob kept any fraction of a semitone in "tune" (which now
+     * snaps to whole steps): that fraction moves to Fine Tune, in cents.
+     */
+    override fun loadExtra(o: JSONObject?) {
+        super.loadExtra(o)
+        val ps = o?.optJSONObject("params") ?: return
+        if (ps.has("tune") && !ps.has("fine")) {
+            val t = ps.getDouble("tune").toFloat(); val whole = kotlin.math.round(t)
+            tune.set(whole); fine.set((t - whole) * 100f)
+        }
+    }
+
+    /** The whole tuning, in semitones (Semitones plus Fine Tune). */
+    val fineTune get() = tune.value + fine.value / 100f
     /**
      * The pitch the sample sits at as recorded, from Sample Start on (fractional MIDI note, 0 = no clear pitch),
      * for the sample tuner. Worked out once per sample and start point.
@@ -242,6 +259,9 @@ abstract class SampleEngine(id: String, title: String, attack: Float, release: F
  * Time Stretch: overlapping grains so pitch and speed are independent.
  */
 class Reflections : SampleEngine("reflections", "Reflections", 0.003f, 0.4f) {
+    /** Output level (+6.0 dB): see [Engine.outLevel]. */
+    override val outLevel: Float get() = 1.995f
+
     private val loop = p.toggle("loop", "Loop")
     init { p.section("Time Stretch") }
     private val stretch = p.toggle("stretch", "Time Stretch")
@@ -283,7 +303,7 @@ class Reflections : SampleEngine("reflections", "Reflections", 0.003f, 0.4f) {
 
     override fun fill(v: SVoice, n: Int) {
         v as V
-        val ratio = semis(v.note - v(root) + v(tune) + v.bend + v(bendVib.first)).toDouble()
+        val ratio = semis(v.note - v(root) + (v(tune) + v(fine) / 100f) + v.bend + v(bendVib.first)).toDouble()
         val vib = v(bendVib.second) * 0.03f
         val dir = if (v.rev) -1.0 else 1.0
         if (!v.stretching) {
@@ -341,6 +361,9 @@ class Reflections : SampleEngine("reflections", "Reflections", 0.003f, 0.4f) {
  * 8 / 4 catch an eighth or a quarter note of grains and loop that exact pattern while held, on every note you play.
  */
 class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
+    /** Output level (+5.0 dB): see [Engine.outLevel]. */
+    override val outLevel: Float get() = 1.778f
+
     init { p.section("Grains") }
     val source = p.choice("source", "Source", listOf("Own Sample", "Reflections"), 0)
     val drone = p.toggle("drone", "Drone")
@@ -502,7 +525,7 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
         v as V
         if (!v.oenv.active) return
         if (!oscOn.on) { v.oenv.gateOff() }
-        val f = mtof(v.note + v(oscOct) * 12f + v(oscSemi) + v(tune) + v.bend + v(bendVib.first))
+        val f = mtof(v.note + v(oscOct) * 12f + v(oscSemi) + (v(tune) + v(fine) / 100f) + v.bend + v(bendVib.first))
         val inc = f / SRF
         val w = oscWave.index
         val spread = v(oscDetune) / 50f
@@ -550,7 +573,7 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
         val d = data
         region(d)
         val span = (regE - regS).toFloat()
-        val base = v.note - v(root) + v(tune) + v.bend + v(bendVib.first)
+        val base = v.note - v(root) + (v(tune) + v(fine) / 100f) + v.bend + v(bendVib.first)
         if (recState == 2) { replay(v, d, base, n); renderGrains(v.index, bl, br, n); return }
 
         val wob = 1f + v(wobble) * 0.6f * sin(TAU * (wobblePh + v.index * 0.13f))
@@ -564,7 +587,7 @@ class Leaves : SampleEngine("leaves", "Leaves", 0.25f, 1.4f) {
             v.driftPos = (v.driftPos + v.driftVel * dr).coerceIn(-0.5f, 0.5f)
         }
         val wantMatch = v(match)
-        val target = v.note + v(tune) + v.bend + v(bendVib.first)
+        val target = v.note + (v(tune) + v(fine) / 100f) + v.bend + v(bendVib.first)
         if (wantMatch > 0f && (v.candMap !== pitchMap || kotlin.math.abs(v.candNote - target) > 0.2f)) findCandidates(v, target)
 
         v.countdown -= n

@@ -27,6 +27,11 @@ abstract class Engine(val id: String, val title: String) {
     var panSum = 0f; var panCount = 0
 
     lateinit var volume: Param
+    /**
+     * The block's own output level (linear), so every block at its default Volume sits at about the same
+     * loudness (around -20 LUFS playing a typical part): mixes then add up to a normal level, like tracks in a DAW.
+     */
+    open val outLevel: Float get() = 1f
     lateinit var reverb: Param
 
     /** Adds the mix params and the XY pad (call at the end of the subclass's init). */

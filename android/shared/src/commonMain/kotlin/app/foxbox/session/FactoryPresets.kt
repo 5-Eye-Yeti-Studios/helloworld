@@ -210,7 +210,7 @@ object FactoryPresets {
         Preset("reflections", "Resonant Drip", mapOf("cutoff" to 2500.0, "res" to 0.9, "envAmt" to 0.9, "attack" to 0.001, "decay" to 0.25, "sustain" to 0.1, "release" to 0.3, "fDecay" to 0.12, "fSustain" to 0.0, "tune" to 12.0)),
         Preset("reflections", "Mirror Pad", mapOf("loop" to 1.0, "stretch" to 1.0, "speed" to 0.5, "grain" to 0.15, "attack" to 0.8, "sustain" to 1.0, "release" to 2.5, "vibrato" to 0.15, "reverb" to 0.65)),
         Preset("reflections", "Middle Bit", mapOf("start" to 0.3, "end" to 0.7, "loop" to 1.0, "attack" to 0.05, "sustain" to 1.0, "release" to 0.5)),
-        Preset("reflections", "Wobbly Tape", mapOf("vibrato" to 0.9, "stretch" to 1.0, "speed" to 0.9, "grain" to 0.12, "attack" to 0.12, "sustain" to 1.0, "release" to 1.0, "cutoff" to 3000.0, "res" to 0.15, "tune" to -0.5, "reverb" to 0.25)),
+        Preset("reflections", "Wobbly Tape", mapOf("vibrato" to 0.9, "stretch" to 1.0, "speed" to 0.9, "grain" to 0.12, "attack" to 0.12, "sustain" to 1.0, "release" to 1.0, "cutoff" to 3000.0, "res" to 0.15, "fine" to -50.0, "reverb" to 0.25)),
         Preset("reflections", "Filter Swell", mapOf("cutoff" to 300.0, "res" to 0.5, "envAmt" to 0.8, "fAttack" to 1.2, "fDecay" to 2.0, "fSustain" to 0.7, "attack" to 0.3, "release" to 1.5)),
         Preset("reflections", "Stutter Grains", mapOf("stretch" to 1.0, "speed" to 0.3, "grain" to 0.03, "loop" to 1.0, "start" to 0.1, "end" to 0.5, "attack" to 0.001, "sustain" to 1.0, "release" to 0.3, "cutoff" to 7000.0, "reverb" to 0.2)),
         Preset("reflections", "Reverse Swell", mapOf("reverse" to 1.0, "stretch" to 1.0, "speed" to 0.5, "grain" to 0.1, "attack" to 1.0, "release" to 2.0, "reverb" to 0.7)),

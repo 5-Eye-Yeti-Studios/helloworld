@@ -48,6 +48,9 @@ import kotlin.math.sqrt
  * (rimshot, bell, choke, flam…); any other note plays the chosen one at that pitch.
  */
 class Hollows : Engine("hollows", "Hollows") {
+    /** Output level (+4.0 dB): see [Engine.outLevel]. */
+    override val outLevel: Float get() = 1.585f
+
     companion object {
         const val SLOTS = 8
         /** Room for the longest loop (four bars); [length] is how many play. */

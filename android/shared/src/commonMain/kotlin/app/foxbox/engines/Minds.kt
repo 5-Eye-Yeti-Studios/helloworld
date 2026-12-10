@@ -26,6 +26,9 @@ import kotlin.math.sin
  * chaos, glitches and mutation. 0% plays exactly what you drew.
  */
 class Minds : Engine("minds", "Minds") {
+    /** Output level (+3.5 dB): see [Engine.outLevel]. */
+    override val outLevel: Float get() = 1.496f
+
     companion object {
         val DRUMS = listOf("Kick", "Snare", "Hat", "Click", "Zap", "Crunch", "Metal", "Ghost")
         /** Room for the longest loop (four bars); [length] is how many play. */

@@ -40,6 +40,9 @@ import kotlin.math.sqrt
  * with a hole under it (or the reverb send). It plays the step sequence; what's played by hand gets a twin voice.
  */
 class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), Patchable {
+    /** Output level (+9.0 dB): see [Engine.outLevel]. */
+    override val outLevel: Float get() = 2.818f
+
     /**
      * Bumble is mono, so what you play by hand (chord buttons, strings, the note grid) gets a second
      * Bumble voice with the same sound: it plays over the step sequence instead of cutting into it.

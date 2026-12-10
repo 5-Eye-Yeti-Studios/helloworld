@@ -38,6 +38,9 @@ import kotlin.math.tanh
  * into any modulatable setting on either side, or the reverb send.
  */
 class Gusts : Engine("gusts", "Gusts"), app.foxbox.audio.Patchable {
+    /** Output level (+3.0 dB): see [Engine.outLevel]. */
+    override val outLevel: Float get() = 1.413f
+
     /** Super Saw first, then Saw, Square, Triangle, Sine (sounds saved before this order are moved over on load). */
     private val waves = WAVES
 

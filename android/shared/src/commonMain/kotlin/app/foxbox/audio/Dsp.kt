@@ -315,10 +315,15 @@ class Limiter {
 
     companion object {
         const val SPEAKER_HP = 110f
-        /** Just under 0 dBFS (−0.1 dB), measured between samples too. */
-        const val CEILING = 0.9886f
+        /** −1 dB true peak, measured between samples too: the usual ceiling for a mix that's going anywhere. */
+        const val CEILING = 0.891f
         /** On the phone's own speaker, 1 dB lower (its amplifier is happier). */
-        const val CEILING_SPEAKER = 0.881f
+        const val CEILING_SPEAKER = 0.794f
+        /**
+         * The master's make-up (+1.5 dB) on top of its fader: with every block at its default level, a full song
+         * mixes down at about -14 LUFS, where DAW exports and streaming services expect a finished track.
+         */
+        const val MASTER_TRIM = 1.19f
         private const val MAX_LA = 512
         private const val LA_MASK = MAX_LA - 1
     }

@@ -178,7 +178,7 @@ object Audio {
             val bl = laneL[idx]; val br = laneR[idx]
             bl.fill(0f, 0, n); br.fill(0f, 0, n)
             e.render(bl, br, n)
-            val v = e.v(e.volume); val key = keyBuf[idx]
+            val v = e.v(e.volume) * e.outLevel; val key = keyBuf[idx]
             for (i in 0 until n) key[i] = (bl[i] + br[i]) * 0.5f * v
             keyLive[idx] = true
         }
@@ -225,7 +225,7 @@ object Audio {
                 val g = laneGate[idx]
                 if (fx.wraith.on.on || !g.skip(eL, eR, n)) { fx.process(eL, eR, n, keyFor(fx.compKey), keyFor(fx.bandKey), bpm, tk, mask); g.after(eL, eR, n) }
             } else fx.wraith.idle()
-            val v = e.v(e.volume); val s0 = e.v(e.reverb) * v
+            val v = e.v(e.volume) * e.outLevel; val s0 = e.v(e.reverb) * v
             // Blocks tied to a daisy chain go through that chain's flower.
             val c = routes[e.id] ?: -1
             val bussed = c in 0 until nb && chains[c] != null
@@ -256,7 +256,7 @@ object Audio {
             twinL.fill(0f, 0, n); twinR.fill(0f, 0, n)
             e.render(twinL, twinR, n)
             val fx = laneFx[idx]
-            val v = src.v(src.volume); val s = src.v(src.reverb) * v
+            val v = src.v(src.volume) * src.outLevel; val s = src.v(src.reverb) * v
             val pn = (src.livePan + fx.pan.value).coerceIn(-1f, 1f)
             val mv = if (laneMuted[idx]) 0f else v
             val pl = mv * minOf(1f, 1f - pn); val pr = mv * minOf(1f, 1f + pn)
@@ -307,7 +307,7 @@ object Audio {
         masterFx.process(mixL, mixR, n)
         transport.renderClick(mixL, mixR, n)
         if (testTone) for (i in 0 until n) { val v = kotlin.math.sin(TAU * tonePh) * 0.12f; tonePh = (tonePh + 440f / SRF) % 1f; mixL[i] += v; mixR[i] += v }
-        limiter.process(mixL, mixR, n, masterVolume)
+        limiter.process(mixL, mixR, n, masterVolume * Limiter.MASTER_TRIM)
         // a jam over the internet: the leader's mix goes out from here
         jamRing?.write(mixL, mixR, n)
         var pk = peak * 0.97f

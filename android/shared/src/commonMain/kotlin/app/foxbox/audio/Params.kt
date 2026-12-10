@@ -69,7 +69,7 @@ class Param(
         Fmt.SEC -> if (value < 1f) "${(value * 1000).roundToInt()}ms" else "%.2fs".format(value)
         Fmt.PCT -> "${(value * 100).roundToInt()}%"
         Fmt.ST -> (if (value > 0) "+" else "") + (if (step > 0f) "${value.roundToInt()}" else "%.1f".format(value)) + "st"
-        Fmt.CT -> "${value.roundToInt()}ct"
+        Fmt.CT -> (if (value.roundToInt() > 0) "+" else "") + "${value.roundToInt()}ct"
         Fmt.X -> "%.2f×".format(value)
         Fmt.NOTE -> NOTE_NAMES[Math.floorMod(index, 12)] + (Math.floorDiv(index, 12) - 1)
         Fmt.NUM -> if (kotlin.math.abs(value) >= 10f) "${value.roundToInt()}" else "%.2f".format(value)
