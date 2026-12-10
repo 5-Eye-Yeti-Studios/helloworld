@@ -267,8 +267,11 @@ class CordSound(c: Context, private val e: Engine, private val onClose: () -> Un
             val to = g.routes[side * 4 + src]
             val name = to?.let { id -> e.p.all[id]?.name?.let { n -> if (n.endsWith(" R")) n.removeSuffix(" R") + " (right)" else n } }
             val tx = cx + Px.dp(if (plugged) 14f else 72f)
-            val text = when { carrying == k -> "drop in a hole · swipe away to unplug"; name != null -> "→ $name"; else -> "hold & drag to patch" }
-            c.drawText(fitText(text, width - tx - Px.dp(4f), lab, 7f), tx, cy + Px.dp(3f), lab)
+            val room = width - tx - Px.dp(4f)
+            // the idle hint gets shorter in narrow columns instead of being cut off
+            val text = when { carrying == k -> "drop in a hole · swipe away to unplug"; name != null -> "→ $name"
+                else -> listOf("hold & drag to patch", "drag to patch", "drag").firstOrNull { lab.measureText(it) <= room } ?: "drag" }
+            c.drawText(fitText(text, room, lab, 7f), tx, cy + Px.dp(3f), lab)
         }
     }
 
