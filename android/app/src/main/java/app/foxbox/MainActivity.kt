@@ -181,7 +181,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 // `--es menu 1` (screenshot runs): the ☰ menu
                 if (intent.getStringExtra("menu") != null) main.postDelayed({ mainMenu() }, 1500)
                 // `--es sound 1` (screenshot runs): the sound design drawer, with its root note key
-                if (intent.getStringExtra("sound") != null) main.postDelayed({ studio?.openSoundForCheck() }, 1500)
+                if (intent.getStringExtra("sound") != null) main.postDelayed({ studio?.openSoundForCheck(if (intent.getStringExtra("sound") == "2") 150 else 0) }, 1500)
             }
             "notebook" -> openNotebook()
             // Noodle Forge and the Noodler's settings, for checking their text fits

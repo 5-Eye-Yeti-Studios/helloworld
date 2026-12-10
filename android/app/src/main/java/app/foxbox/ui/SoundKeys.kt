@@ -46,11 +46,11 @@ object SoundKeys {
         }
         for ((v, h) in after) add(v, h)
         // clickable, so the ghosted panels behind it can't be touched
-        return ScrollView(c).apply { isVerticalScrollBarEnabled = false; isClickable = true; addView(keys) }
+        return ScrollView(c).apply { isVerticalScrollBarEnabled = false; isClickable = true; setBackgroundColor(Pal.alpha(Snes.INK, 0.85f)); addView(keys) }
     }
 
     /** Where the column sits in its drawer. */
-    fun columnParams() = FrameLayout.LayoutParams(Px.dp(EDGE), FrameLayout.LayoutParams.MATCH_PARENT)
+    fun columnParams() = FrameLayout.LayoutParams(Px.dp(6 + COL + 6), FrameLayout.LayoutParams.MATCH_PARENT)
 }
 
 /** Draws its children fading out to nothing at [SoundKeys.EDGE] from the left, over [SoundKeys.ZONE]. */

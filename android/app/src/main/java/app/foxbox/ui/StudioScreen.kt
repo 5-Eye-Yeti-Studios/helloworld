@@ -321,7 +321,16 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
     // ------------------------------------------------------------------ sound drawer
 
     /** Screenshot runs (`--es sound 1`): open the selected block's sound design drawer. */
-    fun openSoundForCheck() { if (!drawerOpen) runCatching { openDrawer(Studio.current) } }
+    fun openSoundForCheck(scrollDp: Int = 0) {
+        if (!drawerOpen) runCatching { openDrawer(Studio.current) }
+        // (and scrolled along, to see the panels ghost out under the keys)
+        if (scrollDp > 0) postDelayed({ firstScroller(drawer)?.scrollBy(Px.dp(scrollDp), 0) }, 400)
+    }
+    private fun firstScroller(v: View): HorizontalScrollView? = when (v) {
+        is HorizontalScrollView -> v
+        is android.view.ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { firstScroller(v.getChildAt(it)) }
+        else -> null
+    }
 
     private fun openDrawer(e: Engine) {
         drawerOpen = true; soundBtn?.on = true
