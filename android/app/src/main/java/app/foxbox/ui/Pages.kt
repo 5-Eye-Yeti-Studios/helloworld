@@ -664,9 +664,9 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
                 val gx = rr - u * 6 + press; val gy = t + u * 4 + press
                 c.fill(gx - u, gy - u, gx + u * 3, gy + u * 3, OUTLINE); c.fill(gx, gy, gx + u * 2, gy + u * 2, ROW_GEM[i / 4]); c.fill(gx, gy, gx + u, gy + u, HILITE)
                 if (sel) { c.fill(l + press, b + press - u * 0.5f, rr + press, b + press + u * 0.5f, Pal.ORANGE) }
-                // just the pad's number, big and centred
+                // just the pad's number, centred and sized well inside the key so it never reaches the corner gem
                 nmP.color = if (lit) Pal.CREAM else 0xFF2E2A38.toInt()
-                nmP.textSize = minOf(Px.dp(30f), (b - t) * 0.5f, (rr - l) * 0.45f)
+                nmP.textSize = minOf(Px.dp(20f), (b - t) * 0.32f, (rr - l) * 0.28f)
                 c.textCentered("${i + 1}", (l + rr) / 2 + press, (t + b) / 2 + press, nmP)
             }
         }
