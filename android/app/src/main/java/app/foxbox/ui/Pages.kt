@@ -661,13 +661,19 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
                 c.fill(l + u * 3 + press, b - u * 2 + press, rr - u * 2 + press, b - u + press, EDGE_D)
                 c.fill(rr - u * 2 + press, t + u * 3 + press, rr - u + press, b - u * 2 + press, EDGE_D)
                 // coloured row gem in the corner, like the face buttons on a pad controller
-                val gx = rr - u * 6 + press; val gy = t + u * 4 + press
-                c.fill(gx - u, gy - u, gx + u * 3, gy + u * 3, OUTLINE); c.fill(gx, gy, gx + u * 2, gy + u * 2, ROW_GEM[i / 4]); c.fill(gx, gy, gx + u, gy + u, HILITE)
+                // (sized with the key, so small screens don't get a gem as big as the number)
+                val g = minOf(u * 2, (rr - l) * 0.1f); val o = minOf(u, g * 0.5f)
+                val gx = rr - u * 2 - o - g * 2 + press; val gy = t + u * 2 + o + press
+                c.fill(gx - o, gy - o, gx + g + o, gy + g + o, OUTLINE); c.fill(gx, gy, gx + g, gy + g, ROW_GEM[i / 4]); c.fill(gx, gy, gx + g * 0.5f, gy + g * 0.5f, HILITE)
                 if (sel) { c.fill(l + press, b + press - u * 0.5f, rr + press, b + press + u * 0.5f, Pal.ORANGE) }
                 // just the pad's number, centred and sized well inside the key so it never reaches the corner gem
                 nmP.color = if (lit) Pal.CREAM else 0xFF2E2A38.toInt()
-                nmP.textSize = minOf(Px.dp(20f), (b - t) * 0.32f, (rr - l) * 0.28f)
-                c.textCentered("${i + 1}", (l + rr) / 2 + press, (t + b) / 2 + press, nmP)
+                // Fit it between the key's left bevel and the gem, so the two can never touch.
+                val fl = l + u * 3; val fr = gx - o - u - press
+                nmP.textSize = minOf(Px.dp(20f), (b - t) * 0.34f)
+                val tw = nmP.measureText("${i + 1}")
+                if (tw > fr - fl) nmP.textSize *= (fr - fl) / tw
+                c.textCentered("${i + 1}", (fl + fr) / 2 + press, (t + b) / 2 + u * 0.5f + press, nmP)
             }
         }
         @SuppressLint("ClickableViewAccessibility")
