@@ -140,10 +140,12 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             val trioInFoot = seq != null && chordsShown
             val n = if (micBtn != null) 3 else 0
             var hIn = (h - paddingTop - paddingBottom) / dp
+            // the XY pad's two label strips (above and below the square) take height too
+            val strips = XyPad.STRIP_DP * 2f
             // Leaves' momentary buttons sit under the XY pad: the pad gives up the height for their row
             fxRow?.let { r ->
                 val rowH = UNDER_ROW + 3f
-                xy = minOf(xy, (hIn - rowH) * dp)
+                xy = minOf(xy, (hIn - rowH - strips) * dp)
                 // too narrow for four: Lock and Glitch keep the row, 8 and 4 step out
                 val want = if (xy / dp >= 150f) 4 else 2
                 if (want != fxShown) { fxShown = want; for (k in 2 until r.childCount) r.getChildAt(k).visibility = if (want == 4) VISIBLE else GONE }
@@ -155,7 +157,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             var want = false
             if (n > 0 && chordsShown && chordRow < COMFY_CHORD) {
                 val need = ((n + 1) / 2) * (UNDER_ROW + 3f) + 4f
-                val fit = (hIn - need) * dp
+                val fit = (hIn - need - strips) * dp
                 if (fit >= XY_MIN * dp) { xy = minOf(xy, fit); want = true }
             }
             if (want != compact) { compact = want; dock() }
