@@ -347,11 +347,22 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
                 if (!after && h > 0.001f) x = harmonics(x, h, hd, hf, hc, dtN)
                 var y = filter(type, x, res)
                 if (after && h > 0.001f) y = harmonics(y, h, hd, hf, hc, dtN)
-                val out = y * amp.next() * vel * (0.5f + acc * 0.3f) * LEVEL
+                val out = ceiling(y * amp.next() * vel * (0.5f + acc * 0.3f) * LEVEL)
                 l[j] += out; r[j] += out
             }
             i = end
         }
+    }
+
+    /**
+     * A soft ceiling on the block's output: only the peaks above [KNEE] (a filter snapping open, a fuzz at full
+     * Drive) are rounded off, so at its default Volume Bumble tops out just under 0 dBFS on its meter.
+     */
+    private fun ceiling(x: Float): Float {
+        val a = abs(x)
+        if (a <= KNEE) return x
+        val y = KNEE + ROOM * fastTanh((a - KNEE) / ROOM)
+        return if (x < 0f) -y else y
     }
 
     /** Warp: the first half of the cycle squeezed or stretched into [w] of it (0.5 = straight). */
@@ -391,9 +402,10 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
         // the fuzz's tone (Height), then the DC the rectifier leaves
         fzLp += hTone * (f - fzLp); f = fzLp
         hy = f - hx + 0.995f * hy; hx = f; f = hy
-        // level it back to the note's own loudness, so Drive changes the sound, not the volume
-        val af = abs(f); envOut += (if (af > envOut) 0.05f else 0.0015f) * (af - envOut)
-        val fuzz = f * (envIn / maxOf(envOut, 1e-4f)).coerceAtMost(8f) * 1.1f
+        // level it back to the note's own loudness, so Drive changes the sound, not the volume: the follower
+        // catches peaks at once (no overshoot as a note starts), and the dense fuzz gets less make-up as Drive rises
+        val af = abs(f); if (af > envOut) envOut = af else envOut += 0.0015f * (af - envOut)
+        val fuzz = f * (envIn / maxOf(envOut, 1e-4f)).coerceAtMost(8f) * (1f - 0.35f * drive)
         return x + (fuzz - x) * h
     }
 
@@ -507,3 +519,6 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
 
 /** Bumble's output level, matched to the other instruments (see the loudness check). */
 private const val LEVEL = 0.6f
+/** The output ceiling (see Bumble.ceiling): the knee, and the room above it. With outLevel 2.818 and Volume 0.8, the peak is about -0.9 dBFS. */
+private const val KNEE = 0.28f
+private const val ROOM = 0.12f
