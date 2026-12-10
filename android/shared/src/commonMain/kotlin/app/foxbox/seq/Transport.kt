@@ -79,6 +79,12 @@ class Transport {
         var lastX = -1f; var lastY = -1f
     }
     private val takes = HashMap<Engine, Take>()
+    /**
+     * Notes played just before a take starts (rushing the first downbeat, within [GRACE]): kept, and put on the
+     * take's first beat, instead of being lost because recording hadn't begun yet.
+     */
+    private val early = HashMap<Engine, Take>()
+    private val earlyAt = HashMap<Int, Double>()
 
     val bar get() = Math.floorDiv(tick.toLong(), Ticks.BAR.toLong())
     val beat get() = Math.floorMod(Math.floorDiv(tick.toLong(), Ticks.PPQ.toLong()), 4L)
@@ -140,7 +146,7 @@ class Transport {
             Rec.ARMED -> { rec = Rec.OFF; freeRec = false; changed(); return }
             Rec.OFF -> {}
         }
-        recTarget = target; recLen = Int.MAX_VALUE / 2; freeRec = true
+        recTarget = target; recLen = Int.MAX_VALUE / 2; freeRec = true; early.clear(); earlyAt.clear()
         if (!playing) { arrangement?.releaseAll(); tick = from - Ticks.BAR; playing = true; recStart = from }
         else recStart = if (tick < from) from else tick + 1
         rec = Rec.ARMED
@@ -186,7 +192,7 @@ class Transport {
         else if (sampRec == Rec.ARMED) { sampRec = Rec.OFF; listener?.onSamplerTakeEnded(-1.0, -1.0) }
         engines.forEach { it.allOff() }
         extraEngines().forEach { it.allOff() }
-        playing = false; rec = Rec.OFF; takes.clear(); tick = 0.0
+        playing = false; rec = Rec.OFF; takes.clear(); early.clear(); earlyAt.clear(); tick = 0.0
         queued = null; queuedAt = -1.0; onSwitch = null; sceneLen = 0; sceneStart = 0.0
         changed()
     }
@@ -199,7 +205,7 @@ class Transport {
             Rec.ARMED -> { rec = Rec.OFF; changed(); return }
             Rec.OFF -> {}
         }
-        recTarget = target; recLen = lenTicks
+        recTarget = target; recLen = lenTicks; early.clear(); earlyAt.clear()
         if (!playing) {
             // Always a one-bar count-in (it clicks whether or not the metronome is on), in Jam and Clips alike.
             tick = -Ticks.BAR.toDouble()
@@ -287,14 +293,24 @@ class Transport {
     // ---------------------------------------------------------------- recording hooks (audio thread)
 
     private fun taking(e: Engine) = rec == Rec.RECORDING && (recTarget == null || recTarget === e)
+    /** Armed and within [GRACE] of the take's start: a note played now is rushing the first beat. */
+    private fun rushing(e: Engine) = rec == Rec.ARMED && (recTarget == null || recTarget === e) && tick >= recStart - GRACE
     private fun rel() = (tick - recStart).toInt().coerceAtLeast(0)
 
     fun recNoteOn(e: Engine, key: Int, note: Int, vel: Float) {
+        if (rushing(e)) { early.getOrPut(e) { Take() }.open[key] = Clip.Note(0, 0, note, vel); earlyAt[key] = tick; return }
         if (!taking(e)) return
         takes.getOrPut(e) { Take() }.open[key] = Clip.Note(rel(), 0, note, vel)
     }
 
     fun recNoteOff(e: Engine, key: Int) {
+        if (rec == Rec.ARMED) {
+            // a rushed note let go before the take began: it keeps the length it was held for
+            val t = early[e] ?: return
+            val n = t.open.remove(key) ?: return
+            t.notes += n.copy(dur = maxOf(Ticks.STEP / 4, (tick - (earlyAt.remove(key) ?: tick)).toInt()))
+            return
+        }
         if (!taking(e)) return
         val t = takes[e] ?: return
         val n = t.open.remove(key) ?: return
@@ -303,6 +319,7 @@ class Transport {
 
     /** One-shot hit (drums): fixed short length. */
     fun recHit(e: Engine, note: Int, vel: Float) {
+        if (rushing(e)) { early.getOrPut(e) { Take() }.notes += Clip.Note(0, Ticks.STEP / 2, note, vel); return }
         if (!taking(e)) return
         takes.getOrPut(e) { Take() }.notes += Clip.Note(rel(), Ticks.STEP / 2, note, vel)
     }
@@ -314,7 +331,7 @@ class Transport {
         val t0 = tick
         blockStartTick = t0
         val t1 = t0 + n * bpm * Ticks.PPQ / 60.0 / SR
-        if (rec == Rec.ARMED && t1 > recStart) { rec = Rec.RECORDING; takes.clear(); changed() }
+        if (rec == Rec.ARMED && t1 > recStart) { rec = Rec.RECORDING; takes.clear(); takes.putAll(early); early.clear(); earlyAt.clear(); changed() }
         if (audioRec == Rec.ARMED && t1 > audioRecStart) { audioRec = Rec.RECORDING; audioIn?.markStart(latencyFrames); changed() }
         if (chopRec == Rec.ARMED && t1 > chopStart) {
             chopRec = Rec.RECORDING
@@ -393,7 +410,13 @@ class Transport {
         }
         takes.clear(); rec = Rec.OFF
         // Newly recorded clips keep looping right where recording ended.
-        for (c in made) engines.firstOrNull { it.id == c.engine }?.let { e -> players += player(c, e, recStart + end) }
+        // (the take usually ends partway through an audio block: play that part now, or the clip's first note,
+        // right on its downbeat, would be skipped on the first time round)
+        for (c in made) engines.firstOrNull { it.id == c.engine }?.let { e ->
+            val p = player(c, e, recStart + end)
+            if (tick > p.startTick) p.process(p.startTick, tick)
+            players += p
+        }
         syncIds()
         if (made.isNotEmpty()) listener?.onRecorded(made)
         changed()
@@ -547,3 +570,6 @@ interface TakeInput {
     fun markStart(latencyFrames: Int)
     fun markEnd(latencyFrames: Int)
 }
+
+/** How early (ticks: a 16th note and a half) a note may come before a take starts and still count as its first beat. */
+private const val GRACE = Ticks.STEP * 1.5
