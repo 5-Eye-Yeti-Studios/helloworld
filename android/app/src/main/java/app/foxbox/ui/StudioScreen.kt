@@ -144,6 +144,8 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
 
     private lateinit var playBtn: Btn
     private lateinit var metroBtn: Btn
+    /** The tempo box: redrawn on every change, since Noodle Forge and the tempo tools set the tempo from elsewhere. */
+    private var bpmBox: View? = null
     private lateinit var nameBtn: Btn
 
     /** A phone too narrow for the whole top bar: it goes compact so every button stays in view. */
@@ -164,6 +166,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         val stopBtn = Btn(c, "■", Pal.BROWN_L, 40).apply { onClick = { Studio.stop() } }
         val bpm = Stepper(c, "BPM", if (narrow) 78 else 92, { Studio.project.bpm.toInt().toString() }) { Studio.setBpm(Studio.project.bpm + it) }
         bpm.onMiddle = { host.bpmDialog() }
+        bpmBox = bpm
         bpm.onLong = { host.tempoTools() }
         metroBtn = Btn(c, "Click", Pal.AQUA).apply { onClick = { Studio.setMetronome(!t.metronome) } }
         val left = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
@@ -296,6 +299,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
             b.requestLayout()
         }
         metroBtn.on = t.metronome
+        bpmBox?.invalidate()
         micBtn?.let { b ->
             val on = host.micTarget() == Studio.current.id
             b.on = on; b.blink = on && t.sampRec != Transport.Rec.RECORDING

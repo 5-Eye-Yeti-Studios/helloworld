@@ -46,7 +46,7 @@ class Minds : Engine("minds", "Minds") {
         val old = length.value.toInt(); val nn = app.foxbox.seq.Loop.snap(n)
         length.set(nn.toFloat()); app.foxbox.seq.Loop.extend(pattern, old, nn); app.foxbox.seq.Loop.extend(generated, old, nn)
     }
-    val generative = p.num("generative", "Generative", 0f, 1f, 0.5f, Fmt.PCT)
+    val generative = p.num("generative", "Generative", 0f, 1f, 0f, Fmt.PCT)
     val density = p.num("density", "Density", 0f, 1f, 0.5f, Fmt.PCT)
     val swing = p.num("swing", "Swing", 0f, 0.6f, 0f, Fmt.PCT)
     val mutate = p.num("mutate", "Mutation", 0f, 1f, 0.3f, Fmt.PCT)
@@ -103,7 +103,20 @@ class Minds : Engine("minds", "Minds") {
     private val rng = Rng(31)
     private val drums = Array(DRUMS.size) { Drum(it) }
 
-    init { fill(pattern, 1234); generate(4321) }
+    init { basic(pattern); generate(4321) }
+
+    /**
+     * The groove a new Minds starts with: kick on 1 and 3, snare on 2 and 4, a closed hat on every 8th note,
+     * and nothing else (no fills, no ghost notes) in every bar.
+     */
+    private fun basic(target: Array<FloatArray>) {
+        target.forEach { it.fill(0f) }
+        for (st in 0 until STEPS) when (st % 16) {
+            0, 8 -> target[0][st] = 1f
+            4, 12 -> target[1][st] = 0.9f
+        }
+        for (st in 0 until STEPS step 2) target[2][st] = 0.7f
+    }
 
     private fun fill(target: Array<FloatArray>, s: Int) {
         val r = Rng(s * 7919 + 1)
@@ -305,7 +318,7 @@ class Minds : Engine("minds", "Minds") {
         }
         pattern.forEach { it.fill(0f) }; generated.forEach { it.fill(0f) }
         seed = o?.optInt("seed", 4321) ?: 4321
-        if (!read("pattern", pattern)) fill(pattern, 1234)
+        if (!read("pattern", pattern)) basic(pattern)
         if (!read("generated", generated)) generate(seed)
     }
 }
