@@ -277,6 +277,11 @@ class Wraith {
      * at Mix. `tick` is the transport position (for rhythm and delay sync) and
      * `scaleMask` has bit n set for each pitch class n (0 = C) in the scale.
      */
+    // guardrails: what Wraith adds is kept near the level of what's feeding it, and fades once that stops
+    private var refLevel = 0f
+    private var wetLevel = 0f
+    private var guard = 1f
+
     fun process(l: FloatArray, r: FloatArray, n: Int, bpm: Float, tick: Double, scaleMask: Int) {
         layout(scaleMask)
         setupVerb()
@@ -321,6 +326,10 @@ class Wraith {
         val gSize = ((0.02f + grainSize.value * grainSize.value * 0.3f) * SRF).toInt()
         val dr = drift.value
         val wd = width.value
+        // the loudness allowance follows the input and dies away over Dwell (+2 s) once it stops (-60 dB by then)
+        val refRel = exp(-6.9f / ((dwell.value + 2f) * SRF))
+        val wetAtk = exp(-1f / (0.005f * SRF)); val wetRel = exp(-1f / (0.12f * SRF))
+        val gDown = exp(-1f / (0.002f * SRF)); val gUp = exp(-1f / (0.25f * SRF))
 
         var i = 0
         while (i < n) {
@@ -479,8 +488,16 @@ class Wraith {
                 cl = cl * (1f - 0.5f * vMix) + ol * 0.35f * vMix
                 cr = cr * (1f - 0.5f * vMix) + or * 0.35f * vMix
             }
+            // guardrail: no louder than the sound feeding it (its recent level, fading over Dwell)
+            refLevel = max(inEnv * 1.41f, refLevel * refRel)
+            val wa = max(abs(cl), abs(cr))
+            wetLevel = if (wa > wetLevel) wetAtk * wetLevel + (1 - wetAtk) * wa else wetRel * wetLevel + (1 - wetRel) * wa
+            val allowed = refLevel
+            val gt = if (wetLevel > allowed) allowed / wetLevel else 1f
+            guard = if (gt < guard) gDown * guard + (1 - gDown) * gt else gUp * guard + (1 - gUp) * gt
+            cl *= guard; cr *= guard
             // a soft ceiling on what Wraith adds, whatever the settings
-            l[i] += fastTanh(cl) * wet; r[i] += fastTanh(cr) * wet
+            l[i] += 0.8f * fastTanh(cl * 1.25f) * wet; r[i] += 0.8f * fastTanh(cr * 1.25f) * wet
             tk += ticksPerSample
             clock += ticksPerSample
             i++
