@@ -162,7 +162,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
 
     private fun topBar(c: Context): View {
         val t = Audio.transport
-        nameBtn = Btn(c, Studio.project.name, Pal.BROWN).apply { if (narrow) maxW = 64 }.apply { onClick = { Studio.save(true); host.showProjects() } }
+        nameBtn = Btn(c, Studio.project.name, Pal.BROWN).apply { if (narrow) maxW = 54 }.apply { onClick = { Studio.save(true); host.showProjects() } }
         playBtn = Btn(c, "▶", Pal.AQUA, 40).apply { onClick = { Studio.play() } }
         val stopBtn = Btn(c, "■", Pal.BROWN_L, 40).apply { onClick = { Studio.stop() } }
         // Drop: lets go of every chord left ringing, every arp and every held note (the clock keeps going);
@@ -180,7 +180,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         val left = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
         // (on narrow phones the metronome switch lives in the tempo's long-press menu, so everything fits)
         (if (narrow) listOf(nameBtn, playBtn, stopBtn, dropBtn, Position(c), bpm) else listOf(nameBtn, playBtn, stopBtn, dropBtn, Position(c), bpm, metroBtn)).forEach { left.addView(it, lp(WRAP, Px.dp(KEY))) }
-        left.addView(View(c), lp(Px.dp(if (narrow) 4 else 10), 1))
+        left.addView(View(c), lp(Px.dp(if (narrow) 1 else 10), 1))
         left.addView(instr, lp(WRAP, Px.dp(KEY)))
         val menu = Btn(c, if (narrow) "☰" else "☰ Menu", Snes.PURPLE, if (narrow) 44 else 0).apply { onClick = { host.mainMenu() } }
         return LinearLayout(c).apply {

@@ -305,6 +305,8 @@ Presets are saved under `5IY/Presets`.
   Use **MIDI → Mapping & MIDI learn** to map anything else, including any
   block parameter.
 
+**MIDI keys** play chromatically: every key sounds its own pitch, in the scale or not. In ☰ → MIDI you can switch to *snap to the scale*, where a key outside the scale plays the nearest scale note.
+
 ## Add-ons
 
 `data/Store.kt` has the add-on hooks:
@@ -358,5 +360,3 @@ The pixel fonts (Press Start 2P and Pixelify Sans, SIL Open Font License)
 are in `assets/fonts`. The included `foxbox-debug.keystore` signs test
 builds so new versions install over old ones. Make your own private key
 before publishing to the Play Store.
-
-**MIDI keys** play chromatically: every key sounds its own pitch, in the scale or not. In ☰ → MIDI you can switch to *snap to the scale*, where a key outside the scale plays the nearest scale note.
