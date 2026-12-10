@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import app.foxbox.Studio
 import app.foxbox.audio.Audio
+import app.foxbox.audio.AudioPrefs
 import app.foxbox.engines.Pickup
 import app.foxbox.fx.Flower
 import app.foxbox.seq.Loop
@@ -92,7 +93,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             val load = Btn(c, "Load", Pal.AQUA).apply { onClick = { host.pickAudio(id) } }
             val tune = Btn(c, "Tuner", Pal.SUN).apply { onClick = { host.showTuner(2) } }
             val bar = LinearLayout(c).apply { orientation = HORIZONTAL }
-            micBar = bar; micExtras = listOf(load, tune)
+            micBar = bar; micExtras = listOf(recModeBtn(c, id), load, tune)
             fillMicBar()
             col.addView(bar, lp(MATCH, Px.dp(40)).apply { bottomMargin = Px.dp(4) })
         }
@@ -138,7 +139,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             // Short screens: when the chord buttons would get too short to hit easily, the switches move
             // under the XY pad (which gives up a little height for them), so the seven chords get the column.
             val trioInFoot = seq != null && chordsShown
-            val n = if (micBtn != null) 3 else 0
+            val n = if (micBtn != null) 4 else 0
             var hIn = (h - paddingTop - paddingBottom) / dp
             // the XY pad's two label strips (above and below the square) take height too
             val strips = XyPad.STRIP_DP * 2f
@@ -482,7 +483,19 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
         latchBtn.on = pu.latch.on; latchBtn.invalidate()
         val vintage = pu.quality.index == 1
         qualityBtn.on = vintage; qualityBtn.text = if (vintage) "Vintage" else "Clean"; qualityBtn.requestLayout(); qualityBtn.invalidate()
-        recBtn?.let { b -> val on = host.micTarget() == "pad$i"; b.on = on; b.blink = on; b.text = if (on) "■ Stop" else "● Rec"; b.requestLayout() }
+        recBtn?.let { b ->
+            val on = host.micTarget() == "pad$i"
+            val t = Audio.transport
+            val clocked = on && Studio.samplerTarget == "pad$i"
+            b.on = on; b.blink = on && (!clocked || t.sampRec != app.foxbox.seq.Transport.Rec.RECORDING)
+            b.text = when {
+                !on -> "● Rec"
+                clocked && t.sampRec == app.foxbox.seq.Transport.Rec.ARMED -> if (t.tick < 0) "count-in…" else "next bar…"
+                clocked && t.sampEnd >= 0 -> "ending…"
+                else -> "■ Stop"
+            }
+            b.requestLayout()
+        }
         tuner?.invalidate()
         pads.invalidate(); seqPanel.refresh()
     }
@@ -529,7 +542,11 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
         editor.addView(title, lp(MATCH, Px.dp(26)))
         val load = Btn(c, "Load to pad", Pal.AQUA).apply { onClick = { host.pickAudio("pad$i") } }
         recBtn = Btn(c, "● Rec", Pal.ORANGE_D).apply { onClick = { host.toggleMic("pad$i") } }
-        editor.addView(row(c, load, recBtn!!).apply { load.layoutParams = lp(0, Px.dp(42), 1f); recBtn!!.layoutParams = lp(0, Px.dp(42), 0.8f).apply { leftMargin = Px.dp(4) } }, lp(MATCH, WRAP).apply { topMargin = Px.dp(4) })
+        val mode = recModeBtn(c, "pickup")
+        editor.addView(row(c, load, recBtn!!, mode).apply {
+            load.layoutParams = lp(0, Px.dp(42), 1f); recBtn!!.layoutParams = lp(0, Px.dp(42), 0.8f).apply { leftMargin = Px.dp(4) }
+            mode.layoutParams = lp(0, Px.dp(42), 0.7f).apply { leftMargin = Px.dp(4) }
+        }, lp(MATCH, WRAP).apply { topMargin = Px.dp(4) })
         val chop = Btn(c, "Chop…", Pal.ORANGE).apply { onClick = { host.chopMenu(i) } }
         val banks = Btn(c, "Banks…", Pal.HONEY).apply { onClick = { host.bankMenu() } }
         editor.addView(row(c, chop, banks).apply { chop.layoutParams = lp(0, Px.dp(42), 1f); banks.layoutParams = lp(0, Px.dp(42), 1f).apply { leftMargin = Px.dp(4) } }, lp(MATCH, WRAP).apply { topMargin = Px.dp(4) })
@@ -874,5 +891,20 @@ class FlowersPage(c: Context, private val host: Host) : LinearLayout(c) {
             if (e.actionMasked == MotionEvent.ACTION_DOWN) { val i = (e.x / width * 16).toInt().coerceIn(0, 15); f.gate[i] = !f.gate[i]; Studio.save() }
             return true
         }
+    }
+}
+
+/**
+ * The Bars / Free switch beside a sampler's record button. Bars: the mic take runs from bar line to bar line
+ * on the clock, so a loop fits the music. Free: the take is exactly as long as you record. Remembered per
+ * instrument ([key] is "reflections", "leaves" or "pickup" for all the pads).
+ */
+internal fun recModeBtn(c: Context, key: String) = Btn(c, "Bars", Pal.HONEY).apply {
+    fun show() { val bars = AudioPrefs.recBars(key); on = bars; text = if (bars) "Bars" else "Free"; requestLayout(); invalidate() }
+    show()
+    onClick = {
+        val bars = !AudioPrefs.recBars(key)
+        AudioPrefs.setRecBars(key, bars); show()
+        Studio.message(if (bars) "Bars: recordings snap to whole bars, so loops fit the music" else "Free: recordings are exactly as long as you record")
     }
 }

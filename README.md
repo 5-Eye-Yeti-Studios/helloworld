@@ -139,6 +139,8 @@ Every block has an **amp envelope** and a **filter with its own envelope**.
 | 🛻 **Pickup** | 16-pad sampler with chops and banks | See below |
 | 🥁 **Hollows** | Physically modelled drums and percussion | See below |
 
+Every sampler (Reflections, Leaves and each Pickup pad) has a **Bars / Free** switch beside its record button: **Bars** cuts the mic take from bar line to bar line so a loop fits the music; **Free** keeps it exactly as long as you recorded. Each instrument remembers its own choice (Reflections starts in Bars).
+
 **Bumble** (a mono wavetable bass synth with a hive of its own):
 - two **wavetable oscillators**: eight tables of its own (Basic, Honeycomb, Wingbeat, Nectar, Pollen, Hum,
   Stinger, Hive Voice), each scanned by **Position** and bent by **Warp** (pulse width on a square, a new

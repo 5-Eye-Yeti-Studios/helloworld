@@ -832,25 +832,30 @@ object Studio : Transport.Listener, MidiInput.Sink {
     // ------------------------------------------------------------------ sampler mic takes (Reflections, Leaves)
 
     /** The sampler currently recording from the mic, or null. */
-    @Volatile var samplerTarget: SampleEngine? = null
+    /** What the clock-run mic take is recording into: a sampler's id, or "pad3" for a Pickup pad. */
+    @Volatile var samplerTarget: String? = null
         private set
     private var samplerIn: AudioIn? = null
 
+    private fun targetTitle(target: String) = if (target.startsWith("pad")) "pad ${target.removePrefix("pad").toInt() + 1}" else Audio.engine(target)?.title ?: target
+    /** The record-mode setting a target follows: each sampler has its own, and all Pickup pads share one. */
+    fun recModeKey(target: String) = if (target.startsWith("pad")) "pickup" else target
+
     /**
-     * The Mic button on Reflections / Leaves: a sampler recording. From stop: a
-     * count-in, then record until pressed again. While other parts are playing,
-     * Reflections records in whole bars (from the next bar line to a bar line), so
-     * the take fits the music. Leaves records from the press. Press again to stop.
+     * A sampler's mic take on the clock (Reflections, Leaves, and Pickup pads in Bars mode). From stop: a
+     * count-in, then record until pressed again. In Bars mode the take runs from a bar line to a bar line (the
+     * next one while other parts are playing), so it fits the music; in Free mode it is exactly as long as you
+     * record. Press again to stop.
      */
-    fun samplerMic(e: SampleEngine) {
+    fun samplerMic(target: String) {
         val cur = samplerTarget
         if (cur != null) {
-            if (cur === e) Audio.post { t.recordSampler(false) } else message("${cur.title} is recording from the mic: stop it first")
+            if (cur == target) Audio.post { t.recordSampler(false) } else message("${targetTitle(cur).replaceFirstChar { it.uppercase() }} is recording from the mic: stop it first")
             return
         }
         val input = try { AudioIn(app, AudioPrefs.inputDevice) } catch (ex: Exception) { return message(ex.message ?: "Couldn't open the microphone") }
-        samplerIn = input; samplerTarget = e
-        val bars = e === Audio.reflections
+        samplerIn = input; samplerTarget = target
+        val bars = AudioPrefs.recBars(recModeKey(target))
         val latency = Audio.latencyMs + 12f + AudioPrefs.offsetMs
         val running = t.playing
         Audio.post {
@@ -858,35 +863,42 @@ object Studio : Transport.Listener, MidiInput.Sink {
             t.latencyFrames = (latency * SR / 1000f).toInt().coerceAtLeast(0)
             t.recordSampler(bars)
         }
+        val into = targetTitle(target)
         message(when {
-            !running -> "Count-in… recording into ${e.title}. Tap Mic to stop."
-            bars -> "Recording into ${e.title} from the next bar. Tap Mic to stop: it ends on a whole bar."
-            else -> "Recording into ${e.title}. Tap Mic to stop."
+            !running && bars -> "Count-in… recording into $into in whole bars. Tap again to stop: it ends on a bar line."
+            !running -> "Count-in… recording into $into. Tap again to stop."
+            bars -> "Recording into $into from the next bar. Tap again to stop: it ends on a whole bar."
+            else -> "Recording into $into. Tap again to stop."
         })
         changed()
     }
 
     override fun onSamplerTakeEnded(startTick: Double, endTick: Double) {
         val input = samplerIn ?: return
-        val e = samplerTarget ?: return
+        val target = samplerTarget ?: return
         samplerIn = null; t.sampIn = null
-        val inBars = t.sampQuantize && e === Audio.reflections
+        val inBars = t.sampQuantize
         val bpm = t.bpm
         Thread {
             val raw = try { input.finish()[2] } catch (_: Exception) { FloatArray(0) }
             main.post { samplerTarget = null; changed() }
             if (startTick < 0 || endTick < 0) return@Thread message("Mic take cancelled")
             if (raw.size < SR / 10) return@Thread message("No audio came in. Check the input in Audio settings.")
+            // a bar take is cut to exactly its bars, padding with silence if the input stopped a hair early
             val data = if (inBars) raw.copyOf(((endTick - startTick) * SR * 60.0 / (bpm * Ticks.PPQ)).toInt().coerceAtLeast(1)) else raw
             // 3 ms fades at the edges so the start and end don't click
             val fade = minOf(data.size / 2, (SR * 0.003f).toInt())
             for (i in 0 until fade) { val g = i / fade.toFloat(); data[i] *= g; data[data.size - 1 - i] *= g }
             AudioFiles.normalize(data)
             val bars = ((endTick - startTick) / Ticks.BAR).toInt().coerceAtLeast(1)
+            val name = if (inBars) "Mic take ($bars bar" + (if (bars > 1) "s" else "") + ")" else "Mic take"
             main.post {
-                setSample(e, data, if (inBars) "Mic take ($bars bar" + (if (bars > 1) "s" else "") + ")" else "Mic take")
-                // a whole-bar take remembers its tempo, so turning Stretch on keeps it in time
-                if (inBars) Audio.reflections.sampleBpm = bpm
+                if (target.startsWith("pad")) setPadSample(target.removePrefix("pad").toInt(), data, name)
+                else (Audio.engine(target) as? SampleEngine)?.let { e ->
+                    setSample(e, data, name)
+                    // a whole-bar take remembers its tempo, so turning Stretch on keeps it in time
+                    if (e === Audio.reflections) Audio.reflections.sampleBpm = if (inBars) bpm else 0f
+                }
             }
         }.start()
     }

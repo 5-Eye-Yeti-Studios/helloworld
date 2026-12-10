@@ -56,7 +56,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     private var mic: AudioFiles.Mic? = null
     private var micFor: String? = null
     private val main = Handler(Looper.getMainLooper())
-    override fun micTarget() = Studio.samplerTarget?.id ?: if (mic != null) micFor else null
+    override fun micTarget() = Studio.samplerTarget ?: if (mic != null) micFor else null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1402,9 +1402,12 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     }
 
     override fun toggleMic(target: String) {
-        // Reflections and Leaves record through the clock (count-in, looper takes); Pickup pads keep the simple recorder.
-        (Audio.engines.firstOrNull { it.id == target } as? SampleEngine)?.let { e ->
-            if (Studio.samplerTarget != null) Studio.samplerMic(e) else withMic { Studio.samplerMic(e) }
+        // Reflections and Leaves record through the clock (count-in, looper takes). Pickup pads do too in Bars
+        // mode; in Free mode they keep the simple recorder, which starts the moment you tap.
+        val clocked = Audio.engines.any { it.id == target && it is SampleEngine } ||
+            (target.startsWith("pad") && mic == null && (Studio.samplerTarget != null || AudioPrefs.recBars("pickup")))
+        if (clocked) {
+            if (Studio.samplerTarget != null) Studio.samplerMic(target) else withMic { Studio.samplerMic(target) }
             return
         }
         val m = mic
