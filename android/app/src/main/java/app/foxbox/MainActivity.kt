@@ -180,6 +180,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 intent.getStringExtra("tutorial")?.toIntOrNull()?.let { k -> main.postDelayed({ app.foxbox.ui.TutorialDialog.show(this, k.coerceIn(0, app.foxbox.session.Tutorial.count() - 1)) }, 1500) }
                 // `--es menu 1` (screenshot runs): the ☰ menu
                 if (intent.getStringExtra("menu") != null) main.postDelayed({ mainMenu() }, 1500)
+                // `--es sound 1` (screenshot runs): the sound design drawer, with its root note key
+                if (intent.getStringExtra("sound") != null) main.postDelayed({ studio?.openSoundForCheck() }, 1500)
             }
             "notebook" -> openNotebook()
             // Noodle Forge and the Noodler's settings, for checking their text fits

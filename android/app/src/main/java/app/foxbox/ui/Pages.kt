@@ -593,7 +593,7 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
     }
 
     /** A small physical slide switch: slide the knob across with a finger to flip it (a tap alone doesn't). */
-    private class SlideSwitch(c: Context, private val get: () -> Boolean, private val set: (Boolean) -> Unit) : PixelView(c) {
+    class SlideSwitch(c: Context, private val get: () -> Boolean, private val set: (Boolean) -> Unit) : PixelView(c) {
         private var dragX = -1f; private var startX = 0f; private var startOn = false
         private val lab = Px.text(9f, Pal.BROWN_D, headFont = true)
         override fun paint(c: Canvas) {

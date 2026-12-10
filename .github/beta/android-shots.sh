@@ -38,6 +38,7 @@ start; shot 01-title 6
 start --es screen studio --es page gusts; shot 02-studio-gusts 6
 start --es screen studio --es page gusts --es hold 0; shot 02b-studio-gusts-strum 6
 for pg in reflections leaves minds bumble pickup hollows flowers; do start --es screen studio --es page $pg; shot 03-studio-$pg 5; done
+for pg in reflections gusts leaves; do start --es screen studio --es page $pg --es sound 1; shot 03s-sound-$pg 5; done
 start --es screen clibbins; shot 04-clibbins 6
 # the same with clips: every recorded clip is in the Clip Launcher, one of them daisy-chained to a flower
 start --es screen clibbins --es demo clips; shot 04c-clibbins-clips 6

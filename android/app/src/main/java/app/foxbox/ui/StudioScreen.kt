@@ -316,6 +316,9 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
 
     // ------------------------------------------------------------------ sound drawer
 
+    /** Screenshot runs (`--es sound 1`): open the selected block's sound design drawer. */
+    fun openSoundForCheck() { if (!drawerOpen) runCatching { openDrawer(Studio.current) } }
+
     private fun openDrawer(e: Engine) {
         drawerOpen = true; soundBtn?.on = true
         drawer.removeAllViews()
@@ -323,7 +326,8 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
             // Gusts and Bumble have their own: patch cords (and Gusts' left / right voice sets, Bumble's tables)
             drawer.setBackgroundColor(0)
             val extra = if (e is app.foxbox.engines.Bumble) listOf("Tables…" to { host.wavetableMenu() }) else emptyList()
-            drawer.addView(CordSound(context, e, { closeDrawer() }, { host.presetMenu(e.id) }, extra), LayoutParams(MATCH, MATCH))
+            drawer.addView(CordSound(context, e, { closeDrawer() }, { host.presetMenu(e.id) }, extra), LayoutParams(MATCH, MATCH).apply { bottomMargin = rootBand(e) })
+            addRootKey(e)
             drawer.visibility = VISIBLE; drawer.bringToFront()
             return
         }
@@ -345,10 +349,32 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
             params.forEach { flow.addView(Knob(context, it, col)) }
             panel.addView(flow, lp(Px.dp(74) * ((params.size + 1) / 2), WRAP))
             strip.addView(panel, lp(WRAP, WRAP).apply { rightMargin = Px.dp(6) })
+            // Reflections: a tuner beside its Sample settings, switched on and off like Pickup's pad tuner
+            if (name == "Sample" && e.id == "reflections" && e is SampleEngine) {
+                val tp = Panel(context, "Tuner", accent = col)
+                val t = SampleTuner(context, e)
+                tp.addView(t, lp(Px.dp(190), Px.dp(76)))
+                tp.addView(PickupPage.SlideSwitch(context, { SampleTuner.on }) { SampleTuner.on = it; t.invalidate() }, lp(Px.dp(190), Px.dp(30)).apply { topMargin = Px.dp(3) })
+                strip.addView(tp, lp(WRAP, WRAP).apply { rightMargin = Px.dp(6) })
+            }
         }
-        drawer.addView(HorizontalScrollView(context).apply { addView(strip) }, LayoutParams(MATCH, MATCH))
+        drawer.addView(HorizontalScrollView(context).apply { addView(strip) }, LayoutParams(MATCH, MATCH).apply { bottomMargin = rootBand(e) })
+        addRootKey(e)
         drawer.visibility = VISIBLE
         drawer.bringToFront()
+    }
+
+    /** Melodic blocks keep a band at the foot of their sound design for the root-note key (0 for drums). */
+    private fun rootBand(e: Engine) = if (Blocks.get(e.id)?.melodic == true) Px.dp(ROOT_BAND) else 0
+
+    /** The root-note key, bottom centre and always in view, on a strip of its own so it never covers a setting. */
+    private fun addRootKey(e: Engine) {
+        if (rootBand(e) == 0) return
+        drawer.addView(View(context).apply { setBackgroundColor(Tv.BEZEL); isClickable = true },
+            LayoutParams(MATCH, Px.dp(ROOT_BAND)).apply { gravity = android.view.Gravity.BOTTOM })
+        drawer.addView(RootKey(context, e), LayoutParams(Px.dp(96), Px.dp(ROOT_BAND - 8)).apply {
+            gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL; bottomMargin = Px.dp(4)
+        })
     }
 
     private fun closeDrawer() {
@@ -357,6 +383,11 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         soundBtn?.on = false
         drawer.visibility = GONE
         Studio.save()
+    }
+
+    private companion object {
+        /** The root-note key's band at the foot of a melodic block's sound design (dp). */
+        const val ROOT_BAND = 64
     }
 }
 

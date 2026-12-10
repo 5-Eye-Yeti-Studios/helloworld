@@ -53,6 +53,31 @@ abstract class SampleEngine(id: String, title: String, attack: Float, release: F
     }
     protected abstract fun defaultSample(): FloatArray
 
+    /** The Fine Tune setting (semitones), for the sample tuner. */
+    val fineTune get() = tune.value
+    /**
+     * The pitch the sample sits at as recorded, from Sample Start on (fractional MIDI note, 0 = no clear pitch),
+     * for the sample tuner. Worked out once per sample and start point.
+     */
+    fun samplePitch(): Float {
+        val d = sample; val st = start.value
+        if (pitchFor === d && pitchAt == st) return pitchVal
+        val track = app.foxbox.audio.PitchTrack(4096)
+        val a = (st * (d.size - 1)).toInt()
+        var best = 0f; var bestC = 0f
+        // several windows after the attack: the clearest answer wins
+        for (k in 0 until 6) {
+            val at = a + (SR * (0.03f + k * 0.08f)).toInt()
+            if (at + 4096 >= d.size) break
+            val hz = track.detect(d, at, 4096, SRF, 30f, 2000f)
+            if (hz > 0f && track.clarity > bestC) { bestC = track.clarity; best = app.foxbox.audio.PitchTrack.midi(hz) }
+        }
+        val m = if (bestC > 0.6f) best else 0f
+        pitchFor = d; pitchAt = st; pitchVal = m
+        return m
+    }
+    private var pitchFor: FloatArray? = null; private var pitchAt = -1f; private var pitchVal = 0f
+
     /** Short ramp at region edges so nothing clicks. */
     protected val declick get() = 0.005f * SRF
 
