@@ -146,10 +146,12 @@ Every block has an **amp envelope** and a **filter with its own envelope**.
 - **imported wavetables**: eight slots for your own WAV tables (2048-sample frames, up to 64 frames), under
   **Tables…** in the sound panel
 - sub oscillator (-1/-2 octaves, sine, square or narrow pulse), noise and ring mod
-- **Harmonics**: a distortion that grows exact overtones (2nd to 8th) from the note, with Even, Odd, Height,
-  Drive and Focus (just the fundamental, clean; or the whole wave, gritty), before or after the filter
-- **Chord** (in Harmonics): grows the chord you last tapped out of every note, as just-tuned overtones driven
-  together like distortion, so a bass line or step sequence takes on each chord's colour (the key's home chord until you tap one)
+- **Harmonics**: between a harmonic exciter and an octave fuzz. Overtones (2nd to 8th) locked to the played note's
+  own pitch are grown, then driven with the note into a clipper: **Harm Drive** goes from a warm glow to a full fuzz,
+  **Even** feeds an octave fuzz's rectifier (the octave up), **Odd** pushes the symmetric clipper, **Height** tilts the
+  overtones and the fuzz's tone, **Focus** picks the clean fundamental or the whole wave; before or after the filter
+- **Chord** (in Harmonics): grows the chord you last tapped out of every note in it, as just-tuned tones driven
+  into the fuzz with the note; a note outside the chord (or before you tap one) grows its fifth and octave instead
 - five filters with their own voices: **Velvet 12** (soft, blooming resonance), **Thorn 18** (three poles,
   uneven clipping in the feedback), **Hive Formant** (vowels u-o-a-e-i along the cutoff), **Comb** (tuned
   echo, plucked and metallic) and **Twin Peak** (two resonant peaks over the body)

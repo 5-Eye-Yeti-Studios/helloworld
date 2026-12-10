@@ -188,7 +188,7 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
     fun chord(notes: IntArray) { var m = 0; for (x in notes) m = m or (1 shl Math.floorMod(x, 12)); if (m != 0) { chordMask = m; hand?.chordMask = m } }
     // chord overtones: up to 7 chord tones × 2 octaves
     private val cRatio = FloatArray(14); private val cGain = FloatArray(14); private val cPh = FloatArray(14)
-    private var cCount = 0; private var cEnv = 0f
+    private var cCount = 0
 
     private fun start(n: Int, velocity: Float, legato: Boolean) {
         note = n; target = mtof(n.toFloat()); vel = velocity; accentOn = velocity >= 0.95f
@@ -266,6 +266,9 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
     private val fA = Svf(); private val fB = Svf(); private val fC = Svf(); private val body = Svf()
     private val comb = DelayLine(SR / 20 + 8); private var combLp = 0f
     private var focusZ = 0f; private var hx = 0f; private var hy = 0f
+    // the fuzz: the note's own phase (overtones lock to it), followers for level matching, and its tone
+    private var phH = 0f; private var envIn = 0f; private var envOut = 0f; private var fzLp = 0f
+    private var hEven = 0.6f; private var hOdd = 0.4f; private var hTone = 0.5f
     private val hw = FloatArray(9)
 
     private fun renderVoice(l: FloatArray, r: FloatArray, n: Int) {
@@ -300,13 +303,15 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
             val o2ratio = semis(v(semi2) + mv(fine2, offs[T_FINE2]) / 100f)
             val lv1 = mv(l1, offs[T_L1]); val lv2 = mv(l2, offs[T_L2]); val ls = mv(subL, offs[T_SUB]); val ln = mv(noiseL, offs[T_NOISE]); val lr = mv(ringL, offs[T_RING])
             val h = mv(harm, offs[T_HARM]); val hd = mv(harmDrive, offs[T_HDRIVE]); val hf = mv(harmFocus, offs[T_HFOCUS])
-            val hDr = 0.5f + hd * 3.5f
             if (h > 0.001f) {
                 val ev = mv(harmEven, offs[T_HEVEN]); val od = mv(harmOdd, offs[T_HODD]); val ht = mv(harmHeight, offs[T_HHEIGHT])
                 var sum = 0f
                 for (k in 2..8) { val w = (k / 2f).pow(ht * 2f) / (k - 1) * (if (k % 2 == 0) ev else od); hw[k] = w; sum += w }
                 val norm = 1f / maxOf(0.5f, sum)
                 for (k in 2..8) hw[k] *= norm
+                hEven = ev; hOdd = od
+                // Height also darkens (low) or opens (high) the fuzz's tone
+                hTone = 1f - exp(-TAU * (2500f * 2f.pow(ht * 2.3f)).coerceAtMost(SRF * 0.45f) / SRF)
             }
             val hc = if (h > 0.001f) mv(harmChord, offs[T_HCHORD]) else 0f
             if (hc > 0.001f) chordSetup(mv(harmHeight, offs[T_HHEIGHT])) else cCount = 0
@@ -339,9 +344,9 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
                 var x = o1 * lv1 + o2 * lv2 + sub * ls * 0.8f + rng.bi() * ln * 0.5f + o1 * o2 * lr
                 // Harmonics: overtones grown from the note (its fundamental, or as much of the wave as Focus lets in)
                 focusZ += focusA * (x - focusZ)
-                if (!after && h > 0.001f) x = harmonics(x, h, hDr, hf) + chordTones(x, h * hc, hDr, dtN)
+                if (!after && h > 0.001f) x = harmonics(x, h, hd, hf, hc, dtN)
                 var y = filter(type, x, res)
-                if (after && h > 0.001f) y = harmonics(y, h, hDr, hf) + chordTones(y, h * hc, hDr, dtN)
+                if (after && h > 0.001f) y = harmonics(y, h, hd, hf, hc, dtN)
                 val out = y * amp.next() * vel * (0.5f + acc * 0.3f) * LEVEL
                 l[j] += out; r[j] += out
             }
@@ -352,21 +357,51 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
     /** Warp: the first half of the cycle squeezed or stretched into [w] of it (0.5 = straight). */
     private fun warped(ph: Float, w: Float): Float = if (w == 0.5f) ph else if (ph < w) ph * 0.5f / w else 0.5f + (ph - w) * 0.5f / (1f - w)
 
-    private fun harmonics(x: Float, h: Float, dr: Float, focus: Float): Float {
-        val src = focusZ + (x - focusZ) * focus
-        val s = fastTanh(src * dr)
-        // Chebyshev polynomials: T_k(cos θ) = cos kθ, so each adds exactly the k-th overtone of what goes in
-        var t0 = 1f; var t1 = s; var sum = 0f
-        for (k in 2..8) { val t2 = 2f * s * t1 - t0; sum += hw[k] * t2; t0 = t1; t1 = t2 }
-        // the even ones carry a little DC: block it
-        hy = sum - hx + 0.995f * hy; hx = sum
-        val level = minOf(1f, abs(x) * 0.6f + 0.4f * abs(focusZ) * dr)
-        return x * (1f - h * 0.15f) + h * hy * level * 1.3f
+    /**
+     * Harmonics, between a harmonic exciter and an octave fuzz. A sine locked to the playing note's own phase grows
+     * the overtones (Chebyshev polynomials of it give exactly the 2nd to 8th harmonics, weighted by Even, Odd and
+     * Height), Even adds an octave up the way an octave fuzz's rectifier does, and Chord adds the tapped chord's
+     * tones; all of it, with the note itself (Focus: its clean fundamental or the whole wave), is driven into a
+     * clipper by Harm Drive (warm at 0, a full fuzz at 100%), levelled back to the note's loudness and mixed in by
+     * Harmonics. Everything that's added is a whole-number or just-intonation multiple of the note, so it follows it.
+     */
+    private fun harmonics(x: Float, h: Float, drive: Float, focus: Float, chord: Float, dt: Float): Float {
+        // how loud the note is right now (the added tones follow it, like a pedal following the string)
+        val ax = abs(x); envIn += (if (ax > envIn) 0.05f else 0.0015f) * (ax - envIn)
+        val e = envIn * 1.4f
+        phH += dt; if (phH >= 1f) phH -= 1f
+        val c1 = sin(TAU * phH)
+        // overtones of the locked sine
+        var t0 = 1f; var t1 = c1; var ov = 0f
+        for (k in 2..8) { val t2 = 2f * c1 * t1 - t0; ov += hw[k] * t2; t0 = t1; t1 = t2 }
+        val oct = 2f * c1 * c1 - 1f   // cos 2θ: an octave up, in phase with the note
+        // what goes into the clipper: the note (its fundamental, or as much of the wave as Focus lets in) plus the grown tones
+        val note = focusZ + (x - focusZ) * focus
+        // Drive grows the added tones as well as pushing the clipper: a glow at 0, a full octave fuzz at 100%
+        val grow = 0.15f + 0.85f * drive
+        var pre = note + e * grow * (ov * 0.8f + oct * hEven * 0.7f)
+        if (chord > 0.001f) pre += chordTones(e, chord, dt)
+        // two clippers, both pushed by Drive: a symmetric one (odd harmonics; Odd sets how hard it's pushed and how
+        // hard its knee is) and an octave fuzz's full-wave rectifier (even harmonics and the octave up; Even sets how much)
+        val hot = 0.6f + drive * drive * 40f
+        val us = pre * (0.6f + drive * drive * 40f * (0.1f + 0.9f * hOdd))
+        val soft = fastTanh(us)
+        val sym = soft + (us.coerceIn(-1f, 1f) - soft) * hOdd * 0.6f
+        var f = sym + abs(fastTanh(pre * hot)) * hEven * 1.2f
+        // the fuzz's tone (Height), then the DC the rectifier leaves
+        fzLp += hTone * (f - fzLp); f = fzLp
+        hy = f - hx + 0.995f * hy; hx = f; f = hy
+        // level it back to the note's own loudness, so Drive changes the sound, not the volume
+        val af = abs(f); envOut += (if (af > envOut) 0.05f else 0.0015f) * (af - envOut)
+        val fuzz = f * (envIn / maxOf(envOut, 1e-4f)).coerceAtMost(8f) * 1.1f
+        return x + (fuzz - x) * h
     }
 
     /** Lists the chord's tones above the playing note (not the note itself: Harmonics already grows its octaves). */
     private fun chordSetup(height: Float) {
-        val pc = Math.floorMod(note, 12); val m = chordMask
+        val pc = Math.floorMod(note, 12)
+        // a note outside the tapped chord (or no chord yet) grows a power chord: its fifth and octave always fit
+        val m = if (chordMask and (1 shl pc) != 0 && chordMask.countOneBits() > 1) chordMask else (1 shl pc) or (1 shl ((pc + 7) % 12))
         val lo = (0.5f - height * 0.5f) * 0.9f + 0.1f; val hi = (0.5f + height * 0.5f) * 0.9f + 0.1f
         var c = 0
         for (iv in 1 until 12) {
@@ -380,14 +415,10 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
         cCount = c
     }
 
-    /**
-     * The chord grown from the note: its tones as overtones that swell with the note's level and are driven together
-     * through a soft clipper, so they rub into each other like distortion (all in just ratios, so the rub stays in tune).
-     */
-    private fun chordTones(x: Float, amt: Float, dr: Float, dt: Float): Float {
+    /** The chord's tones above the note, phase-locked to it, at the note's level [e] (they go into the clipper). */
+    private fun chordTones(e: Float, amt: Float, dt: Float): Float {
         val c = cCount
-        if (c == 0 || amt <= 0.001f) return 0f
-        val a = abs(x); cEnv += (if (a > cEnv) 0.02f else 0.0015f) * (a - cEnv)
+        if (c == 0) return 0f
         var sum = 0f
         for (k in 0 until c) {
             val inc = dt * cRatio[k]
@@ -395,9 +426,7 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
             var ph = cPh[k] + inc; if (ph >= 1f) ph -= 1f; cPh[k] = ph
             sum += cGain[k] * sin(TAU * ph)
         }
-        val level = minOf(1f, cEnv * (0.8f + dr * 0.3f))
-        val d = 0.6f + dr * 0.5f
-        return amt * fastTanh(sum * level * d) / fastTanh(d) * 0.55f
+        return sum * e * amt * 0.6f
     }
 
     private var gV = 0.1f; private var kV = 1f; private var aT = 0.1f; private var kT = 0f; private var kA = 1f; private var kB = 1f
