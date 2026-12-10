@@ -903,7 +903,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 5 -> Studio.message("In the Clip Launcher, arm the Master strip, then press play. Stopping exports the song.")
                 6 -> packsMenu()
                 7 -> storeMenu()
-                8 -> openDocument(REQ_PRESET, "*/*")
+                8 -> openDocuments(REQ_PRESET, "*/*")
                 9 -> showProjects()
             }
         }
@@ -1008,16 +1008,31 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     override fun presetMenu(engineId: String) {
         val block = Blocks.get(engineId) ?: return
         val list = Presets.list(engineId)
-        val items = listOf("Save this sound as a preset…", "Import a preset file…") + list.map { (if (it.factory) "★ " else "") + it.name }
+        val mine = list.count { !it.factory }
+        val top = listOf("Save this sound as a preset…", "Share this sound as a preset file…", "Import presets (files or bundles)…") +
+            (if (mine > 0) listOf("Share all my ${block.title} presets ($mine) as one file…") else emptyList())
+        val items = top + list.map { (if (it.factory) "★ " else "") + it.name }
         choose("${block.title} presets", items) { i ->
             when (i) {
-                0 -> textDialog("Name the preset", "${block.title} ${list.count { !it.factory } + 1}") { name ->
+                0 -> textDialog("Name the preset", "${block.title} ${mine + 1}") { name ->
                     val p = Presets.saveUser(block, name)
                     Studio.message("Saved ${p.name}" + if (p.samples.isNotEmpty()) " (sample included)" else "")
                 }
-                1 -> openDocument(REQ_PRESET, "*/*")
+                1 -> textDialog("Name the sound", "${block.title} ${mine + 1}") { name -> sharePreset(Presets.capture(block, name)) }
+                2 -> openDocuments(REQ_PRESET, "*/*")
+                in 3 until top.size -> Thread {
+                    val uri = Presets.exportAll(engineId, block.title)
+                    runOnUiThread {
+                        if (uri == null) return@runOnUiThread Studio.message("Couldn't save the presets file")
+                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                            type = "application/zip"; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_SUBJECT, "${block.title} presets (5IY)")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }, "Share ${block.title} presets"))
+                        Studio.message("Saved $mine presets in one file: import it under Presets on any 5 Eye Yeti")
+                    }
+                }.start()
                 else -> {
-                    val p = list[i - 2]
+                    val p = list[i - top.size]
                     if (p.factory) { Presets.apply(block, p); Studio.save(); Studio.changed(); Studio.message("Loaded ${p.name}"); return@choose }
                     choose(p.name, listOf("Load", "Share…", "Delete")) { k ->
                         when (k) {
@@ -1082,6 +1097,22 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     private fun openDocuments(req: Int, type: String) {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); this.type = type; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true) }
         @Suppress("DEPRECATION") startActivityForResult(i, req)
+    }
+
+    /** Presets from files: single presets, bundles or JSON, for any block; says what came in and where. */
+    private fun importPresets(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        Thread {
+            val got = ArrayList<Presets.Preset>(); val problems = ArrayList<String>()
+            for (u in uris) try { got += Presets.import(this, u) } catch (ex: Exception) { problems += "${displayName(u) ?: "A file"}: ${ex.message ?: "couldn't import"}" }
+            val byBlock = got.groupBy { it.blockId }.entries.joinToString { (b, ps) -> "${ps.size} for ${Blocks.type(b)?.title ?: b}" }
+            Studio.message(when {
+                got.isEmpty() -> problems.firstOrNull() ?: "Couldn't import those presets"
+                got.size == 1 -> "Imported ${got[0].name} for ${Blocks.type(got[0].blockId)?.title}: find it under Presets" + (if (problems.isNotEmpty()) " (${problems.size} file couldn't be read)" else "")
+                else -> "Imported ${got.size} presets ($byBlock): find them under Presets" + (if (problems.isNotEmpty()) " (${problems.size} files couldn't be read)" else "")
+            })
+            runOnUiThread { Studio.changed() }
+        }.start()
     }
 
     private fun sharePreset(p: Presets.Preset) {
@@ -1291,6 +1322,10 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
             }.start()
             return
         }
+        if (requestCode == REQ_PRESET && resultCode == RESULT_OK && data != null) {
+            importPresets(data.clipData?.let { cd -> (0 until cd.itemCount).map { cd.getItemAt(it).uri } } ?: listOfNotNull(data.data))
+            return
+        }
         if (requestCode == REQ_AMP && resultCode == RESULT_OK && data != null) {
             val uris = data.clipData?.let { cd -> (0 until cd.itemCount).map { cd.getItemAt(it).uri } } ?: listOfNotNull(data.data)
             val ch = importFor
@@ -1345,12 +1380,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                     runOnUiThread { Studio.message(msg); Studio.changed() }
                 }.start()
             }
-            REQ_PRESET -> Thread {
-                try {
-                    val p = Presets.import(this, uri)
-                    Studio.message("Imported ${p.name} for ${Blocks.type(p.blockId)?.title}: find it under Presets")
-                } catch (ex: Exception) { Studio.message(ex.message ?: "Couldn't import that preset") }
-            }.start()
+            REQ_PRESET -> importPresets(listOf(uri))
             REQ_BANK -> {
                 val name = displayName(uri)?.substringBeforeLast('.') ?: "Imported bank"
                 Thread {

@@ -107,18 +107,81 @@ object Presets {
         return Preset(m.getString("name"), m.getString("block"), m.getJSONObject("params"), m.optJSONObject("extra") ?: JSONObject(), samples, file = file)
     }
 
-    /** Import a shared preset file into the library. Returns it, or throws. */
-    fun import(c: Context, uri: Uri): Preset {
+    /**
+     * Import a shared file into the library: one preset (.foxpreset), a bundle of them (.foxpresets, as
+     * [exportAll] makes), or plain JSON ({"name", "block", "params"}, a list of those, or {"presets": [...]}).
+     * A preset whose name is taken gets a number ("Pad 2"). Returns what came in, or throws.
+     */
+    fun import(c: Context, uri: Uri): List<Preset> {
         val bytes = c.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalArgumentException("Couldn't read the file")
-        val p = read(bytes)
-        if (Audio.engines.none { it.id == p.blockId }) throw IllegalArgumentException("This preset is for a block 5 Eye Yeti doesn't have")
-        val f = File(dir(p.blockId), ProjectStore.safe(p.name) + ".foxpreset")
-        f.writeBytes(bytes)
-        return Preset(p.name, p.blockId, p.params, p.extra, p.samples, file = f)
+        val found = readAny(bytes)
+        if (found.isEmpty()) throw IllegalArgumentException("No 5IY presets in that file")
+        val known = found.filter { p -> Audio.engines.any { it.id == p.blockId } }
+        if (known.isEmpty()) throw IllegalArgumentException("Those presets are for a block 5 Eye Yeti doesn't have")
+        return known.map { store(it) }
+    }
+
+    private fun store(p: Preset): Preset {
+        val taken = list(p.blockId).map { it.name.lowercase() }.toSet()
+        var name = p.name.ifBlank { "Imported" }; var k = 2
+        while (name.lowercase() in taken) name = p.name + " " + k++
+        val q = Preset(name, p.blockId, p.params, p.extra, p.samples)
+        val f = File(dir(p.blockId), ProjectStore.safe(name) + ".foxpreset")
+        f.writeBytes(zip(q))
+        return Preset(q.name, q.blockId, q.params, q.extra, q.samples, file = f)
+    }
+
+    /** Every preset in a file: a single preset zip, a bundle zip of preset zips, or JSON. */
+    fun readAny(bytes: ByteArray): List<Preset> {
+        val isZip = bytes.size > 3 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
+        if (!isZip) return fromJson(String(bytes).trim())
+        val inner = ArrayList<ByteArray>(); var single = false
+        ZipInputStream(bytes.inputStream()).use { z ->
+            while (true) {
+                val e = z.nextEntry ?: break
+                when {
+                    e.name == "preset.json" -> single = true
+                    e.name.endsWith(".foxpreset") -> inner += z.readBytes()
+                    e.name.endsWith(".json") && !e.isDirectory -> inner += z.readBytes()
+                }
+            }
+        }
+        if (single) return listOf(read(bytes))
+        return inner.flatMap { b -> runCatching { readAny(b) }.getOrDefault(emptyList()) }
+    }
+
+    private fun fromJson(text: String): List<Preset> {
+        fun one(o: JSONObject): Preset? {
+            val block = o.optString("block").ifEmpty { o.optString("blockId") }.lowercase()
+            val params = o.optJSONObject("params") ?: return null
+            if (block.isEmpty()) return null
+            return Preset(o.optString("name", "Imported"), block, params, o.optJSONObject("extra") ?: JSONObject())
+        }
+        return when {
+            text.startsWith("[") -> org.json.JSONArray(text).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(::one) } }
+            text.startsWith("{") -> JSONObject(text).let { o -> o.optJSONArray("presets")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(::one) } } ?: listOfNotNull(one(o)) }
+            else -> throw IllegalArgumentException("Not a 5IY preset")
+        }
     }
 
     /** Export for sharing; returns a content Uri. */
     fun export(p: Preset): Uri? = ProjectStore.export(null, "Presets", ProjectStore.safe(p.name) + ".foxpreset", "application/zip", zip(p))
+
+    /** All your presets for a block as one bundle file (import it whole on another phone). */
+    fun exportAll(blockId: String, title: String): Uri? {
+        val mine = list(blockId).filter { !it.factory }
+        if (mine.isEmpty()) return null
+        val bos = ByteArrayOutputStream()
+        ZipOutputStream(bos).use { z ->
+            val used = HashSet<String>()
+            for (p in mine) {
+                var n = ProjectStore.safe(p.name); var k = 2
+                while (!used.add(n.lowercase())) n = ProjectStore.safe(p.name) + " " + k++
+                z.putNextEntry(ZipEntry("$n.foxpreset")); z.write(zip(p)); z.closeEntry()
+            }
+        }
+        return ProjectStore.export(null, "Presets", ProjectStore.safe("$title presets") + ".foxpresets", "application/zip", bos.toByteArray())
+    }
 
     // ------------------------------------------------------------------ factory sounds
 
