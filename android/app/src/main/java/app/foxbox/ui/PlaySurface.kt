@@ -45,7 +45,7 @@ class ChordPanel(c: Context) : LinearLayout(c) {
     }
 
     /**
-     * A key in the footer's spare room after 7th and ♫ (Strum, and a sampler's Bars / Free on narrow columns),
+     * A key in the footer's spare room after 7th and ♫ (Strum),
      * ahead of any Seq / Latch keys that share the row on wide screens.
      */
     fun side(v: android.view.View?) {
