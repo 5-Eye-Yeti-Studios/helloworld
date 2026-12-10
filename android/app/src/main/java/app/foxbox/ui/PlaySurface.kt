@@ -44,6 +44,12 @@ class ChordPanel(c: Context) : LinearLayout(c) {
         onStudio { sev.on = Studio.project.seventh; key.invalidate(); oct.invalidate(); scale.invalidate(); chords.invalidate() }
     }
 
+    /** A button that sits in the footer's spare room after 7th and ♫ (the sampler's Bars / Free on narrow columns). */
+    fun side(v: android.view.View?) {
+        (v?.parent as? android.view.ViewGroup)?.removeView(v)
+        if (v != null) foot.addView(v, lp(0, Px.dp(ROW), 1f).apply { leftMargin = Px.dp(4) })
+    }
+
     /** A second footer row, for narrow phones where five buttons can't share one. */
     private var foot2: LinearLayout? = null
 

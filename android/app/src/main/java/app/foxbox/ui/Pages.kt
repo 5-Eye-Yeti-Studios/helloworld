@@ -57,8 +57,9 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
     private val micBtn: Btn? = if (engine is app.foxbox.engines.SampleEngine) Btn(c, "● Mic", Pal.ORANGE_D) else null
     private var micBar: LinearLayout? = null
     private var micExtras: List<Btn> = emptyList()
-    /** The Mic / Bars / Load / Tuner bar: one row, or two when the chord column is too narrow for four. */
-    private var micRows = 1
+    /** The sampler's Bars / Free switch: in the Mic bar, or (when the chord column is too narrow for four) by 7th and ♫. */
+    private var modeBtn: Btn? = null
+    private var modeInFoot = false
     /** The XY pad with, on short screens, the page's switches under it (so the chord buttons keep their height). */
     private val leftCol = LinearLayout(c).apply { orientation = VERTICAL }
     private val under = LinearLayout(c).apply { orientation = VERTICAL; visibility = GONE }
@@ -94,8 +95,9 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             mb.onClick = { host.toggleMic(id) }
             val load = Btn(c, "Load", Pal.AQUA).apply { onClick = { host.pickAudio(id) } }
             val tune = Btn(c, "Tuner", Pal.SUN).apply { onClick = { host.showTuner(2) } }
-            val bar = LinearLayout(c).apply { orientation = VERTICAL }
-            micBar = bar; micExtras = listOf(recModeBtn(c, id), load, tune)
+            val bar = LinearLayout(c).apply { orientation = HORIZONTAL }
+            val mode = recModeBtn(c, id).also { modeBtn = it }
+            micBar = bar; micExtras = listOf(mode, load, tune)
             fillMicBar()
             col.addView(bar, lp(MATCH, Px.dp(40)).apply { bottomMargin = Px.dp(4) })
         }
@@ -156,9 +158,9 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             }
             val panelRow = if (hIn <= 300f) 30f else ChordPanel.ROW.toFloat()
             val footRows = 1 + (if (trioInFoot && chord / dp < 230f) 1 else 0)
-            val rows = if (micBtn != null && chord / dp < 4 * 54f) 2 else 1
-            if (rows != micRows) { micRows = rows; if (!compact) fillMicBar() }
-            val chordRow = (hIn - panelRow * (1 + footRows) - (if (micBtn != null) 44f * micRows else 0f) - 8f) / 7f
+            val inFoot = micBtn != null && chord / dp < 4 * 54f
+            if (inFoot != modeInFoot) { modeInFoot = inFoot; if (!compact) fillMicBar() }
+            val chordRow = (hIn - panelRow * (1 + footRows) - (if (micBtn != null) 44f else 0f) - 8f) / 7f
             var want = false
             if (n > 0 && chordsShown && chordRow < COMFY_CHORD) {
                 val need = ((n + 1) / 2) * (UNDER_ROW + 3f) + 4f
@@ -187,15 +189,10 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
     private fun fillMicBar() {
         val bar = micBar ?: return
         val mb = micBtn ?: return
-        val all = listOf(mb) + micExtras
-        all.forEach { (it.parent as? android.view.ViewGroup)?.removeView(it) }
-        bar.removeAllViews()
-        all.chunked(if (micRows == 2) 2 else all.size).forEachIndexed { r, group ->
-            val row = LinearLayout(context).apply { orientation = HORIZONTAL }
-            group.forEachIndexed { k, b -> row.addView(b, lp(0, MATCH, if (b === mb && micRows == 1) 1.3f else 1f).apply { if (k > 0) leftMargin = Px.dp(4) }) }
-            bar.addView(row, lp(MATCH, 0, 1f).apply { if (r > 0) topMargin = Px.dp(4) })
-        }
-        bar.layoutParams?.let { val h = Px.dp(40) * micRows + Px.dp(4) * (micRows - 1); if (it.height != h) it.height = h }
+        (listOf(mb) + micExtras).forEach { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        bar.addView(mb, lp(0, MATCH, 1.3f))
+        micExtras.forEach { if (!(modeInFoot && it === modeBtn)) bar.addView(it, lp(0, MATCH, 1f).apply { leftMargin = Px.dp(4) }) }
+        if (modeInFoot) chords.side(modeBtn)
         bar.visibility = VISIBLE
     }
 
