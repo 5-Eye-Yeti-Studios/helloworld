@@ -668,12 +668,16 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
                 if (sel) { c.fill(l + press, b + press - u * 0.5f, rr + press, b + press + u * 0.5f, Pal.ORANGE) }
                 // just the pad's number, centred and sized well inside the key so it never reaches the corner gem
                 nmP.color = if (lit) Pal.CREAM else 0xFF2E2A38.toInt()
-                // Fit it between the key's left bevel and the gem, so the two can never touch.
-                val fl = l + u * 3; val fr = gx - o - u - press
+                // One size for all 16 (sized for "16"), centred below the gem; if the digits would reach up to the
+                // gem's level, fit them in the space to its left instead, so the two never touch.
+                val cy = (t + b) / 2 + u * 0.5f
+                val gemBottom = gy - press + g + o + u
+                var fl = l + u * 3; var fr = rr - u * 3
                 nmP.textSize = minOf(Px.dp(20f), (b - t) * 0.34f)
-                val tw = nmP.measureText("${i + 1}")
+                if (cy - nmP.textSize * 0.4f < gemBottom) fr = gx - o - u - press
+                val tw = nmP.measureText("16")
                 if (tw > fr - fl) nmP.textSize *= (fr - fl) / tw
-                c.textCentered("${i + 1}", (fl + fr) / 2 + press, (t + b) / 2 + u * 0.5f + press, nmP)
+                c.textCentered("${i + 1}", (fl + fr) / 2 + press, cy + press, nmP)
             }
         }
         @SuppressLint("ClickableViewAccessibility")
