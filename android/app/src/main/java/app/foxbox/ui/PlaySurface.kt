@@ -82,7 +82,7 @@ class ChordPanel(c: Context) : LinearLayout(c) {
     /** On short screens the key/scale row and the footers slim down (to 30dp) so the chords keep their height. */
     override fun onMeasure(wSpec: Int, hSpec: Int) {
         val h = MeasureSpec.getSize(hSpec) / Px.density
-        MeasureSpec.getSize(wSpec).let { w -> if (w > 0) placeExtras(w / Px.density < 230f) }
+        MeasureSpec.getSize(wSpec).let { w -> if (w > 0) placeExtras(w / Px.density < besideWidth(extras.size)) }
         val row = Px.dp(if (h in 1f..300f) 30 else ROW)
         for (i in 0 until childCount) {
             val v = getChildAt(i)
@@ -92,7 +92,11 @@ class ChordPanel(c: Context) : LinearLayout(c) {
         super.onMeasure(wSpec, hSpec)
     }
 
-    companion object { const val ROW = 36 }
+    companion object {
+        const val ROW = 36
+        /** How wide (dp) the panel must be for [n] extra footer keys to sit beside 7th and ♫ rather than on a row below. */
+        fun besideWidth(n: Int) = 130f + 50f * maxOf(2, n)
+    }
 }
 
 @SuppressLint("ViewConstructor")

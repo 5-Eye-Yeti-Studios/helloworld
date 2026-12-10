@@ -49,6 +49,8 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
     private val steps: SeqPanel?
     private val seqBtn = Btn(c, "Seq", Pal.accent(id))
     private val latchBtn = Btn(c, "Latch", Pal.SUN)
+    /** The arpeggiator key (melodic blocks): tap for on/off, hold for its settings. */
+    private val arpBtn: Btn? = if (engine.seq != null) ArpUi.button(c, engine) else null
     private val host = host
     private var chordCol: View? = null
     private val xyBox = SquareBox(c, XyPad(c, id) { xy, isX -> host.chooseXyTarget(xy, isX) })
@@ -157,7 +159,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
                 hIn -= rowH
             }
             val panelRow = if (hIn <= 300f) 30f else ChordPanel.ROW.toFloat()
-            val footRows = 1 + (if (trioInFoot && chord / dp < 230f) 1 else 0)
+            val footRows = 1 + (if (trioInFoot && chord / dp < ChordPanel.besideWidth(if (arpBtn != null) 3 else 2)) 1 else 0)
             val inFoot = micBtn != null && chord / dp < 4 * 54f
             if (inFoot != modeInFoot) { modeInFoot = inFoot; if (!compact) fillMicBar() }
             val chordRow = (hIn - panelRow * (1 + footRows) - (if (micBtn != null) 44f else 0f) - 8f) / 7f
@@ -198,7 +200,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
 
     /** Seq and Latch always sit under the chord buttons; the sampler's Mic / Load / Tuner move under the XY pad on short screens. */
     private fun dock() {
-        val trio = if (seq != null) listOf(seqBtn, latchBtn) else emptyList()
+        val trio = if (seq != null) listOfNotNull(arpBtn, seqBtn, latchBtn) else emptyList()
         val mic = micBtn?.let { listOf(it) + micExtras } ?: emptyList()
         (trio + mic).forEach { (it.parent as? android.view.ViewGroup)?.removeView(it) }
         under.removeAllViews()
@@ -248,6 +250,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         }
         val s = seq ?: return
         seqBtn.on = s.enabled.on; seqBtn.text = "Seq"   // lit when on (fits the narrow footer)
+        arpBtn?.let { if (it.on != engine.arp.on) it.on = engine.arp.on }
         latchBtn.on = s.latch.on; latchBtn.invalidate()
         if (steps != null && (steps.visibility == VISIBLE) != s.enabled.on) showSteps(s.enabled.on)
         seqBtn.requestLayout(); seqBtn.invalidate()

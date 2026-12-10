@@ -64,8 +64,11 @@ abstract class Engine(val id: String, val title: String) {
     /** Add this engine's output into l/r. Call xy.begin() first. */
     abstract fun render(l: FloatArray, r: FloatArray, n: Int)
 
-    open fun saveExtra(o: JSONObject) { seq?.save(o) }
-    open fun loadExtra(o: JSONObject?) { seq?.load(o) }
+    /** The arpeggiator: melodic blocks (those with a step sequencer) play held notes through it when it's on. */
+    val arp = app.foxbox.seq.Arp(this)
+
+    open fun saveExtra(o: JSONObject) { seq?.save(o); if (seq != null) arp.save(o) }
+    open fun loadExtra(o: JSONObject?) { seq?.load(o); if (seq != null) arp.load(o) }
 
     protected fun noted(note: Int) { noteCount++; lastNote = note }
 

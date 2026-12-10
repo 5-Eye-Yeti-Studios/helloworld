@@ -313,8 +313,15 @@ class Session(internal val host: SessionHost) : Transport.Listener {
     // ------------------------------------------------------------------ playing
     /** The block the chords play (a melodic one). */
     val target: Engine get() = if (Blocks.get(current.id)?.melodic != true) melodic else current
-    fun noteOn(e: Engine, key: Int, note: Int, vel: Float) = host.onAudio { e.noteOn(key, note, vel); t.recNoteOn(e, key, note, vel) }
-    fun noteOff(e: Engine, key: Int) = host.onAudio { e.noteOff(key); t.recNoteOff(e, key) }
+    /** A note from the play surface; with the block's arpeggiator on, it goes to the arp instead. */
+    fun noteOn(e: Engine, key: Int, note: Int, vel: Float) = host.onAudio {
+        if (e.seq != null && e.arp.on && e.arp.press(key, note, vel)) return@onAudio
+        e.noteOn(key, note, vel); t.recNoteOn(e, key, note, vel)
+    }
+    fun noteOff(e: Engine, key: Int) = host.onAudio {
+        if (e.seq != null && e.arp.release(key)) return@onAudio
+        e.noteOff(key); t.recNoteOff(e, key)
+    }
     fun noteOnId(id: String, key: Int, note: Int, vel: Float) = noteOn(Core.engine(id), key, note, vel)
     fun noteOffId(id: String, key: Int) = noteOff(Core.engine(id), key)
     fun chordOn(degree: Int, keyBase: Int, vel: Float = 0.8f) {
@@ -323,7 +330,7 @@ class Session(internal val host: SessionHost) : Transport.Listener {
         val ch = built(degree)
         // whichever block the chord plays, Bumble's Chord harmonics follow it (so a bass line takes on its colour)
         Core.bumble.chord(ch.notes)
-        if (e === Core.bumble) { noteOn(e, keyBase, ch.notes.first(), vel); return }
+        if (e === Core.bumble && !e.arp.on) { noteOn(e, keyBase, ch.notes.first(), vel); return }
         ch.notes.forEachIndexed { i, n -> noteOn(e, keyBase + i, n, vel) }
     }
     fun chordOff(keyBase: Int) { val e = target; for (i in 0 until 8) noteOff(e, keyBase + i) }

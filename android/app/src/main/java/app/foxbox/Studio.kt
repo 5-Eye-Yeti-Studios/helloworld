@@ -284,8 +284,15 @@ object Studio : Transport.Listener, MidiInput.Sink {
     /** Block the chord selector and strum pad play. */
     val target: Engine get() = if (page == FLOWERS || Blocks.get(current.id)?.melodic != true) melodic else current
 
-    fun noteOn(e: Engine, key: Int, note: Int, vel: Float) = Audio.post { e.noteOn(key, note, vel); t.recNoteOn(e, key, note, vel) }
-    fun noteOff(e: Engine, key: Int) = Audio.post { e.noteOff(key); t.recNoteOff(e, key) }
+    /** A note from the play surface; with the block's arpeggiator on, it goes to the arp instead. */
+    fun noteOn(e: Engine, key: Int, note: Int, vel: Float) = Audio.post {
+        if (e.seq != null && e.arp.on && e.arp.press(key, note, vel)) return@post
+        e.noteOn(key, note, vel); t.recNoteOn(e, key, note, vel)
+    }
+    fun noteOff(e: Engine, key: Int) = Audio.post {
+        if (e.seq != null && e.arp.release(key)) return@post
+        e.noteOff(key); t.recNoteOff(e, key)
+    }
     fun expr(e: Engine, key: Int, kind: Int, v: Float) = Audio.post { e.expr(key, kind, v) }
 
     /** A chord was tapped (or its strings held): whichever block it plays, Bumble's Chord harmonics follow it. */
@@ -295,7 +302,8 @@ object Studio : Transport.Listener, MidiInput.Sink {
         chordHeld(degree)
         val e = target
         // The chord buttons only play: a running step sequence keeps to the chord set in its own top row.
-        if (e === Audio.bumble) { noteOn(e, keyBase, chord(degree).notes.first(), vel); return }
+        // (Bumble is mono: a tapped chord plays its root, unless the arp is on to spell the chord out)
+        if (e === Audio.bumble && !e.arp.on) { noteOn(e, keyBase, chord(degree).notes.first(), vel); return }
         chord(degree).notes.forEachIndexed { i, n -> noteOn(e, keyBase + i, n, vel) }
     }
     fun chordOff(keyBase: Int) { val e = target; for (i in 0 until 8) noteOff(e, keyBase + i) }

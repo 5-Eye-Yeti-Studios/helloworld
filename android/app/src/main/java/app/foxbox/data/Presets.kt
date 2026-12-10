@@ -31,7 +31,8 @@ object Presets {
     /** Snapshot a block's current sound. */
     fun capture(block: Block, name: String): Preset {
         val e = block.engine
-        val extra = JSONObject().also { e.saveExtra(it) }
+        // the arpeggiator is how you play the block, not part of its sound: presets leave it be
+        val extra = JSONObject().also { e.saveExtra(it); it.remove("arp") }
         val samples = HashMap<String, FloatArray>()
         when (e) {
             is SampleEngine -> samples["sample"] = e.sample
@@ -55,9 +56,11 @@ object Presets {
         // Only the params the preset names change (factory presets leave the XY pad and patterns alone).
         p.params.keys().forEach { k -> e.p.all[k]?.set(p.params.getDouble(k).toFloat()) }
         if (!p.factory) {
+            val arp = JSONObject().also { e.arp.save(it) }
             // a Bumble sound saved before its wavetables: move it onto the new ones
             if (e is app.foxbox.engines.Bumble && p.extra.optInt("bumbleVer", 1) < 2) { e.loadExtra(p.extra); e.migrate(p.params) }
             else e.loadExtra(p.extra)
+            if (e.seq != null) e.arp.load(arp)
         }
         // a factory sound plugs in its own patch cords (most start with them coiled up)
         else if (e is app.foxbox.audio.Patchable) { val a = p.extra.optJSONArray("cords"); e.routes = Array(e.routes.size) { k -> a?.optString(k)?.takeIf { it.isNotEmpty() && e.canPlug(it) } } }

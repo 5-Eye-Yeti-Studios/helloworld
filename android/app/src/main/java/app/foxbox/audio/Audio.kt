@@ -174,6 +174,7 @@ object Audio {
         for (k in act.indices) {
             val e = act[k]
             val idx = engineIndex[e] ?: continue
+            if (e.seq != null) e.arp.advance(n)
             e.seq?.advance(n)
             val bl = laneL[idx]; val br = laneR[idx]
             bl.fill(0f, 0, n); br.fill(0f, 0, n)
