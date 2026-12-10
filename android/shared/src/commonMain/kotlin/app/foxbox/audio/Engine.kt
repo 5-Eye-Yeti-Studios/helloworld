@@ -59,6 +59,8 @@ abstract class Engine(val id: String, val title: String) {
     /** Per-note MPE expression: bend in semitones, pressure and slide 0..1. */
     open fun expr(key: Int, kind: Int, v: Float) {}
     open fun allOff() {}
+    /** Let every sounding note go, as if each key were released (tails ring out; [allOff] cuts them). */
+    open fun releaseAll() {}
     /** Called by the transport on every 16th-note step while playing. */
     open fun onStep(step: Long) { seq?.onStep(step) }
     /** Add this engine's output into l/r. Call xy.begin() first. */
@@ -68,9 +70,11 @@ abstract class Engine(val id: String, val title: String) {
     val arp = app.foxbox.seq.Arp(this)
     /** Strum (melodic blocks): holding a chord turns the note pad into its strings. Off: the note pad stays. */
     @Volatile var strum = true
+    /** How many strings the strum pad has: 0 = fitted to the chord (up to 12), else 4..12. */
+    @Volatile var strings = 0
 
-    open fun saveExtra(o: JSONObject) { seq?.save(o); if (seq != null) { arp.save(o); o.put("strum", strum) } }
-    open fun loadExtra(o: JSONObject?) { seq?.load(o); if (seq != null) { arp.load(o); strum = o?.optBoolean("strum", true) ?: true } }
+    open fun saveExtra(o: JSONObject) { seq?.save(o); if (seq != null) { arp.save(o); o.put("strum", strum); o.put("strings", strings) } }
+    open fun loadExtra(o: JSONObject?) { seq?.load(o); if (seq != null) { arp.load(o); strum = o?.optBoolean("strum", true) ?: true; strings = (o?.optInt("strings", 0) ?: 0).let { if (it in 4..12) it else 0 } } }
 
     protected fun noted(note: Int) { noteCount++; lastNote = note }
 

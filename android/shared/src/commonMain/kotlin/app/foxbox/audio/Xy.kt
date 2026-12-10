@@ -120,7 +120,8 @@ class XyState(private val params: Params, defaultX: String, defaultY: String, al
     private companion object {
         val NOT_OFFERED = setOf("seqSteps", "padSteps", "steps")
         /** Settings added after the XY pad's list was first saved in projects (kept at the end of [targets]). */
-        val LATE = setOf("osc1Semi", "osc2Semi", "osc1SemiR", "osc2SemiR", "oscSemi", "fine", "focus")
+        val LATE = setOf("osc1Semi", "osc2Semi", "osc1SemiR", "osc2SemiR", "oscSemi", "fine", "focus",
+            "echoMix", "echoFb", "echoMs", "echoTone")
         /** Per block (about 4 ms): reaches the finger in about 15 ms. */
         const val GLIDE = 0.25f
     }

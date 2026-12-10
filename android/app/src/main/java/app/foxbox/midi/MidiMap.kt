@@ -20,6 +20,7 @@ object MidiMap {
     fun init(context: Context) {
         c = context.applicationContext
         val o = runCatching { JSONObject(c.getSharedPreferences("midi", Context.MODE_PRIVATE).getString("map", "{}")!!) }.getOrDefault(JSONObject())
+        snapCached = c.getSharedPreferences("midi", Context.MODE_PRIVATE).getBoolean("snap", false)
         if (o.length() == 0) standard() else o.keys().forEach { map[it] = o.getString(it) }
     }
 
@@ -46,6 +47,20 @@ object MidiMap {
         learning = null
         persist()
         return true
+    }
+
+    /**
+     * Keys play chromatically (every key its own pitch) unless Snap is on: then a key outside the
+     * key and scale plays the nearest scale note (a tie goes down). Drum pages always take the key as played.
+     */
+    var snap: Boolean
+        get() = c.getSharedPreferences("midi", Context.MODE_PRIVATE).getBoolean("snap", false)
+        set(v) { c.getSharedPreferences("midi", Context.MODE_PRIVATE).edit().putBoolean("snap", v).apply(); snapCached = v }
+    @Volatile var snapCached = false
+    fun snapNote(n: Int, mask: Int): Int {
+        if (!snapCached || mask == 0) return n
+        for (d in 0..6) for (m in intArrayOf(n - d, n + d)) if (m in 0..127 && mask and (1 shl Math.floorMod(m, 12)) != 0) return m
+        return n
     }
 
     fun remove(k: String) { map.remove(k); persist() }

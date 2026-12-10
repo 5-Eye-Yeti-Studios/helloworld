@@ -213,6 +213,7 @@ abstract class SampleEngine(id: String, title: String, attack: Float, release: F
     private val JOIN_K = 0.995f
     override fun expr(key: Int, kind: Int, v: Float) { pool.find(key)?.expr(kind, v) }
     override fun allOff() { pool.voices.forEach { it.tail.kill(); killGrains(it.index) } }
+    override fun releaseAll() { for (v in pool.voices) if (v.active) noteOff(v.key) }
 
     protected abstract fun fill(v: SVoice, n: Int)
     protected open fun before(n: Int) {}
@@ -267,6 +268,14 @@ class Reflections : SampleEngine("reflections", "Reflections", 0.003f, 0.4f) {
     private val stretch = p.toggle("stretch", "Time Stretch")
     private val speed = p.num("speed", "Stretch Speed", 0.25f, 2f, 1f, Fmt.X, exp = true)
     private val grainSize = p.num("grain", "Stretch Grain", 0.03f, 0.2f, 0.08f, Fmt.SEC, exp = true)
+    // the same delay as Gusts': in time with the tempo (or in ms), its repeats darkened by Tone
+    init { p.section("Delay") }
+    private val echoMix = p.num("echoMix", "Delay Mix", 0f, 1f, 0f, Fmt.PCT)
+    private val echoFb = p.num("echoFb", "Delay Feedback", 0f, 0.95f, 0.35f, Fmt.PCT)
+    private val echoSync = p.choice("echoSync", "Delay Time In", listOf("Note", "ms"), 0)
+    private val echoNote = p.choice("echoNote", "Delay Note", Gusts.NOTE_NAMES, 6)
+    private val echoMs = p.num("echoMs", "Delay ms", 5f, 2000f, 350f, exp = true)
+    private val echoTone = p.num("echoTone", "Delay Tone", 500f, 16000f, 6000f, Fmt.HZ, exp = true)
     private val bendVib = expressionParams()
     override val seq = app.foxbox.seq.NoteSeq(this, p)
     init { finishParams("bend", "cutoff", 0.8f, 0.25f) }
@@ -288,6 +297,33 @@ class Reflections : SampleEngine("reflections", "Reflections", 0.003f, 0.4f) {
     override fun mirror(src: Engine) { super.mirror(src); if (src is Reflections) sampleBpm = src.sampleBpm }
     override fun saveExtra(o: JSONObject) { super.saveExtra(o); o.put("sampleBpm", sampleBpm.toDouble()) }
     override fun loadExtra(o: JSONObject?) { super.loadExtra(o); sampleBpm = o?.optDouble("sampleBpm", 0.0)?.toFloat() ?: 0f }
+
+    private val echoL = app.foxbox.audio.DelayLine(SR * 2 + 8)
+    private val echoR = app.foxbox.audio.DelayLine(SR * 2 + 8)
+    private val toneL = app.foxbox.audio.OnePole()
+    private val toneR = app.foxbox.audio.OnePole()
+    private var echoTime = 0f
+
+    override fun render(l: FloatArray, r: FloatArray, n: Int) {
+        super.render(l, r, n)
+        val mix = v(echoMix)
+        if (mix <= 0.001f && echoTime <= 0f) return
+        val fb = v(echoFb)
+        val tone = v(echoTone); toneL.set(tone); toneR.set(tone)
+        val bpm = maxOf(20f, Core.transport.bpm)
+        val want = if (echoSync.index == 0) SRF * 60f / bpm * Gusts.NOTE_BEATS[echoNote.index.coerceIn(0, Gusts.NOTE_BEATS.size - 1)]
+            else v(echoMs) / 1000f * SRF
+        val target = want.coerceIn(16f, SRF * 2f)
+        if (echoTime <= 0f) echoTime = target
+        for (i in 0 until n) {
+            echoTime += (target - echoTime) * 0.0008f      // glides to a new time instead of clicking
+            val wl = echoL.read(echoTime); val wr = echoR.read(echoTime)
+            echoL.write(l[i] + toneL.process(wl) * fb); echoR.write(r[i] + toneR.process(wr) * fb)
+            l[i] += wl * mix; r[i] += wr * mix
+        }
+        // turned right down with nothing playing: rest (and forget the old repeats)
+        if (mix <= 0.001f && activeVoices == 0) { echoTime = 0f; echoL.clear(); echoR.clear() }
+    }
 
     override fun noteOn(key: Int, note: Int, vel: Float) {
         val d = sample

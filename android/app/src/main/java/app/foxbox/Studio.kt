@@ -147,6 +147,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
     }
 
     fun select(pageId: String) {
+        if (pageId != page) leaveChords()
         page = pageId
         if (pageId != FLOWERS) {
             val e = Audio.engine(pageId)
@@ -213,6 +214,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         if (project.blocks.size <= 1) return message("Keep at least one block")
         val e = Audio.engine(id)
         Audio.post { project.clips.filter { it.engine == id }.forEach { t.stopClip(it.id) }; e.allOff() }
+        synchronized(rings) { rings.removeAll { it.e === e }; holding.values.removeAll { it.e === e } }
         project.blocks.remove(id)
         project.queued.removeAll(project.clips.filter { it.engine == id }.map { it.id }.toSet())
         Audio.setActive(project.blocks)
@@ -298,15 +300,80 @@ object Studio : Transport.Listener, MidiInput.Sink {
     /** A chord was tapped (or its strings held): whichever block it plays, Bumble's Chord harmonics follow it. */
     fun chordHeld(degree: Int) = Audio.bumble.chord(chord(degree).notes)
 
-    fun chordOn(degree: Int, keyBase: Int, vel: Float = 0.8f) {
-        chordHeld(degree)
-        val e = target
+    /**
+     * A chord playing on a block: held by a finger (or MIDI pad), or left ringing when you moved to another
+     * instrument while holding it. Each remembers its block, so letting go always reaches the block it played on.
+     */
+    class Ring(val e: Engine, val keyBase: Int, var degree: Int, var vel: Float)
+    /** Chords held now, by their key (UI and MIDI threads: guarded by [rings]). */
+    private val holding = HashMap<Int, Ring>()
+    /** Chords left ringing on blocks you moved away from. */
+    private val rings = ArrayList<Ring>()
+    val ringingCount: Int get() = synchronized(rings) { rings.size }
+
+    /** What a chord left ringing does when you play a chord on another instrument. */
+    enum class Follow(val label: String, val about: String) {
+        FOLLOW("Follow", "it changes to each chord you play next, on any instrument"),
+        ANSWER("Call & response", "it stops when you answer with a chord on another instrument"),
+        LAYER("Layer", "it keeps its own chord until you Drop it"),
+        OFF("Off", "chords stop when you leave their instrument");
+    }
+    var follow: Follow
+        get() = Follow.values().getOrElse(app.getSharedPreferences("studio", Context.MODE_PRIVATE).getInt("follow", 0)) { Follow.FOLLOW }
+        set(v) { app.getSharedPreferences("studio", Context.MODE_PRIVATE).edit().putInt("follow", v.ordinal).apply(); changed() }
+
+    private fun playChord(e: Engine, degree: Int, keyBase: Int, vel: Float) {
         // The chord buttons only play: a running step sequence keeps to the chord set in its own top row.
         // (Bumble is mono: a tapped chord plays its root, unless the arp is on to spell the chord out)
         if (e === Audio.bumble && !e.arp.on) { noteOn(e, keyBase, chord(degree).notes.first(), vel); return }
         chord(degree).notes.forEachIndexed { i, n -> noteOn(e, keyBase + i, n, vel) }
     }
-    fun chordOff(keyBase: Int) { val e = target; for (i in 0 until 8) noteOff(e, keyBase + i) }
+    private fun stopChord(r: Ring) { for (i in 0 until 8) noteOff(r.e, r.keyBase + i) }
+
+    fun chordOn(degree: Int, keyBase: Int, vel: Float = 0.8f) {
+        chordHeld(degree)
+        val e = target
+        var gone = false
+        synchronized(rings) {
+            holding.remove(keyBase)?.let { stopChord(it) }
+            val iter = rings.iterator()
+            while (iter.hasNext()) {
+                val r = iter.next()
+                when {
+                    // its own block plays a new chord: the old one makes way
+                    r.e === e -> { stopChord(r); iter.remove(); gone = true }
+                    follow == Follow.FOLLOW -> if (r.degree != degree) { stopChord(r); r.degree = degree; playChord(r.e, degree, r.keyBase, r.vel) }
+                    follow == Follow.ANSWER -> { stopChord(r); iter.remove(); gone = true }
+                    else -> {}
+                }
+            }
+            playChord(e, degree, keyBase, vel)
+            holding[keyBase] = Ring(e, keyBase, degree, vel)
+        }
+        if (gone) changed()
+    }
+    fun chordOff(keyBase: Int) { synchronized(rings) { holding.remove(keyBase) }?.let { stopChord(it) } }
+
+    /** Moving to another page: chords still held keep ringing there (or stop, with Follow off). */
+    private fun leaveChords() {
+        val left = synchronized(rings) {
+            val h = holding.values.toList(); holding.clear()
+            if (follow == Follow.OFF) h.forEach { stopChord(it) } else rings += h
+            h
+        }
+        if (left.isNotEmpty() && follow != Follow.OFF && !toldRing) {
+            toldRing = true
+            message("${left.first().e.title} keeps ringing. Drop lets it go; hold Drop to choose how it follows")
+        }
+    }
+    private var toldRing = false
+
+    /** Drop: every chord let go, every arp emptied, every block's notes released (tails ring out). */
+    fun drop() {
+        synchronized(rings) { holding.clear(); rings.clear() }
+        Audio.post { Audio.engines.forEach { e -> if (e.seq != null) e.arp.drop(); e.releaseAll() } }
+        changed()
+    }
 
     fun setXy(xy: XyState, x: Float, y: Float, touching: Boolean) {
         xy.x = x; xy.y = y
@@ -1123,7 +1190,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         if (page == "pickup" || page == "minds" || page == "hollows") { noteOn(current, midiKey(dev, ch, note), note, vel); return }
         val key = midiKey(dev, ch, note)
         midiHeld[key] = dev to ch
-        noteOn(target, key, note, vel)
+        noteOn(target, key, MidiMap.snapNote(note, Audio.scaleMask), vel)
     }
 
     override fun noteOff(dev: MidiInput.Dev, ch: Int, note: Int) {

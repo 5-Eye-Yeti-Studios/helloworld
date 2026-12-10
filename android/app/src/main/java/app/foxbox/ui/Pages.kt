@@ -60,6 +60,12 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             Studio.message(if (engine.strum) "Strum on: hold a chord (or its strings tab) and swipe the note pad to strum it"
                 else "Strum off: holding a chord keeps the note pad, so you can play a tune over it")
         }
+        // hold: how many strings (4 up to the most the pad holds, or fitted to each chord)
+        onLong = {
+            val opts = listOf(0) + (4..StrumPad.MAX_STRINGS).toList()
+            SnesDialog.choose(c as android.app.Activity, "Strings on the strum pad", opts.map { if (it == 0) "Fit the chord (up to ${StrumPad.MAX_STRINGS})" else "$it strings" },
+                opts.indexOf(engine.strings)) { i -> engine.strings = opts[i]; Studio.save(); strum.invalidate() }
+        }
     } else null
     private val host = host
     private var chordCol: View? = null

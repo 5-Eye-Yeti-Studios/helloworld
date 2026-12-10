@@ -143,6 +143,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
     // ------------------------------------------------------------------ top bar
 
     private lateinit var playBtn: Btn
+    private lateinit var dropBtn: Btn
     private lateinit var metroBtn: Btn
     /** The tempo box: redrawn on every change, since Noodle Forge and the tempo tools set the tempo from elsewhere. */
     private var bpmBox: View? = null
@@ -161,9 +162,16 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
 
     private fun topBar(c: Context): View {
         val t = Audio.transport
-        nameBtn = Btn(c, Studio.project.name, Pal.BROWN).apply { if (narrow) maxW = 80 }.apply { onClick = { Studio.save(true); host.showProjects() } }
+        nameBtn = Btn(c, Studio.project.name, Pal.BROWN).apply { if (narrow) maxW = 64 }.apply { onClick = { Studio.save(true); host.showProjects() } }
         playBtn = Btn(c, "▶", Pal.AQUA, 40).apply { onClick = { Studio.play() } }
         val stopBtn = Btn(c, "■", Pal.BROWN_L, 40).apply { onClick = { Studio.stop() } }
+        // Drop: lets go of every chord left ringing, every arp and every held note (the clock keeps going);
+        // hold it to choose what a ringing chord does when you play on another instrument
+        dropBtn = Btn(c, "Drop", Pal.HONEY, if (narrow) 44 else 0).apply {
+            if (narrow) maxW = 44
+            onClick = { Studio.drop() }
+            onLong = { followMenu() }
+        }
         val bpm = Stepper(c, "BPM", if (narrow) 78 else 92, { Studio.project.bpm.toInt().toString() }) { Studio.setBpm(Studio.project.bpm + it) }
         bpm.onMiddle = { host.bpmDialog() }
         bpmBox = bpm
@@ -171,7 +179,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         metroBtn = Btn(c, "Click", Pal.AQUA).apply { onClick = { Studio.setMetronome(!t.metronome) } }
         val left = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
         // (on narrow phones the metronome switch lives in the tempo's long-press menu, so everything fits)
-        (if (narrow) listOf(nameBtn, playBtn, stopBtn, Position(c), bpm) else listOf(nameBtn, playBtn, stopBtn, Position(c), bpm, metroBtn)).forEach { left.addView(it, lp(WRAP, Px.dp(KEY))) }
+        (if (narrow) listOf(nameBtn, playBtn, stopBtn, dropBtn, Position(c), bpm) else listOf(nameBtn, playBtn, stopBtn, dropBtn, Position(c), bpm, metroBtn)).forEach { left.addView(it, lp(WRAP, Px.dp(KEY))) }
         left.addView(View(c), lp(Px.dp(if (narrow) 4 else 10), 1))
         left.addView(instr, lp(WRAP, Px.dp(KEY)))
         val menu = Btn(c, if (narrow) "☰" else "☰ Menu", Snes.PURPLE, if (narrow) 44 else 0).apply { onClick = { host.mainMenu() } }
@@ -181,6 +189,16 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
             addView(menu, lp(WRAP, Px.dp(KEY)))
             // the corner where the radio and notebook keys live
             setPadding(0, 0, (TopKeys.WIDTH + NoodlerKey.WIDTH + Px.dp(4f)).toInt(), 0)
+        }
+    }
+
+    /** What a chord left ringing does when a chord is played on another instrument. */
+    private fun followMenu() {
+        val modes = Studio.Follow.values()
+        SnesDialog.choose(context as android.app.Activity, "Hold a chord and change instrument: it keeps ringing. Then…",
+            modes.map { "${it.label}: ${it.about}" }, Studio.follow.ordinal) { i ->
+            Studio.follow = modes[i]
+            Studio.message("${modes[i].label}: ${modes[i].about}")
         }
     }
 
@@ -292,6 +310,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         tabBtns.forEach { (id, b) -> b.on = id == Studio.page }
         nameBtn.text = Studio.project.name
         playBtn.on = t.playing
+        dropBtn.on = Studio.ringingCount > 0
         val rec = t.rec != Transport.Rec.OFF
         procRec?.let { b ->
             b.on = rec; b.blink = rec && t.rec == Transport.Rec.ARMED

@@ -217,6 +217,7 @@ class Bumble(private val isHand: Boolean = false) : Engine("bumble", "Bumble"), 
         if (held.isNotEmpty()) start(held.last()[1], vel, true) else release()
     }
     override fun allOff() { held.clear(); amp.kill(); fenv.kill(); menv.kill(); hand?.allOff() }
+    override fun releaseAll() { if (held.isNotEmpty()) { held.clear(); release() }; hand?.releaseAll() }
 
     override fun render(l: FloatArray, r: FloatArray, n: Int) {
         renderVoice(l, r, n)

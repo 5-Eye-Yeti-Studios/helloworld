@@ -85,7 +85,7 @@ const CH = [
  {id:'reflections', name:'Reflections', sum:'Sampler: plays a recorded or loaded sound across the keys, at its natural speed or time-stretched.',
   stages:[[{t:'Sample',s:['start · end · reverse','root note · tune']}],
    [{t:'Player',s:['Classic: pitch = speed','Time Stretch: grains','(speed · grain size) · loop']}],
-   [{t:'Filter',s:['24 dB low-pass','stereo']}],[{t:'Amp envelope',s:['ADSR · velocity','pressure']}],[{t:'Out',s:['stereo']}]],
+   [{t:'Filter',s:['24 dB low-pass','stereo']}],[{t:'Amp envelope',s:['ADSR · velocity','pressure']}],[{t:'Delay',s:['note or ms · feedback','tone · stereo']}],[{t:'Out',s:['stereo']}]],
   mods:[{t:'Filter envelope',s:['→ cutoff'],to:2},{t:'Key track · slide',s:['→ cutoff'],to:2}],
   notes:['A note played again while it still rings lets the old one ring out on its own voice; the jump is smoothed, so restarts don\'t click.']},
  {id:'leaves', name:'Leaves', sum:'Granular synth: a cloud of tiny grains read from a sample, tuned to the notes you play.',

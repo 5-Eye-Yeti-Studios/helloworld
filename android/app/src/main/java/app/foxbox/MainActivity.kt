@@ -1132,13 +1132,19 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
 
     override fun midiMenu() {
         val devs = midi.devices
-        val items = listOf("Mapping & MIDI learn…", "Pair a Bluetooth MIDI controller…") + devs.map { "${it.name}: plays as ${it.role.name.lowercase()}" }
+        val items = listOf("Mapping & MIDI learn…", "Pair a Bluetooth MIDI controller…",
+            if (MidiMap.snap) "Keys: snap to the scale (tap for chromatic)" else "Keys: chromatic, every key plays (tap to snap to the scale)") + devs.map { "${it.name}: plays as ${it.role.name.lowercase()}" }
         choose(if (devs.isEmpty()) "MIDI (no controllers connected)" else "MIDI", items) { which ->
             when (which) {
                 0 -> mappingMenu()
                 1 -> if (midi.hasBluetoothPermission()) midi.pairBluetooth() else requestPermissions(midi.bluetoothPermissions(), REQ_BT)
+                2 -> {
+                    MidiMap.snap = !MidiMap.snap
+                    Studio.message(if (MidiMap.snap) "MIDI keys outside the scale play its nearest note" else "MIDI keys play chromatically")
+                    midiMenu()
+                }
                 else -> {
-                    val d = devs[which - 2]
+                    val d = devs[which - 3]
                     val roles = MidiInput.Role.values()
                     choose("${d.name} plays as…", listOf("Keys", "MPE keys (ROLI Seaboard)", "Pads (TempoPad C16)"), d.role.ordinal) { r -> d.role = roles[r] }
                 }

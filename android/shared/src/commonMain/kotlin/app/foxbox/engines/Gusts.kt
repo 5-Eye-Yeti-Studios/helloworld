@@ -228,6 +228,7 @@ class Gusts : Engine("gusts", "Gusts"), app.foxbox.audio.Patchable {
         for (k in 0..1) { val sv = v.s[k]; if (sv.on) { sv.tail.release(sides[k].env, xy); sv.menv.release = v(sides[k].mRelease); sv.menv.gateOff() } }
     }
     override fun expr(key: Int, kind: Int, v: Float) { pool.find(key)?.expr(kind, v) }
+    override fun releaseAll() = pool.voices.forEach { if (it.active) noteOff(it.key) }
     override fun allOff() = pool.voices.forEach { v -> v.s.forEach { it.tail.kill(); it.menv.kill(); it.on = false } }
 
     /** The reverb send follows its cords too. */
@@ -482,7 +483,7 @@ class Gusts : Engine("gusts", "Gusts"), app.foxbox.audio.Patchable {
         private val SPREAD = floatArrayOf(0f, -0.011f, 0.011f, -0.023f, 0.023f)
         val NOTE_NAMES = listOf("1/32", "1/16", "1/16 dot", "1/8 trip", "1/8", "1/8 dot", "1/4", "1/4 dot", "1/2", "1 bar")
         /** Each delay note's length in beats. */
-        private val NOTE_BEATS = floatArrayOf(0.125f, 0.25f, 0.375f, 1f / 3f, 0.5f, 0.75f, 1f, 1.5f, 2f, 4f)
+        val NOTE_BEATS = floatArrayOf(0.125f, 0.25f, 0.375f, 1f / 3f, 0.5f, 0.75f, 1f, 1.5f, 2f, 4f)
         /** Source names for the cords, in order. */
         val SOURCES = listOf("LFO 1", "LFO 2", "Mod Envelope", "Amp Envelope")
     }

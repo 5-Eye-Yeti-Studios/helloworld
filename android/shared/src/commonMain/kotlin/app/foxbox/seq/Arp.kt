@@ -90,6 +90,9 @@ class Arp(private val engine: Engine) {
         return true
     }
 
+    /** Audio thread: let go of everything, held or latched (Drop). */
+    fun drop() { sync(); count = 0; silence() }
+
     private fun find(key: Int): Int { for (k in 0 until count) if (keys[k] == key) return k; return -1 }
     private fun anyDown(): Boolean { for (k in 0 until count) if (down[k]) return true; return false }
 

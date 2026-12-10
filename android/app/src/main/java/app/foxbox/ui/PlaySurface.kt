@@ -184,10 +184,11 @@ class ChordButtons(c: Context) : PixelView(c) {
  * turns into strings of that chord's notes that you strum by swiping.
  */
 @SuppressLint("ViewConstructor")
-/** The strum pad never has more than this many strings. */
-private const val MAX_STRINGS = 12
-
 class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
+    companion object {
+        /** The strum pad never has more than this many strings. */
+        const val MAX_STRINGS = 12
+    }
     var accent = Pal.ORANGE
     private val tileText = Px.text(15f)
     private val small = Px.text(9f, Pal.BROWN)
@@ -217,10 +218,24 @@ class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
         if (ch.isEmpty()) return IntArray(0)
         // never more than 12 strings, each wide enough to pluck on its own: chords of up to four notes get
         // three octaves, bigger palette chords two, and anything still over 12 drops its top strings
+        val n = Studio.target.strings
+        if (n in 4..MAX_STRINGS) {
+            // a set number: the chord's tones climbing from an octave below (from the chord itself when that
+            // reaches far enough), so 4 strings is a close voicing and 12 spans the range
+            val tones = ch.sorted().distinct()
+            val from = if (n > tones.size * 2) -12 else 0
+            val out = ArrayList<Int>()
+            var o = from
+            while (out.size < n && o <= 48) { for (t in tones) { val m = t + o; if (m in 0..127 && out.size < n && (out.isEmpty() || m > out.last())) out += m }; o += 12 }
+            return out.toIntArray()
+        }
         val octs = if (ch.size * 3 <= MAX_STRINGS) listOf(-12, 0, 12) else listOf(0, 12)
         return octs.flatMap { o -> ch.map { it + o } }.filter { it in 0..127 }.sorted().distinct().take(MAX_STRINGS).toIntArray()
     }
-    private fun releaseStrings() { val e = Studio.target; ringing.forEach { Studio.noteOff(e, 0x11000000 + it) }; ringing.clear() }
+    // strings and keys let go on the block they were played on, even after you've moved to another
+    private var stringsOn: app.foxbox.audio.Engine? = null
+    private val downOn = HashMap<Int, app.foxbox.audio.Engine>()
+    private fun releaseStrings() { val e = stringsOn ?: Studio.target; ringing.forEach { Studio.noteOff(e, 0x11000000 + it) }; ringing.clear() }
     // Strings use their own keys (0x11…), separate from the chord's (0x10…), so a strum never cuts the chord.
 
     override fun paint(c: Canvas) {
@@ -294,8 +309,10 @@ class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
     }
 
     private fun pluck(i: Int, note: Int, vel: Float) {
-        val e = Studio.target
         if (i !in 0 until MAX_STRINGS) return
+        val e = Studio.target
+        if (stringsOn != null && stringsOn !== e) releaseStrings()
+        stringsOn = e
         val key = 0x11000000 + i
         if (i in ringing) Studio.noteOff(e, key)
         Studio.noteOn(e, key, note, vel); ringing += i
@@ -315,7 +332,7 @@ class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
                     val idx = (x / width * s.size).toInt().coerceIn(0, s.size - 1)
                     pluck(idx, s[idx], 0.75f)
                 } else {
-                    val n = noteAt(x, y); down[id] = n
+                    val n = noteAt(x, y); down[id] = n; downOn[id] = Studio.target
                     val th = height / rows.toFloat()
                     Studio.noteOn(Studio.target, 0x12000000 + id, n, 0.55f + 0.45f * ((y % th) / th))
                 }
@@ -335,14 +352,14 @@ class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
                 } else {
                     val old = down[id] ?: continue
                     val n = noteAt(x, y)
-                    if (n != old) { val eng = Studio.target; Studio.noteOff(eng, 0x12000000 + id); Studio.noteOn(eng, 0x12000000 + id, n, 0.75f); down[id] = n }
+                    if (n != old) { val eng = downOn[id] ?: Studio.target; Studio.noteOff(eng, 0x12000000 + id); Studio.noteOn(eng, 0x12000000 + id, n, 0.75f); down[id] = n }
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
                 val ids = if (e.actionMasked == MotionEvent.ACTION_CANCEL) (down.keys + lastX.keys).toList() else listOf(e.getPointerId(e.actionIndex))
                 ids.forEach { id ->
                     lastX.remove(id)
-                    if (down.remove(id) != null) Studio.noteOff(Studio.target, 0x12000000 + id)
+                    if (down.remove(id) != null) Studio.noteOff(downOn.remove(id) ?: Studio.target, 0x12000000 + id)
                 }
             }
         }
