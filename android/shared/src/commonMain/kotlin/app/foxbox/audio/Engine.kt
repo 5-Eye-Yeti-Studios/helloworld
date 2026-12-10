@@ -66,9 +66,11 @@ abstract class Engine(val id: String, val title: String) {
 
     /** The arpeggiator: melodic blocks (those with a step sequencer) play held notes through it when it's on. */
     val arp = app.foxbox.seq.Arp(this)
+    /** Strum (melodic blocks): holding a chord turns the note pad into its strings. Off: the note pad stays. */
+    @Volatile var strum = true
 
-    open fun saveExtra(o: JSONObject) { seq?.save(o); if (seq != null) arp.save(o) }
-    open fun loadExtra(o: JSONObject?) { seq?.load(o); if (seq != null) arp.load(o) }
+    open fun saveExtra(o: JSONObject) { seq?.save(o); if (seq != null) { arp.save(o); o.put("strum", strum) } }
+    open fun loadExtra(o: JSONObject?) { seq?.load(o); if (seq != null) { arp.load(o); strum = o?.optBoolean("strum", true) ?: true } }
 
     protected fun noted(note: Int) { noteCount++; lastNote = note }
 

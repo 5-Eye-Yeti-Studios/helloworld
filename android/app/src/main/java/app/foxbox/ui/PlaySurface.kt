@@ -38,17 +38,25 @@ class ChordPanel(c: Context) : LinearLayout(c) {
             key.layoutParams = lp(0, Px.dp(ROW), 1f); oct.layoutParams = lp(0, Px.dp(ROW), 1.25f); scale.layoutParams = lp(0, Px.dp(ROW), 1.9f)
         }, lp(MATCH, WRAP))
         addView(chords, lp(MATCH, 0, 1f).apply { topMargin = Px.dp(2); bottomMargin = Px.dp(2) })
-        foot.addView(sev, lp(Px.dp(56), Px.dp(ROW)))
-        foot.addView(pal, lp(Px.dp(44), Px.dp(ROW)))
+        foot.addView(sev, lp(Px.dp(44), Px.dp(ROW)))
+        foot.addView(pal, lp(Px.dp(36), Px.dp(ROW)).apply { leftMargin = Px.dp(4) })
         addView(foot, lp(MATCH, WRAP))
         onStudio { sev.on = Studio.project.seventh; key.invalidate(); oct.invalidate(); scale.invalidate(); chords.invalidate() }
     }
 
-    /** A button that sits in the footer's spare room after 7th and ♫ (the sampler's Bars / Free on narrow columns). */
+    /**
+     * A key in the footer's spare room after 7th and ♫ (Strum, and a sampler's Bars / Free on narrow columns),
+     * ahead of any Seq / Latch keys that share the row on wide screens.
+     */
     fun side(v: android.view.View?) {
-        (v?.parent as? android.view.ViewGroup)?.removeView(v)
-        if (v != null) foot.addView(v, lp(0, Px.dp(ROW), 1f).apply { leftMargin = Px.dp(4) })
+        if (v == null) return
+        (v.parent as? android.view.ViewGroup)?.removeView(v)
+        if (v !in sides) sides += v
+        // keep the side keys in the order they were first given, right after ♫
+        val at = foot.indexOfChild(pal) + 1 + sides.takeWhile { it !== v }.count { it.parent === foot }
+        foot.addView(v, at, lp(0, Px.dp(ROW), 1f).apply { leftMargin = Px.dp(4) })
     }
+    private val sides = ArrayList<android.view.View>()
 
     /** A second footer row, for narrow phones where five buttons can't share one. */
     private var foot2: LinearLayout? = null
@@ -117,7 +125,7 @@ class ChordButtons(c: Context) : PixelView(c) {
     private fun keyBase(d: Int) = 0x10000000 + d * 8
 
     /** The strings tab at each button's left end: shows the strum pad for the chord, silently. */
-    private val tabW get() = maxOf(Px.dp(38f), width * 0.2f)
+    private val tabW get() = if (Studio.target.strum) maxOf(Px.dp(38f), width * 0.2f) else 0f
 
     override fun paint(c: Canvas) {
         val rh = height.toFloat() / count
@@ -128,11 +136,13 @@ class ChordButtons(c: Context) : PixelView(c) {
             val quiet = on && d in muted
             val t = d * rh
             c.pixelBox(u, t + gap, width - u, t + rh - gap, if (on && !quiet) accent else if (d % 2 == 0) Pal.CREAM else Pal.PAPER)
-            // the strings tab: three little strings on a darker panel (lit while it holds the strum pad)
+            // the strings tab: three little strings on a darker panel (lit while it holds the strum pad); none with Strum off
+            if (tabW > 0f) {
             val tl = u * 2; val tr = tabW; val tt = t + gap + u; val tb = t + rh - gap - u * 2
             c.fill(tl, tt, tr, tb, if (quiet) accent else Pal.alpha(Pal.BROWN_D, 0.14f))
             c.fill(tr, tt, tr + u, tb, Pal.alpha(Pal.BROWN_D, 0.35f))
             for (k in 0 until 3) { val sx = tl + (tr - tl) * (k + 1) / 4f; c.fill(sx, tt + Px.dp(5f), sx + maxOf(1f, u * 0.5f), tb - Px.dp(5f), if (quiet) Pal.CREAM else Pal.BROWN) }
+            }
             roman.color = if (on && !quiet) Pal.CREAM else if (Studio.built(d).borrowed) Pal.HONEY else Pal.BROWN; name.color = if (on && !quiet) Pal.CREAM else Pal.BROWN_D
             c.drawText(ch.roman, tabW + Px.dp(8f), t + rh / 2 + Px.dp(4f), roman)
             // long palette chords (Dm7(♭5,♭9,add11)…) shrink to fit beside the numeral, never over it
@@ -195,7 +205,7 @@ class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
     init {
         animated = true
         chords.onHeld = {
-            val h = chords.held
+            val h = chords.held?.takeIf { Studio.target.strum }
             if (h != strumDegree) { releaseStrings(); strumDegree = h }
             invalidate()
         }

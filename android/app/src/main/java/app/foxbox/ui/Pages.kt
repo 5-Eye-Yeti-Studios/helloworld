@@ -51,6 +51,16 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
     private val latchBtn = Btn(c, "Latch", Pal.SUN)
     /** The arpeggiator key (melodic blocks): tap for on/off, hold for its settings. */
     private val arpBtn: Btn? = if (engine.seq != null) ArpUi.button(c, engine) else null
+    /** Strum on/off (melodic blocks): on, holding a chord turns the note pad into its strings. */
+    private val strumBtn: Btn? = if (engine.seq != null) Btn(c, "Strum", Pal.SUN).apply {
+        on = engine.strum
+        onClick = {
+            engine.strum = !engine.strum; on = engine.strum; Studio.save()
+            chords.chords.invalidate(); strum.invalidate()
+            Studio.message(if (engine.strum) "Strum on: hold a chord (or its strings tab) and swipe the note pad to strum it"
+                else "Strum off: holding a chord keeps the note pad, so you can play a tune over it")
+        }
+    } else null
     private val host = host
     private var chordCol: View? = null
     private val xyBox = SquareBox(c, XyPad(c, id) { xy, isX -> host.chooseXyTarget(xy, isX) })
@@ -86,6 +96,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         setPadding(Px.dp(4), Px.dp(4), Px.dp(4), Px.dp(4))
         val accent = Pal.accent(id)
         chords.chords.accent = accent
+        chords.side(strumBtn)
         leftCol.addView(xyBox, lp(MATCH, WRAP))
         fxRow?.let { leftCol.addView(it, lp(MATCH, Px.dp(UNDER_ROW)).apply { topMargin = Px.dp(3) }) }
         leftCol.addView(under, lp(MATCH, WRAP))
@@ -251,6 +262,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         val s = seq ?: return
         seqBtn.on = s.enabled.on; seqBtn.text = "Seq"   // lit when on (fits the narrow footer)
         arpBtn?.let { if (it.on != engine.arp.on) it.on = engine.arp.on }
+        strumBtn?.let { if (it.on != engine.strum) it.on = engine.strum }
         latchBtn.on = s.latch.on; latchBtn.invalidate()
         if (steps != null && (steps.visibility == VISIBLE) != s.enabled.on) showSteps(s.enabled.on)
         seqBtn.requestLayout(); seqBtn.invalidate()
