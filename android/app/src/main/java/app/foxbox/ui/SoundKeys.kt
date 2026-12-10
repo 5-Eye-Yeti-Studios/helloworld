@@ -23,11 +23,15 @@ import app.foxbox.blocks.Blocks
  * panels out before they reach it.
  */
 object SoundKeys {
-    /** Column width and the panels' fade, in dp: the column ends at [EDGE], the panels are fully there by [START]. */
+    /**
+     * Column width and the panels' fade, in dp: the column ends at [EDGE] and the fade runs [ZONE] past it. The panels
+     * start at [START], inside the fade, so even before scrolling the first panel's left edge is ghosting out (its
+     * first knobs, a little further in, stay fully there).
+     */
     const val COL = 96
     const val EDGE = 6 + COL + 4
     const val ZONE = 28
-    const val START = EDGE + ZONE
+    const val START = EDGE + 12
 
     /** The column; [after] are the block's own keys, under the root key. */
     fun column(c: Context, e: Engine, onClose: () -> Unit, onPresets: () -> Unit, after: List<Pair<View, Int>> = emptyList()): View {
