@@ -421,6 +421,7 @@ object Audio {
                     }
                 }
                 latencyMs = NativeAudio.nBufferSize() * 1000f / SR
+                transport.noteLagMs = latencyMs + 10f   // the output plus the touch / MIDI path
             }
         }
     }
@@ -456,6 +457,7 @@ object Audio {
                     if (bursts < 8) { bursts++; track.bufferSizeInFrames = burst * bursts }
                 } else if (++quiet > SR * 20 / burst && bursts > 2) { quiet = 0; bursts--; track.bufferSizeInFrames = burst * bursts }
                 latencyMs = track.bufferSizeInFrames * 1000f / SR
+                transport.noteLagMs = latencyMs + 10f   // the output plus the touch / MIDI path
             }
         } catch (_: Exception) {
         } finally {

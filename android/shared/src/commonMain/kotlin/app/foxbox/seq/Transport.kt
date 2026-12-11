@@ -38,6 +38,12 @@ class Transport {
     @Volatile var clickAccent = true
     @Volatile var clickAlways = false
     @Volatile var quantize = false
+    /**
+     * How long after you play a note it reaches the recorder (ms): the output's delay (you play along to what you
+     * hear, which is that late) plus the touch or MIDI path. Recorded notes are moved back by it, as DAWs do, so
+     * a take sits where you meant it, not late.
+     */
+    @Volatile var noteLagMs = 0f
     /** Audio take on the armed biplanes: OFF, counting in (ARMED) or RECORDING. */
     @Volatile var audioRec = Rec.OFF; private set
     @Volatile var audioRecStart = 0.0; private set
@@ -309,12 +315,26 @@ class Transport {
     private fun taking(e: Engine) = rec == Rec.RECORDING && (recTarget == null || recTarget === e)
     /** Armed and within [GRACE] of the take's start: a note played now is rushing the first beat. */
     private fun rushing(e: Engine) = rec == Rec.ARMED && (recTarget == null || recTarget === e) && tick >= recStart - GRACE
-    private fun rel() = (tick - recStart).toInt().coerceAtLeast(0)
+    private fun lagTicks() = noteLagMs / 1000.0 * bpm / 60.0 * Ticks.PPQ
+    private fun rel() = (tick - lagTicks() - recStart).toInt().coerceAtLeast(0)
+    /**
+     * Where a note starting now goes in the take. Only the first note (or chord) is helped: one that lands a little
+     * after the downbeat (up to a 32nd note) goes on it, as one played a little before it already does ([GRACE]).
+     * Everything after keeps the timing you played, swing and all.
+     */
+    private fun startAt(t: Take): Int {
+        val r = rel()
+        if (r >= FIRST_LATE) return r
+        for (n in t.notes) if (n.tick != 0) return r
+        for (n in t.open.values) if (n.tick != 0) return r
+        return 0
+    }
 
     fun recNoteOn(e: Engine, key: Int, note: Int, vel: Float) {
         if (rushing(e)) { early.getOrPut(e) { Take() }.open[key] = Clip.Note(0, 0, note, vel); earlyAt[key] = tick; return }
         if (!taking(e)) return
-        takes.getOrPut(e) { Take() }.open[key] = Clip.Note(rel(), 0, note, vel)
+        val t = takes.getOrPut(e) { Take() }
+        t.open[key] = Clip.Note(startAt(t), 0, note, vel)
     }
 
     fun recNoteOff(e: Engine, key: Int) {
@@ -335,7 +355,8 @@ class Transport {
     fun recHit(e: Engine, note: Int, vel: Float) {
         if (rushing(e)) { early.getOrPut(e) { Take() }.notes += Clip.Note(0, Ticks.STEP / 2, note, vel); return }
         if (!taking(e)) return
-        takes.getOrPut(e) { Take() }.notes += Clip.Note(rel(), Ticks.STEP / 2, note, vel)
+        val t = takes.getOrPut(e) { Take() }
+        t.notes += Clip.Note(startAt(t), Ticks.STEP / 2, note, vel)
     }
 
     // ---------------------------------------------------------------- processing
@@ -589,3 +610,5 @@ interface TakeInput {
 
 /** How early (ticks: a 16th note and a half) a note may come before a take starts and still count as its first beat. */
 private const val GRACE = Ticks.STEP * 1.5
+/** A first note this late (a 32nd note) still goes on the take's downbeat. */
+private const val FIRST_LATE = Ticks.STEP / 2
