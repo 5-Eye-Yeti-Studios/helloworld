@@ -108,7 +108,8 @@ object Studio : Transport.Listener, MidiInput.Sink {
     // ------------------------------------------------------------------ projects
 
     fun open(p: Project) {
-        Audio.post { t.stop() }
+        pendingKey = null
+        Audio.post { t.atNextBar(null); t.stop() }
         project = p
         p.applyEngines()
         Audio.flowers.audition = null; auditioning = false
@@ -182,7 +183,8 @@ object Studio : Transport.Listener, MidiInput.Sink {
         restoring = true
         try {
             val keepPage = page
-            Audio.post { t.stop() }
+            pendingKey = null
+            Audio.post { t.atNextBar(null); t.stop() }
             project.fromJson(JSONObject(history[i]))
             project.applyEngines()
             applyKey(); syncRack()
@@ -238,7 +240,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
     /** The chord in palette slot [d], with its spelling and whether it's borrowed. */
     fun built(d: Int) = Chords.build(project.palette.slots[d.coerceIn(0, 6)], project.root, base, scale, project.seventh)
     /** The key's name, spelled the way the scale writes it (D♭, C♯…). */
-    fun keyName() = Chords.keyName(project.root, scale)
+    fun keyName() = Chords.keyName(keyRoot, Theory.SCALES[keyScale])
 
     // ------------------------------------------------------------------ chord palettes
     /** Saved palettes (JSON), in the app's files: Chord Palettes. */
@@ -269,11 +271,57 @@ object Studio : Transport.Listener, MidiInput.Sink {
     fun scaleNote(i: Int) = Theory.degree(scale, project.root, base, i)
     fun isRoot(note: Int) = Math.floorMod(note - project.root, 12) == 0
 
-    fun setKey(root: Int = project.root, scale: Int = project.scale, seventh: Boolean = project.seventh, octave: Int = project.octave) {
-        project.root = Math.floorMod(root, 12); project.scale = Math.floorMod(scale, Theory.SCALES.size)
+    /** A key change waiting for the next bar (while playing), or null. */
+    private class KeyTo(val root: Int, val scale: Int)
+    @Volatile private var pendingKey: KeyTo? = null
+    /** The key and scale chosen: a change waiting for the bar line counts, so the steppers step from it. */
+    val keyRoot get() = pendingKey?.root ?: project.root
+    val keyScale get() = pendingKey?.scale ?: project.scale
+
+    /**
+     * Change the key, scale, 7ths or octave. A new key or scale takes the melodic clips with it (in the Clip Launcher,
+     * on the blocks and on the Fire Escape; drum clips and audio takes stay), and while the music plays it waits for
+     * the next bar line, so it can modulate an arrangement in time. Changing it back before then cancels it.
+     */
+    fun setKey(root: Int = keyRoot, scale: Int = keyScale, seventh: Boolean = project.seventh, octave: Int = project.octave) {
+        val r = Math.floorMod(root, 12); val sc = Math.floorMod(scale, Theory.SCALES.size)
         project.seventh = seventh; project.octave = octave.coerceIn(-2, 2)
+        when {
+            r == keyRoot && sc == keyScale -> {}
+            r == project.root && sc == project.scale -> { pendingKey = null; Audio.post { t.atNextBar(null) } }
+            else -> scheduleKey(r, sc)
+        }
         applyKey(); save(); changed()
     }
+
+    private fun scheduleKey(r: Int, sc: Int) {
+        val from = project.root; val fromScale = this.scale; val to = Theory.SCALES[sc]
+        val moved = HashMap<Clip, List<Clip.Note>>()
+        for (c in project.clips) if (Blocks.get(c.engine)?.melodic == true) c.movedNotes(from, fromScale, r, to)?.let { moved[c] = it }
+        val sorted = HashMap<Clip, List<Clip.Note>>().apply { moved.forEach { (c, l) -> put(c, l.sortedBy { it.tick }) } }
+        val mask = to.steps.fold(0) { m, st -> m or (1 shl ((r + st) % 12)) }
+        val job = KeyTo(r, sc)
+        pendingKey = job
+        if (t.playing) message("Key: ${Chords.keyName(r, to)} ${to.name} from the next bar")
+        Audio.post {
+            t.atNextBar {
+                // the bar line (audio thread): everything that plays changes key together
+                NoteSeq.scale = to; NoteSeq.root = r; Audio.scaleMask = mask
+                t.retune(sorted)
+                main.post { commitKey(job, moved) }
+            }
+        }
+    }
+
+    /** The key change has happened: the project and the clips take it on. */
+    private fun commitKey(job: KeyTo, moved: Map<Clip, List<Clip.Note>>) {
+        if (pendingKey === job) pendingKey = null
+        project.root = job.root; project.scale = job.scale
+        moved.forEach { (c, l) -> c.notes.clear(); c.notes.addAll(l) }
+        applyKey(); save(); changed()
+        if (moved.isNotEmpty()) { val p = project; val cs = moved.keys.toList(); Thread { cs.forEach { runCatching { ProjectStore.saveClipMidi(p, it) } } }.start() }
+    }
+
     private fun applyKey() {
         Audio.leaves.droneNote = 48 + project.root
         NoteSeq.scale = scale; NoteSeq.root = project.root

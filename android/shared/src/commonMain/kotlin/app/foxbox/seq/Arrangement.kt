@@ -129,13 +129,15 @@ class ArrangementPlayer(val midi: Array<Midi>, private val audio: Array<Audio>) 
     /** [home] is the item's block; [engine] what plays it (a daisy-chain twin when the clip is chained). */
     class Midi(val clip: Clip, val home: Engine, val start: Int, val end: Int, val offset: Int) {
         var engine: Engine = home   // set and read on the audio thread
-        val notes = clip.notes.sortedBy { it.tick }.toTypedArray()
+        var notes: List<Clip.Note> = clip.notes.sortedBy { it.tick }
         val xy = clip.xy.sortedBy { it.tick }.toTypedArray()
         val len = clip.lengthTicks.coerceAtLeast(Ticks.STEP)
     }
     class Audio(val clip: AudioClip, val start: Int, val end: Int, val offset: Int)
 
     private val offKey = IntArray(512); private val offAt = DoubleArray(512); private val offEngine = arrayOfNulls<Engine>(512)
+    /** Audio thread: the MIDI items take up their clips' new notes (a key change; lists already sorted by time). */
+    fun retune(moved: Map<Clip, List<Clip.Note>>) { for (m in midi) moved[m.clip]?.let { m.notes = it } }
     private var offs = 0
 
     /** Process the transport's tick range [t0, t1). */

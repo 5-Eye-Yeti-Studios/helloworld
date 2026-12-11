@@ -239,7 +239,11 @@ class Session(internal val host: SessionHost) : Transport.Listener {
     fun scaleNames(): List<String> = Theory.SCALES.map { it.name }
     private val base get() = 48 + octave * 12
     fun setKey(root: Int = this.root, scale: Int = this.scale, seventh: Boolean = this.seventh, octave: Int = this.octave) {
+        val oldRoot = this.root; val oldScale = scaleObj
         this.root = ((root % 12) + 12) % 12; this.scale = ((scale % Theory.SCALES.size) + Theory.SCALES.size) % Theory.SCALES.size
+        // melodic clips move with the key (drum clips stay); clips already playing pick up the new notes
+        if (clips.count { app.foxbox.blocks.Blocks.get(it.engine)?.melodic == true && it.moveToKey(oldRoot, oldScale, this.root, scaleObj) } > 0)
+            host.onAudio { t.refreshClips() }
         this.seventh = seventh; this.octave = octave.coerceIn(-2, 2)
         applyKey(); save(); host.changed()
     }

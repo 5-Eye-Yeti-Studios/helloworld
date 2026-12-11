@@ -8,6 +8,23 @@ object Theory {
 
     class Scale(val name: String, val steps: IntArray)
 
+    /** A note moved from one key to another (see [Clip.moveToKey]). */
+    fun moveToKey(n: Int, fromRoot: Int, from: Scale, toRoot: Int, to: Scale): Int {
+        var d = Math.floorMod(toRoot - fromRoot, 12); if (d > 6) d -= 12
+        val rel = Math.floorMod(n - fromRoot, 12)
+        val base = n - rel          // this octave's old root
+        var newRel = rel
+        if (from !== to) {
+            val idx = from.steps.indexOf(rel)
+            if (idx >= 0) newRel = if (from.steps.size == to.steps.size) to.steps[idx]
+                else to.steps.minByOrNull { val x = kotlin.math.abs(it - rel); x * 2 + (if (it > rel) 1 else 0) } ?: rel
+        }
+        var m = base + d + newRel
+        while (m > 127) m -= 12
+        while (m < 0) m += 12
+        return m
+    }
+
     val SCALES = listOf(
         Scale("Major", intArrayOf(0, 2, 4, 5, 7, 9, 11)),
         Scale("Minor", intArrayOf(0, 2, 3, 5, 7, 8, 10)),

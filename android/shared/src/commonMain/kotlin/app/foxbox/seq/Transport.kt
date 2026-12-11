@@ -69,6 +69,19 @@ class Transport {
     var engines: List<Engine> = emptyList()
 
     private val players = ArrayList<ClipPlayer>()
+    /** Audio thread: playing clips take up their notes again (after a key change). */
+    fun refreshClips() { for (i in players.indices) players[i].refresh() }
+    /** Audio thread: playing clips and the Fire Escape take up these new notes (a key change; sorted by time). */
+    fun retune(moved: Map<Clip, List<Clip.Note>>) { for (i in players.indices) { val p = players[i]; moved[p.clip]?.let { p.refresh(it) } }; arrangement?.retune(moved) }
+
+    // a job for the next bar line (a key change, so it can modulate an arrangement in time)
+    private var atBar: (() -> Unit)? = null
+    private var atBarTick = 0.0
+    /** Audio thread: run [fn] at the next bar line, or now if stopped. Replaces a job still waiting; null cancels it. */
+    fun atNextBar(fn: (() -> Unit)?) {
+        if (fn == null || !playing) { atBar = null; fn?.invoke(); return }
+        atBar = fn; atBarTick = if (tick < 0.0) 0.0 else nextBar(tick + 1e-6)
+    }
     private val audioPlayers = ArrayList<AudioClipPlayer>()
     private var slot = 0
 
@@ -181,6 +194,7 @@ class Transport {
     }
 
     fun stop() {
+        atBar?.let { atBar = null; it() }   // a key change still waiting happens now
         if (rec == Rec.RECORDING && freeRec) finishFree()
         freeRec = false
         arrangement?.releaseAll()
@@ -350,6 +364,8 @@ class Transport {
             endSamplerTake()
         }
         if (queued != null && t1 > queuedAt) { switchScene(); if (!playing) return }
+        // a key change waiting for the bar: before this block's steps and notes, so the downbeat is in the new key
+        atBar?.let { if (t1 > atBarTick) { atBar = null; it() } }
         // Index loops below: no iterator allocation on the audio thread.
 
         var s = ceil(t0 / Ticks.STEP).toLong()

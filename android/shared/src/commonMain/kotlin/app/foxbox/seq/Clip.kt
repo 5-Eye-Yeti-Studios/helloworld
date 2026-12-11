@@ -41,6 +41,31 @@ class Clip(
         put("xy", JSONArray().apply { xy.forEach { put(JSONArray(listOf(it.tick, it.x.toDouble(), it.y.toDouble()))) } })
     }
 
+    /**
+     * Move the notes from one key to another: the root moves by the nearest way (up to a tritone, so the clip stays
+     * in its register) and, if the scale changed too, each scale note goes to the same degree of the new scale
+     * (the third of a major key becomes the third of the minor). Notes outside the old scale keep their distance
+     * from the root. Returns true if any note changed.
+     */
+    /** The notes as they'd be in another key (see [moveToKey]), sorted by time, or null if none would change. */
+    fun movedNotes(fromRoot: Int, from: Theory.Scale, toRoot: Int, to: Theory.Scale): List<Note>? {
+        if (fromRoot == toRoot && from === to) return null
+        var changed = false
+        val out = notes.map { n -> val m = Theory.moveToKey(n.note, fromRoot, from, toRoot, to); if (m != n.note) { changed = true; n.copy(note = m) } else n }
+        return if (changed) out else null
+    }
+
+    fun moveToKey(fromRoot: Int, from: Theory.Scale, toRoot: Int, to: Theory.Scale): Boolean {
+        if (fromRoot == toRoot && from === to) return false
+        var changed = false
+        for (i in notes.indices) {
+            val n = notes[i]
+            val m = Theory.moveToKey(n.note, fromRoot, from, toRoot, to)
+            if (m != n.note) { notes[i] = n.copy(note = m); changed = true }
+        }
+        return changed
+    }
+
     companion object {
         fun fromJson(o: JSONObject) = Clip(o.getString("id"), o.getString("engine"), o.getString("name"), o.getInt("len")).apply {
             inClibbins = o.optBoolean("valley"); jam = o.optBoolean("jam"); arr = o.optBoolean("arr"); variant = o.optInt("variant")
@@ -105,7 +130,11 @@ class ClipPlayer(val clip: Clip, val home: app.foxbox.audio.Engine, val startTic
         private set
     /** Move to another engine (a daisy chain was drawn or cleared): held notes end on the old one. */
     fun retarget(e: app.foxbox.audio.Engine) { if (e !== engine) { releaseAll(); engine = e } }
-    private val on = clip.notes.sortedBy { it.tick }
+    private var on = clip.notes.sortedBy { it.tick }
+    /** Audio thread: pick up the clip's notes again (they were moved to a new key); notes already sounding end as planned. */
+    fun refresh() { on = clip.notes.sortedBy { it.tick } }
+    /** Audio thread: play these notes from now on (already sorted by time). */
+    fun refresh(sorted: List<Clip.Note>) { on = sorted }
     private val xy = clip.xy.sortedBy { it.tick }
     private val len = clip.lengthTicks.coerceAtLeast(Ticks.STEP)
     private val keyBase = 0x40000000 or ((slot and 0x3FF) shl 16)
