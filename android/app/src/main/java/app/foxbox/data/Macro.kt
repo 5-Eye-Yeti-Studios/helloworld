@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * A song's performance macro, one press on the top bar (up to [MAX] per song):
+ * A project's performance macro, one press on the top bar (up to [MAX] per project, saved in its project file):
  *  - **Follow** sets how the instruments you leave ringing go along with the one you play (a state);
  *  - **Drop** stops everything but the open instrument and the clips and sequencers it spares (an action);
  *  - **Queue** waits for the next bar, or for the longest clip to come round, then launches clips, starts

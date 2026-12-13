@@ -29,6 +29,7 @@ import app.foxbox.seq.AudioClip
 import app.foxbox.seq.Clip
 import app.foxbox.seq.NoteSeq
 import app.foxbox.seq.Chords
+import app.foxbox.seq.Harmony
 import app.foxbox.seq.Theory
 import app.foxbox.seq.Ticks
 import app.foxbox.seq.Transport
@@ -398,7 +399,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
     }
     /** A follower takes up chord [degree] the way its rule says (guarded by [rings]). */
     private fun followChord(r: Ring, degree: Int, vel: Float) {
-        val v = app.foxbox.seq.Harmony.voice(r.rule.profile, degree) { chord(it).notes }
+        val v = Harmony.voice(r.rule.profile, degree) { chord(it).notes.toList() }
         if (r.chordKey >= 0 && v == r.voiced) return
         if (r.chordKey >= 0) stopKeys(r.e, r.chordKey) else r.chordKey = FOLLOW_CHORD
         // a chord replaces the note it held
@@ -435,7 +436,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
                     r.following.remove(key)?.let { silence(r.e, it) }
                     val fk = key xor FOLLOW_BIT
                     r.following[key] = fk
-                    sound(r.e, fk, app.foxbox.seq.Harmony.step(note, r.rule.steps, Audio.scaleMask, r.rule.chromatic), vel)
+                    sound(r.e, fk, Harmony.step(note, r.rule.steps, Audio.scaleMask, r.rule.chromatic), vel)
                 }
             }
             if (gone) changed()
@@ -462,7 +463,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         val gone = synchronized(rings) {
             holding.remove(keyBase)?.let { stopKeys(it.e, it.keyBase) }
             val g = answer(e) { r -> if (r.rule.chords) followChord(r, degree, vel) }
-            playChord(e, chord(degree).notes, keyBase, vel)
+            playChord(e, chord(degree).notes.toList(), keyBase, vel)
             holding[keyBase] = Held(e, keyBase, degree, vel)
             g
         }
@@ -483,7 +484,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
                 r.rule = rule
                 // (two chords held on one block: the last one rings)
                 if (r.chordKey >= 0) stopKeys(r.e, r.chordKey)
-                r.chordKey = h.keyBase; r.degree = h.degree; r.voiced = chord(h.degree).notes
+                r.chordKey = h.keyBase; r.degree = h.degree; r.voiced = chord(h.degree).notes.toList()
                 blocks += h.e
             }
             if (rule.notes) for ((key, n) in notes) {
@@ -616,9 +617,9 @@ object Studio : Transport.Listener, MidiInput.Sink {
         save()
     }
 
-    /** Add a macro to the song (up to [Macro.MAX]). */
+    /** Add a macro to the project (up to [Macro.MAX]). */
     fun addMacro(m: Macro): Boolean {
-        if (project.macros.size >= Macro.MAX) { message("A song holds ${Macro.MAX} macros: delete one first"); return false }
+        if (project.macros.size >= Macro.MAX) { message("A project holds ${Macro.MAX} macros: delete one first"); return false }
         project.macros += m; save(); changed(); return true
     }
     fun updateMacro(m: Macro) {

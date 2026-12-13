@@ -31,11 +31,11 @@ object MacroUi {
 
     private val macros get() = Studio.project.macros
 
-    /** The Macros key: the song's macros, and new ones. */
+    /** The Macros key: the project's macros, and new ones. */
     fun open(a: Activity) {
         val d = SnesDialog(a, "Macros (${macros.size} of ${Macro.MAX})")
         d.message(
-            if (macros.isEmpty()) "One-press performance moves for this song, on the top bar. Follow sets how instruments you leave ringing go along with the one you play. Drop stops everything but the open instrument (and what you keep). Queue waits for the bar, then launches clips and sequencers, fires Follows and Drops and changes a flower."
+            if (macros.isEmpty()) "One-press performance moves for this project, on the top bar. Follow sets how instruments you leave ringing go along with the one you play. Drop stops everything but the open instrument (and what you keep). Queue waits for the bar, then launches clips and sequencers, fires Follows and Drops and changes a flower."
             else "Tap a macro to change it. On the top bar: tap to fire, hold to change."
         )
         macros.forEachIndexed { i, m -> d.item("${label(m, macros)}: ${m.about()}", Snes.accent(i)) { edit(a, m) } }
@@ -74,7 +74,7 @@ object MacroUi {
      * with the item ticked or not.
      */
     private fun pickMany(a: Activity, title: String, msg: String, items: List<String>, chosen: Set<Int>, next: (Set<Int>) -> Unit) {
-        val d = SnesDialog(a, title).message(if (items.isEmpty()) "$msg\n\nThere are none in this song yet." else msg)
+        val d = SnesDialog(a, title).message(if (items.isEmpty()) "$msg\n\nThere are none in this project yet." else msg)
         items.forEachIndexed { i, s -> d.item(s, Snes.accent(i), i in chosen) { pickMany(a, title, msg, items, if (i in chosen) chosen - i else chosen + i, next) } }
         d.key("Cancel", Snes.RED, then = null)
         d.key(if (chosen.isEmpty()) "None ▶" else "Next ▶", Snes.GREEN) { next(chosen) }
@@ -101,7 +101,7 @@ object MacroUi {
         }, opts.indexOf(m.steps)) { i ->
             m.steps = opts[i]
             SnesDialog.choose(a, "Steps of the scale, or semitones?", listOf(
-                "Diatonic: steps of the song's scale (stays in key)",
+                "Diatonic: steps of the project's scale (stays in key)",
                 "Chromatic: semitones (any note)",
             ), if (m.chromatic) 1 else 0) { j ->
                 m.chromatic = j == 1
