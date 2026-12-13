@@ -593,8 +593,10 @@ object Studio : Transport.Listener, MidiInput.Sink {
     }
 
     /** A Queue's moment has come (or it fired while stopped: [at] null). */
-    private fun runQueue(m: Macro, at: Double?) {
+    private fun runQueue(armed: Macro, at: Double?) {
         if (!isOpen) return
+        // (set up again while it waited: the new settings fire; deleted: it doesn't)
+        val m = macro(armed.id) ?: return
         m.drops.mapNotNull { macro(it) }.forEach { drop(it, at) }
         m.seqs.forEach { id -> Audio.active.firstOrNull { it.id == id }?.seqSwitch?.set(1f) }
         val launch = m.clips.mapNotNull { id -> project.clips.firstOrNull { it.id == id } }.map { it to engine(it.engine) }
