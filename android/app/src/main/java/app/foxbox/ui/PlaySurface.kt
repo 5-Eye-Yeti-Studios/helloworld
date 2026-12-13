@@ -32,7 +32,7 @@ class ChordPanel(c: Context) : LinearLayout(c) {
         // so the chord buttons get most of the column.
         val key = Stepper(c, "Key", 60, { Studio.keyName() }) { Studio.setKey(root = Studio.keyRoot + it) }
         // the octave shows as the key's note in that octave (C3, D4…)
-        val oct = Stepper(c, "Octave", 74, { Theory.noteNameOct(48 + Studio.project.octave * 12 + Studio.project.root) }) { Studio.setKey(octave = Studio.project.octave + it) }
+        val oct = Stepper(c, "Octave", 74, { Theory.noteNameOct(Studio.baseOf(Studio.target) + Studio.project.root) }) { Studio.target.let { e -> Studio.setOctave(e, e.playOctave + it) } }
         val scale = Stepper(c, "Scale", 100, { Theory.SCALES[Studio.keyScale].name }) { Studio.setKey(scale = Studio.keyScale + it) }
         addView(row(c, key, oct, scale).apply {
             key.layoutParams = lp(0, Px.dp(ROW), 1f); oct.layoutParams = lp(0, Px.dp(ROW), 1.25f); scale.layoutParams = lp(0, Px.dp(ROW), 1.9f)

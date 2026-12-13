@@ -165,6 +165,8 @@ class Project(val dir: File) {
     /** Push this project's settings, samples and takes into the engines. */
     fun applyEngines() {
         applyMix()
+        // (before octaves were per block, one octave served them all)
+        app.foxbox.audio.Engine.defaultPlayOctave = octave
         Audio.engines.forEach { e ->
             val o = engineState.optJSONObject(e.id)
             e.p.load(o?.optJSONObject("params"))

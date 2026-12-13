@@ -51,7 +51,7 @@ object ChordPaletteUi {
             this.text = t; textSize = size; setTextColor(color); typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             setPadding(0, Px.dp(if (bold && size < 14f) 10 else 2), 0, Px.dp(2))
         }
-        fun build(s: Chords.Slot, sev: Boolean = Studio.project.seventh) = Chords.build(s, Studio.project.root, 48 + Studio.project.octave * 12, Studio.scale, sev)
+        fun build(s: Chords.Slot, sev: Boolean = Studio.project.seventh) = Chords.build(s, Studio.project.root, Studio.baseOf(Studio.target), Studio.scale, sev)
 
         lateinit var rebuild: () -> Unit
         fun choose(f: () -> Unit) { f(); Studio.setSlot(index, work.copy()); Studio.audition(work); rebuild() }

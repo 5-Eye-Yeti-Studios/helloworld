@@ -237,8 +237,12 @@ object Studio : Transport.Listener, MidiInput.Sink {
     // ------------------------------------------------------------------ key & scale
 
     val scale get() = Theory.SCALES[project.scale]
-    private val base get() = 48 + project.octave * 12
-    fun chord(degree: Int) = Theory.chord(project.palette, degree, scale, project.root, base, project.seventh)
+    /** Where block [e]'s octave starts (each melodic block has its own). */
+    fun baseOf(e: Engine) = 48 + e.playOctave * 12
+    private val base get() = baseOf(target)
+    fun chord(degree: Int, e: Engine = target) = Theory.chord(project.palette, degree, scale, project.root, baseOf(e), project.seventh)
+    /** Block [e]'s octave, −2..2: its chords and note pad move; clips keep what they recorded. */
+    fun setOctave(e: Engine, octave: Int) { e.playOctave = octave.coerceIn(-2, 2); applyKey(); save(); changed() }
     /** The chord in palette slot [d], with its spelling and whether it's borrowed. */
     fun built(d: Int) = Chords.build(project.palette.slots[d.coerceIn(0, 6)], project.root, base, scale, project.seventh)
     /** The key's name, spelled the way the scale writes it (D♭, C♯…). */
@@ -285,9 +289,9 @@ object Studio : Transport.Listener, MidiInput.Sink {
      * on the blocks and on the Fire Escape; drum clips and audio takes stay), and while the music plays it waits for
      * the next bar line, so it can modulate an arrangement in time. Changing it back before then cancels it.
      */
-    fun setKey(root: Int = keyRoot, scale: Int = keyScale, seventh: Boolean = project.seventh, octave: Int = project.octave) {
+    fun setKey(root: Int = keyRoot, scale: Int = keyScale, seventh: Boolean = project.seventh) {
         val r = Math.floorMod(root, 12); val sc = Math.floorMod(scale, Theory.SCALES.size)
-        project.seventh = seventh; project.octave = octave.coerceIn(-2, 2)
+        project.seventh = seventh
         when {
             r == keyRoot && sc == keyScale -> {}
             r == project.root && sc == project.scale -> { pendingKey = null; Audio.post { t.atNextBar(null) } }
@@ -399,7 +403,8 @@ object Studio : Transport.Listener, MidiInput.Sink {
     }
     /** A follower takes up chord [degree] the way its rule says (guarded by [rings]). */
     private fun followChord(r: Ring, degree: Int, vel: Float) {
-        val v = Harmony.voice(r.rule.profile, degree) { chord(it).notes.toList() }
+        // the chord's root lives in the follower's own octave
+        val v = Harmony.voice(r.rule.profile, degree, baseOf(r.e) + project.root) { chord(it, r.e).notes.toList() }
         if (r.chordKey >= 0 && v == r.voiced) return
         if (r.chordKey >= 0) stopKeys(r.e, r.chordKey) else r.chordKey = FOLLOW_CHORD
         // a chord replaces the note it held
@@ -436,7 +441,9 @@ object Studio : Transport.Listener, MidiInput.Sink {
                     r.following.remove(key)?.let { silence(r.e, it) }
                     val fk = key xor FOLLOW_BIT
                     r.following[key] = fk
-                    sound(r.e, fk, Harmony.step(note, r.rule.steps, Audio.scaleMask, r.rule.chromatic), vel)
+                    // (in the follower's octave)
+                    val n = Harmony.step(note, r.rule.steps, Audio.scaleMask, r.rule.chromatic) + 12 * (r.e.playOctave - e.playOctave)
+                    sound(r.e, fk, n.coerceIn(0, 127), vel)
                 }
             }
             if (gone) changed()
@@ -463,7 +470,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         val gone = synchronized(rings) {
             holding.remove(keyBase)?.let { stopKeys(it.e, it.keyBase) }
             val g = answer(e) { r -> if (r.rule.chords) followChord(r, degree, vel) }
-            playChord(e, chord(degree).notes.toList(), keyBase, vel)
+            playChord(e, chord(degree, e).notes.toList(), keyBase, vel)
             holding[keyBase] = Held(e, keyBase, degree, vel)
             g
         }
@@ -484,7 +491,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
                 r.rule = rule
                 // (two chords held on one block: the last one rings)
                 if (r.chordKey >= 0) stopKeys(r.e, r.chordKey)
-                r.chordKey = h.keyBase; r.degree = h.degree; r.voiced = chord(h.degree).notes.toList()
+                r.chordKey = h.keyBase; r.degree = h.degree; r.voiced = chord(h.degree, h.e).notes.toList()
                 blocks += h.e
             }
             if (rule.notes) for ((key, n) in notes) {
