@@ -169,7 +169,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         playBtn = Btn(c, "▶", Pal.AQUA, 40).apply { onClick = { Studio.play() } }
         val stopBtn = Btn(c, "■", Pal.BROWN_L, 40).apply { onClick = { Studio.stop() } }
         // Macros: set up the song's Follow / Drop / Queue keys (fixed beside the menu when there's room)
-        val macrosBtn = Btn(c, "Macros", Snes.PURPLE).apply { onClick = { MacroUi.open(context as android.app.Activity) } }
+        val macrosBtn = Btn(c, "Macros", Snes.PURPLE).apply { if (narrow) maxW = 58; onClick = { MacroUi.open(context as android.app.Activity) } }
         macroRow = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
         macroSig = ""
         val bpm = Stepper(c, "BPM", if (narrow) 78 else 92, { Studio.project.bpm.toInt().toString() }) { Studio.setBpm(Studio.project.bpm + it) }
