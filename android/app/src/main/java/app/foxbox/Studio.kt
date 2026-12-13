@@ -16,6 +16,7 @@ import app.foxbox.data.AudioIn
 import app.foxbox.data.Banks
 import app.foxbox.engines.Chop
 import app.foxbox.data.DaisyChain
+import app.foxbox.data.Macro
 import app.foxbox.data.Project
 import app.foxbox.data.ProjectStore
 import app.foxbox.engines.Pickup
@@ -216,7 +217,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         if (project.blocks.size <= 1) return message("Keep at least one block")
         val e = Audio.engine(id)
         Audio.post { project.clips.filter { it.engine == id }.forEach { t.stopClip(it.id) }; e.allOff() }
-        synchronized(rings) { rings.removeAll { it.e === e }; holding.values.removeAll { it.e === e } }
+        synchronized(rings) { rings.removeAll { it.e === e }; holding.values.removeAll { it.e === e }; heldNotes.values.removeAll { it.e === e } }
         project.blocks.remove(id)
         project.queued.removeAll(project.clips.filter { it.engine == id }.map { it.id }.toSet())
         Audio.setActive(project.blocks)
@@ -334,93 +335,303 @@ object Studio : Transport.Listener, MidiInput.Sink {
     /** Block the chord selector and strum pad play. */
     val target: Engine get() = if (page == FLOWERS || Blocks.get(current.id)?.melodic != true) melodic else current
 
-    /** A note from the play surface; with the block's arpeggiator on, it goes to the arp instead. */
-    fun noteOn(e: Engine, key: Int, note: Int, vel: Float) = Audio.post {
+    // ------------------------------------------------------------------ following (the Follow macros)
+
+    /** Followers' notes go on keys of their own (one bit up from the leader's), so the two never meet. */
+    private const val FOLLOW_BIT = 0x40000000
+    /** Where a follower that rang no chord of its own plays the chords it follows. */
+    private const val FOLLOW_CHORD = 0x5F000000
+    /** No Follow macro chosen: chords keep ringing and change with each chord you play, the same chord. */
+    private val plainFollow = Macro("", Macro.Kind.FOLLOW)
+    /** The Follow in force for holding a note or chord and changing instrument. */
+    val followRule: Macro get() = project.follow?.let { id -> project.macros.firstOrNull { it.id == id } } ?: plainFollow
+
+    /** A chord held by a finger (or MIDI pad) on a block. */
+    private class Held(val e: Engine, val keyBase: Int, val degree: Int, val vel: Float)
+    /** A note held on the play surface or a MIDI keyboard. */
+    private class HeldNote(val e: Engine, val note: Int, val vel: Float)
+    /**
+     * A follower: a block still playing after you moved to another instrument while holding it (or one a queued
+     * Follow told to follow). It answers what you play on the others by its [rule].
+     */
+    class Ring(val e: Engine, var rule: Macro) {
+        /** The chord it is sounding: on keys [chordKey]+i (−1: none). */
+        var chordKey = -1; var degree = -1; var voiced: List<Int> = emptyList()
+        /** Notes held over from when you left it, by key. */
+        val held = HashMap<Int, Int>()
+        /** Notes following yours: your key → its key. */
+        val following = HashMap<Int, Int>()
+        val sounding get() = chordKey >= 0 || held.isNotEmpty() || following.isNotEmpty()
+    }
+    /** Chords held now, by their key; notes held now; followers (UI and MIDI threads: all guarded by [rings]). */
+    private val holding = HashMap<Int, Held>()
+    private val heldNotes = HashMap<Int, HeldNote>()
+    private val rings = ArrayList<Ring>()
+    /** The blocks following now (UI). */
+    val followers: List<Engine> get() = synchronized(rings) { rings.map { it.e } }
+
+    /** Sound a note without it leading anyone (chords and followers). */
+    private fun sound(e: Engine, key: Int, note: Int, vel: Float) = Audio.post {
         if (e.seq != null && e.arp.on && e.arp.press(key, note, vel)) return@post
         e.noteOn(key, note, vel); t.recNoteOn(e, key, note, vel)
     }
-    fun noteOff(e: Engine, key: Int) = Audio.post {
+    private fun silence(e: Engine, key: Int) = Audio.post {
         if (e.seq != null && e.arp.release(key)) return@post
         e.noteOff(key); t.recNoteOff(e, key)
+    }
+    /** A note you play on a melodic block leads the followers. */
+    private fun leads(e: Engine, key: Int) = key in 0 until FOLLOW_BIT && Blocks.get(e.id)?.melodic == true
+
+    private fun playChord(e: Engine, notes: List<Int>, keyBase: Int, vel: Float) {
+        // The chord buttons only play: a running step sequence keeps to the chord set in its own top row.
+        // (Bumble is mono: a tapped chord plays its root, unless the arp is on to spell the chord out)
+        if (notes.isEmpty()) return
+        if (e === Audio.bumble && !e.arp.on) { sound(e, keyBase, notes.first(), vel); return }
+        notes.forEachIndexed { i, n -> if (i < 8) sound(e, keyBase + i, n, vel) }
+    }
+    private fun stopKeys(e: Engine, keyBase: Int) { for (i in 0 until 8) silence(e, keyBase + i) }
+    /** Everything a follower is sounding, let go (guarded by [rings]). */
+    private fun hush(r: Ring) {
+        if (r.chordKey >= 0) stopKeys(r.e, r.chordKey)
+        r.held.keys.forEach { silence(r.e, it) }; r.following.values.forEach { silence(r.e, it) }
+        r.chordKey = -1; r.degree = -1; r.held.clear(); r.following.clear()
+    }
+    /** A follower takes up chord [degree] the way its rule says (guarded by [rings]). */
+    private fun followChord(r: Ring, degree: Int, vel: Float) {
+        val v = app.foxbox.seq.Harmony.voice(r.rule.profile, degree) { chord(it).notes }
+        if (r.chordKey >= 0 && v == r.voiced) return
+        if (r.chordKey >= 0) stopKeys(r.e, r.chordKey) else r.chordKey = FOLLOW_CHORD
+        // a chord replaces the note it held
+        r.held.keys.forEach { silence(r.e, it) }; r.held.clear()
+        r.degree = degree; r.voiced = v
+        playChord(r.e, v, r.chordKey, vel)
+    }
+    /** You played on [e]: followers on other blocks answer (or stop, for call & response). Guarded by [rings]. */
+    private fun answer(e: Engine, each: (Ring) -> Unit): Boolean {
+        var gone = false
+        val iter = rings.iterator()
+        while (iter.hasNext()) {
+            val r = iter.next()
+            when {
+                // its own block plays again: it leads now
+                r.e === e -> { hush(r); iter.remove(); gone = true }
+                r.rule.motion == Macro.Motion.ANSWER -> if (r.sounding) { hush(r); iter.remove(); gone = true }
+                r.rule.motion == Macro.Motion.HARMONY -> each(r)
+                else -> {}
+            }
+        }
+        return gone
+    }
+
+    /** A note from the play surface or a keyboard; with the block's arpeggiator on, it goes to the arp instead. */
+    fun noteOn(e: Engine, key: Int, note: Int, vel: Float) {
+        if (leads(e, key)) {
+            val gone = synchronized(rings) {
+                heldNotes[key] = HeldNote(e, note, vel)
+                if (rings.isEmpty()) false else answer(e) { r ->
+                    if (!r.rule.notes) return@answer
+                    // the note it held moves to follow yours
+                    r.held.keys.forEach { silence(r.e, it) }; r.held.clear()
+                    r.following.remove(key)?.let { silence(r.e, it) }
+                    val fk = key xor FOLLOW_BIT
+                    r.following[key] = fk
+                    sound(r.e, fk, app.foxbox.seq.Harmony.step(note, r.rule.steps, Audio.scaleMask, r.rule.chromatic), vel)
+                }
+            }
+            if (gone) changed()
+        }
+        sound(e, key, note, vel)
+    }
+    fun noteOff(e: Engine, key: Int) {
+        if (leads(e, key)) synchronized(rings) {
+            // a note left ringing on a follower stays, though the finger that held it lets go
+            if (rings.any { it.e === e && key in it.held }) return
+            heldNotes.remove(key)
+            rings.forEach { r -> r.following.remove(key)?.let { silence(r.e, it) } }
+        }
+        silence(e, key)
     }
     fun expr(e: Engine, key: Int, kind: Int, v: Float) = Audio.post { e.expr(key, kind, v) }
 
     /** A chord was tapped (or its strings held): whichever block it plays, Bumble's Chord harmonics follow it. */
     fun chordHeld(degree: Int) = Audio.bumble.chord(chord(degree).notes)
 
-    /**
-     * A chord playing on a block: held by a finger (or MIDI pad), or left ringing when you moved to another
-     * instrument while holding it. Each remembers its block, so letting go always reaches the block it played on.
-     */
-    class Ring(val e: Engine, val keyBase: Int, var degree: Int, var vel: Float)
-    /** Chords held now, by their key (UI and MIDI threads: guarded by [rings]). */
-    private val holding = HashMap<Int, Ring>()
-    /** Chords left ringing on blocks you moved away from. */
-    private val rings = ArrayList<Ring>()
-    val ringingCount: Int get() = synchronized(rings) { rings.size }
-
-    /** What a chord left ringing does when you play a chord on another instrument. */
-    enum class Follow(val label: String, val about: String) {
-        FOLLOW("Follow", "it changes to each chord you play next, on any instrument"),
-        ANSWER("Call & response", "it stops when you answer with a chord on another instrument"),
-        LAYER("Layer", "it keeps its own chord until you Drop it"),
-        OFF("Off", "chords stop when you leave their instrument");
-    }
-    var follow: Follow
-        get() = Follow.values().getOrElse(app.getSharedPreferences("studio", Context.MODE_PRIVATE).getInt("follow", 0)) { Follow.FOLLOW }
-        set(v) { app.getSharedPreferences("studio", Context.MODE_PRIVATE).edit().putInt("follow", v.ordinal).apply(); changed() }
-
-    private fun playChord(e: Engine, degree: Int, keyBase: Int, vel: Float) {
-        // The chord buttons only play: a running step sequence keeps to the chord set in its own top row.
-        // (Bumble is mono: a tapped chord plays its root, unless the arp is on to spell the chord out)
-        if (e === Audio.bumble && !e.arp.on) { noteOn(e, keyBase, chord(degree).notes.first(), vel); return }
-        chord(degree).notes.forEachIndexed { i, n -> noteOn(e, keyBase + i, n, vel) }
-    }
-    private fun stopChord(r: Ring) { for (i in 0 until 8) noteOff(r.e, r.keyBase + i) }
-
     fun chordOn(degree: Int, keyBase: Int, vel: Float = 0.8f) {
         chordHeld(degree)
         val e = target
-        var gone = false
-        synchronized(rings) {
-            holding.remove(keyBase)?.let { stopChord(it) }
-            val iter = rings.iterator()
-            while (iter.hasNext()) {
-                val r = iter.next()
-                when {
-                    // its own block plays a new chord: the old one makes way
-                    r.e === e -> { stopChord(r); iter.remove(); gone = true }
-                    follow == Follow.FOLLOW -> if (r.degree != degree) { stopChord(r); r.degree = degree; playChord(r.e, degree, r.keyBase, r.vel) }
-                    follow == Follow.ANSWER -> { stopChord(r); iter.remove(); gone = true }
-                    else -> {}
-                }
-            }
-            playChord(e, degree, keyBase, vel)
-            holding[keyBase] = Ring(e, keyBase, degree, vel)
+        val gone = synchronized(rings) {
+            holding.remove(keyBase)?.let { stopKeys(it.e, it.keyBase) }
+            val g = answer(e) { r -> if (r.rule.chords) followChord(r, degree, vel) }
+            playChord(e, chord(degree).notes, keyBase, vel)
+            holding[keyBase] = Held(e, keyBase, degree, vel)
+            g
         }
         if (gone) changed()
     }
-    fun chordOff(keyBase: Int) { synchronized(rings) { holding.remove(keyBase) }?.let { stopChord(it) } }
+    fun chordOff(keyBase: Int) { synchronized(rings) { holding.remove(keyBase) }?.let { stopKeys(it.e, it.keyBase) } }
 
-    /** Moving to another page: chords still held keep ringing there (or stop, with Follow off). */
+    /** Moving to another page: what you hold keeps ringing there and follows by the Follow in force. */
     private fun leaveChords() {
+        val rule = followRule
         val left = synchronized(rings) {
-            val h = holding.values.toList(); holding.clear()
-            if (follow == Follow.OFF) h.forEach { stopChord(it) } else rings += h
-            h
+            val chords = holding.values.toList(); holding.clear()
+            val notes = heldNotes.toList(); heldNotes.clear()
+            val blocks = LinkedHashSet<Engine>()
+            for (h in chords) {
+                if (!rule.chords) { stopKeys(h.e, h.keyBase); continue }
+                val r = rings.firstOrNull { it.e === h.e } ?: Ring(h.e, rule).also { rings += it }
+                r.rule = rule
+                // (two chords held on one block: the last one rings)
+                if (r.chordKey >= 0) stopKeys(r.e, r.chordKey)
+                r.chordKey = h.keyBase; r.degree = h.degree; r.voiced = chord(h.degree).notes
+                blocks += h.e
+            }
+            if (rule.notes) for ((key, n) in notes) {
+                val r = rings.firstOrNull { it.e === n.e } ?: Ring(n.e, rule).also { rings += it }
+                r.rule = rule; r.held[key] = n.note; blocks += n.e
+            }
+            blocks
         }
-        if (left.isNotEmpty() && follow != Follow.OFF && !toldRing) {
+        if (left.isNotEmpty() && !toldRing) {
             toldRing = true
-            message("${left.first().e.title} keeps ringing. Drop lets it go; hold Drop to choose how it follows")
+            message("${left.first().title} keeps ringing and follows you. Macros: choose how it follows, or drop it")
         }
+        if (left.isNotEmpty()) changed()
     }
     private var toldRing = false
 
-    /** Drop: every chord let go, every arp emptied, every block's notes released (tails ring out). */
-    fun drop() {
-        synchronized(rings) { holding.clear(); rings.clear() }
-        Audio.post { Audio.engines.forEach { e -> if (e.seq != null) e.arp.drop(); e.releaseAll() } }
+    /** Let every follower go (their tails ring out). */
+    private fun dropFollowers(keep: Engine?) {
+        synchronized(rings) { val it = rings.iterator(); while (it.hasNext()) { val r = it.next(); if (r.e !== keep) { hush(r); it.remove() } } }
+    }
+
+    // ------------------------------------------------------------------ macros
+
+    fun macro(id: String) = project.macros.firstOrNull { it.id == id }
+    fun queueArmed(m: Macro) = "q:" + m.id in t.waiting
+
+    /** A macro key pressed: a Follow takes over (again: back to plain), a Drop drops, a Queue arms (again: cancels). */
+    fun fireMacro(m: Macro) {
+        when (m.kind) {
+            Macro.Kind.FOLLOW -> {
+                if (m.queued && m.players.isNotEmpty()) { follow(m); message("${m.kind.label} ${m.tag(project.macros)}: ${m.about()}"); return }
+                setFollow(if (project.follow == m.id) null else m)
+                message(if (project.follow == null) "Follow: chords ring on and change with yours" else "Follow ${m.tag(project.macros)}: ${m.about()}")
+            }
+            Macro.Kind.DROP -> drop(m, null)
+            Macro.Kind.QUEUE -> {
+                val name = "q:" + m.id
+                if (name in t.waiting) { Audio.post { t.schedule(name, 0.0, null); changed() }; message("Queue ${m.tag(project.macros)}: cancelled"); return }
+                Audio.post {
+                    val at = if (m.afterLongest) t.longestClipEnd() else t.barAhead()
+                    val playing = t.playing
+                    // half a step early: sequencers switch in time for the downbeat
+                    t.schedule(name, at - Ticks.STEP / 2, { main.post { runQueue(m, if (playing && t.playing) at else null) } })
+                    changed()
+                }
+                if (t.playing) message("Queue ${m.tag(project.macros)}: " + if (m.afterLongest) "when the longest clip comes round" else "at the next bar")
+            }
+        }
+    }
+
+    /** The Follow in force from now (null: plain), for what's ringing too. */
+    private fun setFollow(m: Macro?) {
+        project.follow = m?.id
+        val rule = followRule
+        synchronized(rings) { rings.forEach { it.rule = rule } }
+        save(); changed()
+    }
+
+    /** A queued Follow (or one tapped): its instruments follow the one you play, from now. */
+    private fun follow(m: Macro) {
+        val lead = target
+        synchronized(rings) {
+            for (id in m.players) {
+                val e = Audio.active.firstOrNull { it.id == id } ?: continue
+                if (e === lead || Blocks.get(e.id)?.melodic != true) continue
+                val r = rings.firstOrNull { it.e === e } ?: Ring(e, m).also { rings += it }
+                r.rule = m
+                // join the chord you're holding now
+                if (m.chords && m.motion != Macro.Motion.ANSWER) holding.values.lastOrNull()?.let { h -> followChord(r, h.degree, h.vel) }
+            }
+        }
         changed()
+    }
+
+    /**
+     * A Drop: everything stops but the open instrument and what the Drop keeps (sequencers, clips; followers go).
+     * [at]: the bar it lands on, from a Queue (sequencers switch now, notes and clips stop on it).
+     */
+    private fun drop(m: Macro, at: Double?) {
+        val keep = if (page == FLOWERS) null else current
+        val seqs = Audio.active.filter { e -> e !== keep && e.seqSwitch?.on == true && e.id !in m.keepSeqs }
+        seqs.forEach { it.seqSwitch?.set(0f) }
+        val engineOf = project.clips.associate { it.id to it.engine }
+        val keepClips = m.keepClips.toSet()
+        // blocks with nothing left playing let go of every note (and their arps)
+        val quiet = Audio.active.filter { e -> e !== keep && (e.seqSwitch?.on != true) && project.clips.none { c -> c.engine == e.id && c.id in keepClips && isPlaying(c) } }
+        val work = {
+            for (id in t.playing_ids) if (id !in keepClips && engineOf[id] != keep?.id) t.stopClip(id)
+            seqs.forEach { it.allOff() }
+            quiet.forEach { e -> if (e.seq != null) e.arp.drop(); e.releaseAll() }
+        }
+        dropFollowers(keep)
+        if (at == null) Audio.post { work(); changed() } else Audio.post { t.schedule("d:" + m.id, at, { work(); changed() }) }
+        changed()
+    }
+
+    /** A Queue's moment has come (or it fired while stopped: [at] null). */
+    private fun runQueue(m: Macro, at: Double?) {
+        if (!isOpen) return
+        m.drops.mapNotNull { macro(it) }.forEach { drop(it, at) }
+        m.seqs.forEach { id -> Audio.active.firstOrNull { it.id == id }?.seqSwitch?.set(1f) }
+        val launch = m.clips.mapNotNull { id -> project.clips.firstOrNull { it.id == id } }.map { it to engine(it.engine) }
+        val flower = m.flower?.let { id -> project.flowers.firstOrNull { it.id == id } }
+        val rest: () -> Unit = {
+            main.post {
+                if (isOpen) {
+                    m.follows.mapNotNull { macro(it) }.forEach { if (it.queued) follow(it) else setFollow(it) }
+                    if (flower != null) setFlowerTo(flower, m.flowerTo)
+                    changed()
+                }
+            }
+        }
+        Audio.post {
+            val go: () -> Unit = { for ((c, e) in launch) t.launch(c, e, if (at != null && t.playing) at else null); rest() }
+            if (at != null && t.playing) t.schedule("ql:" + m.id, at, go) else go()
+        }
+    }
+
+    private fun setFlowerTo(f: Flower, to: Macro.FlowerTo) {
+        when (to) {
+            Macro.FlowerTo.NONE -> return
+            Macro.FlowerTo.MUTE -> f.mute = true
+            Macro.FlowerTo.UNMUTE -> f.mute = false
+            Macro.FlowerTo.BLOOM -> f.bloom = 1f
+            Macro.FlowerTo.HALF -> f.bloom = 0.5f
+            Macro.FlowerTo.BUD -> f.bloom = 0f
+            Macro.FlowerTo.GROW -> f.grow = 1f
+            Macro.FlowerTo.FADE -> f.grow = 0f
+        }
+        save()
+    }
+
+    /** Add a macro to the song (up to [Macro.MAX]). */
+    fun addMacro(m: Macro): Boolean {
+        if (project.macros.size >= Macro.MAX) { message("A song holds ${Macro.MAX} macros: delete one first"); return false }
+        project.macros += m; save(); changed(); return true
+    }
+    fun updateMacro(m: Macro) {
+        if (m.kind == Macro.Kind.FOLLOW && project.follow == m.id) { val rule = followRule; synchronized(rings) { rings.forEach { if (it.rule.id == m.id) it.rule = rule } } }
+        save(); changed()
+    }
+    fun deleteMacro(m: Macro) {
+        project.macros.remove(m)
+        if (project.follow == m.id) project.follow = null
+        project.macros.forEach { it.follows.remove(m.id); it.drops.remove(m.id) }
+        Audio.post { t.schedule("q:" + m.id, 0.0, null); changed() }
+        synchronized(rings) { rings.forEach { if (it.rule === m) it.rule = followRule } }
+        save(); changed()
     }
 
     fun setXy(xy: XyState, x: Float, y: Float, touching: Boolean) {

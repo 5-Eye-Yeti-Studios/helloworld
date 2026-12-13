@@ -1,0 +1,213 @@
+package app.foxbox.ui
+
+import android.app.Activity
+import app.foxbox.Studio
+import app.foxbox.audio.Audio
+import app.foxbox.blocks.Blocks
+import app.foxbox.data.Macro
+import app.foxbox.seq.Harmony
+
+/**
+ * The Macros menus, step by step: Follow (what follows → how far / which chord → hold or move → now or queued),
+ * Drop (what it keeps) and Queue (clips → sequencers → follows → drops → a flower → when).
+ */
+object MacroUi {
+    /** Each kind's colours: a key gets the next one along, so two of a kind never look alike. */
+    private val FACES = mapOf(
+        Macro.Kind.FOLLOW to intArrayOf(Pal.AQUA_L, 0xFFA9D8F0.toInt(), Pal.GREEN_L, 0xFFC4E8D8.toInt(), 0xFF9FC4E0.toInt()),
+        Macro.Kind.DROP to intArrayOf(Pal.SUN, Pal.ORANGE_L, Pal.HONEY, 0xFFF2CFA0.toInt(), Pal.ROSE),
+        Macro.Kind.QUEUE to intArrayOf(0xFFC9B6EC.toInt(), 0xFFE6B3D6.toInt(), 0xFFB7BEF0.toInt(), 0xFFD9C9F2.toInt(), 0xFFEFB8C8.toInt()),
+    )
+    private val LIT = mapOf(Macro.Kind.FOLLOW to Pal.AQUA_D, Macro.Kind.DROP to Pal.ORANGE_D, Macro.Kind.QUEUE to Snes.PURPLE_D)
+
+    fun face(m: Macro, all: List<Macro>): Int {
+        val k = all.filter { it.kind == m.kind }.indexOf(m).coerceAtLeast(0)
+        val f = FACES.getValue(m.kind)
+        return f[k % f.size]
+    }
+    fun lit(m: Macro) = LIT.getValue(m.kind)
+    /** What the key says: its type over its name or number. */
+    fun label(m: Macro, all: List<Macro>) = "${m.kind.label} ${m.tag(all)}"
+
+    private val macros get() = Studio.project.macros
+
+    /** The Macros key: the song's macros, and new ones. */
+    fun open(a: Activity) {
+        val d = SnesDialog(a, "Macros (${macros.size} of ${Macro.MAX})")
+        d.message(
+            if (macros.isEmpty()) "One-press performance moves for this song, on the top bar. Follow sets how instruments you leave ringing go along with the one you play. Drop stops everything but the open instrument (and what you keep). Queue waits for the bar, then launches clips and sequencers, fires Follows and Drops and changes a flower."
+            else "Tap a macro to change it. On the top bar: tap to fire, hold to change."
+        )
+        macros.forEachIndexed { i, m -> d.item("${label(m, macros)}: ${m.about()}", Snes.accent(i)) { edit(a, m) } }
+        if (macros.size < Macro.MAX) {
+            d.item("+ New Follow", Snes.GREEN) { follow(a, Macro(kind = Macro.Kind.FOLLOW), true) }
+            d.item("+ New Drop", Snes.YELLOW) { drop(a, Macro(kind = Macro.Kind.DROP), true) }
+            d.item("+ New Queue", Snes.PURPLE) { queue(a, Macro(kind = Macro.Kind.QUEUE), true) }
+        }
+        d.key("Close", Snes.RED, then = null).show()
+    }
+
+    /** One macro: set it up again, name it, move it, or delete it. */
+    fun edit(a: Activity, m: Macro) {
+        val d = SnesDialog(a, label(m, macros)).message(m.about())
+        d.item("Set it up again…", Snes.GREEN) {
+            when (m.kind) { Macro.Kind.FOLLOW -> follow(a, m, false); Macro.Kind.DROP -> drop(a, m, false); Macro.Kind.QUEUE -> queue(a, m, false) }
+        }
+        d.item("Name it…", Snes.YELLOW) {
+            SnesDialog.text(a, "A short name (up to 5 letters)", m.name) { s ->
+                m.name = s.filter { !it.isWhitespace() }.take(5); Studio.updateMacro(m)
+            }
+        }
+        val i = macros.indexOf(m)
+        if (i > 0) d.item("Move left", Snes.PURPLE) { macros.removeAt(i); macros.add(i - 1, m); Studio.updateMacro(m) }
+        if (i in 0 until macros.size - 1) d.item("Move right", Snes.PURPLE) { macros.removeAt(i); macros.add(i + 1, m); Studio.updateMacro(m) }
+        d.item("Delete", Snes.RED) {
+            SnesDialog.ask(a, "Delete ${label(m, macros)}?", "Queues that use it let it go.", "Keep" to null, "Delete" to { Studio.deleteMacro(m) })
+        }
+        d.key("Close", Snes.RED, then = null).show()
+    }
+
+    private fun finish(m: Macro, new: Boolean) { if (new) Studio.addMacro(m) else Studio.updateMacro(m) }
+
+    /**
+     * Pick any number of [items] (ticked ones in [chosen]); Next passes the ticks on. Each tap redraws the list
+     * with the item ticked or not.
+     */
+    private fun pickMany(a: Activity, title: String, msg: String, items: List<String>, chosen: Set<Int>, next: (Set<Int>) -> Unit) {
+        val d = SnesDialog(a, title).message(if (items.isEmpty()) "$msg\n\nThere are none in this song yet." else msg)
+        items.forEachIndexed { i, s -> d.item(s, Snes.accent(i), i in chosen) { pickMany(a, title, msg, items, if (i in chosen) chosen - i else chosen + i, next) } }
+        d.key("Cancel", Snes.RED, then = null)
+        d.key(if (chosen.isEmpty()) "None ▶" else "Next ▶", Snes.GREEN) { next(chosen) }
+        d.show()
+    }
+
+    // ------------------------------------------------------------------ Follow
+
+    private fun follow(a: Activity, m: Macro, new: Boolean) {
+        SnesDialog.choose(a, "Follow: what goes along with you?", listOf(
+            "Notes: a note answers each note you play",
+            "Chords: a chord answers each chord you play",
+            "Both: notes and chords",
+        ), if (new) -1 else when (m.what) { Macro.What.NOTES -> 0; Macro.What.CHORDS -> 1; Macro.What.BOTH -> 2 }) { i ->
+            m.what = arrayOf(Macro.What.NOTES, Macro.What.CHORDS, Macro.What.BOTH)[i]
+            if (m.notes) steps(a, m, new) else chords(a, m, new)
+        }
+    }
+
+    private fun steps(a: Activity, m: Macro, new: Boolean) {
+        val opts = (7 downTo -7).toList()
+        SnesDialog.choose(a, "Notes: how many steps away?", opts.map { s ->
+            when (s) { 0 -> "0: the same note"; else -> (if (s > 0) "+$s up" else "$s down") }
+        }, opts.indexOf(m.steps)) { i ->
+            m.steps = opts[i]
+            SnesDialog.choose(a, "Steps of the scale, or semitones?", listOf(
+                "Diatonic: steps of the song's scale (stays in key)",
+                "Chromatic: semitones (any note)",
+            ), if (m.chromatic) 1 else 0) { j ->
+                m.chromatic = j == 1
+                if (m.chords) chords(a, m, new) else motion(a, m, new)
+            }
+        }
+    }
+
+    private fun chords(a: Activity, m: Macro, new: Boolean) {
+        SnesDialog.choose(a, "Chords: the same chord, or a complementary one?", listOf(
+            "Same: it plays your chord",
+            "Complementary: a chord related to yours…",
+        ), if (m.profile == Harmony.Profile.SAME) 0 else 1) { i ->
+            if (i == 0) { m.profile = Harmony.Profile.SAME; motion(a, m, new); return@choose }
+            val ps = Harmony.Profile.values().filter { it != Harmony.Profile.SAME }
+            SnesDialog.choose(a, "Pick a relation", ps.map { it.label }, ps.indexOf(m.profile)) { j ->
+                m.profile = ps[j]; motion(a, m, new)
+            }
+        }
+    }
+
+    private fun motion(a: Activity, m: Macro, new: Boolean) {
+        val ms = Macro.Motion.values()
+        SnesDialog.choose(a, "Hold last, or harmony?", ms.map { "${it.label}: ${it.about}" }, m.motion.ordinal) { i ->
+            m.motion = ms[i]; timing(a, m, new)
+        }
+    }
+
+    private fun timing(a: Activity, m: Macro, new: Boolean) {
+        SnesDialog.choose(a, "Now, or queued?", listOf(
+            "Instant: tap it, then hold notes or a chord and change instrument",
+            "Queued: chosen instruments start following when a Queue fires",
+        ), if (m.queued) 1 else 0) { i ->
+            m.queued = i == 1
+            if (!m.queued) { finish(m, new); return@choose }
+            val blocks = Audio.active.filter { Blocks.get(it.id)?.melodic == true }
+            pickMany(a, "Which instruments follow?", "They follow whichever instrument you're playing when the Queue fires.",
+                blocks.map { it.title }, blocks.indices.filter { blocks[it].id in m.players }.toSet()) { set ->
+                m.players.clear(); m.players += set.sorted().map { blocks[it].id }
+                finish(m, new)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Drop
+
+    private fun drop(a: Activity, m: Macro, new: Boolean) {
+        val p = Studio.project
+        val clips = p.clips.filter { !it.jam && !it.arr }
+        val seqs = Audio.active.filter { it.seqSwitch != null }
+        val items = clips.map { "Clip: ${it.name} (${Audio.engine(it.engine).title})" } + seqs.map { "Sequencer: ${it.title}" }
+        val chosen = clips.indices.filter { clips[it].id in m.keepClips } + seqs.indices.filter { seqs[it].id in m.keepSeqs }.map { it + clips.size }
+        pickMany(a, "Drop: what keeps playing?",
+            "A Drop stops every clip and sequencer, and lets go of what's ringing, except the instrument you have open and what you tick here. Tap it to drop now; put it in a Queue to drop on the bar.",
+            items, chosen.toSet()) { set ->
+            m.keepClips.clear(); m.keepClips += set.filter { it < clips.size }.map { clips[it].id }
+            m.keepSeqs.clear(); m.keepSeqs += set.filter { it >= clips.size }.map { seqs[it - clips.size].id }
+            finish(m, new)
+        }
+    }
+
+    // ------------------------------------------------------------------ Queue
+
+    private fun queue(a: Activity, m: Macro, new: Boolean) {
+        val p = Studio.project
+        val clips = p.clips.filter { !it.jam && !it.arr }
+        pickMany(a, "Queue: clips to launch", "Step 1 of 6. These clips start when the Queue fires.",
+            clips.map { "${it.name} (${Audio.engine(it.engine).title})" }, clips.indices.filter { clips[it].id in m.clips }.toSet()) { c ->
+            m.clips.clear(); m.clips += c.sorted().map { clips[it].id }
+            val seqs = Audio.active.filter { it.seqSwitch != null }
+            pickMany(a, "Queue: sequencers to start", "Step 2 of 6.", seqs.map { it.title }, seqs.indices.filter { seqs[it].id in m.seqs }.toSet()) { s ->
+                m.seqs.clear(); m.seqs += s.sorted().map { seqs[it].id }
+                val follows = macros.filter { it.kind == Macro.Kind.FOLLOW }
+                pickMany(a, "Queue: follows", "Step 3 of 6. Follows are queued only from here.",
+                    follows.map { "${label(it, macros)}: ${it.about()}" }, follows.indices.filter { follows[it].id in m.follows }.toSet()) { f ->
+                    m.follows.clear(); m.follows += f.sorted().map { follows[it].id }
+                    val drops = macros.filter { it.kind == Macro.Kind.DROP }
+                    pickMany(a, "Queue: drops", "Step 4 of 6. Drops are queued only from here. They happen first, then the rest.",
+                        drops.map { "${label(it, macros)}: ${it.about()}" }, drops.indices.filter { drops[it].id in m.drops }.toSet()) { dr ->
+                        m.drops.clear(); m.drops += dr.sorted().map { drops[it].id }
+                        flower(a, m, new)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun flower(a: Activity, m: Macro, new: Boolean) {
+        val fl = Studio.project.flowers
+        SnesDialog.choose(a, "Queue: a flower's FX state (step 5 of 6)", listOf("No flower change") + fl.map { it.name },
+            if (m.flower == null || m.flowerTo == Macro.FlowerTo.NONE) 0 else fl.indexOfFirst { it.id == m.flower } + 1) { i ->
+            if (i == 0) { m.flower = null; m.flowerTo = Macro.FlowerTo.NONE; whenQ(a, m, new); return@choose }
+            m.flower = fl[i - 1].id
+            val tos = Macro.FlowerTo.values().filter { it != Macro.FlowerTo.NONE }
+            SnesDialog.choose(a, "${fl[i - 1].name}: change it to…", tos.map { it.label }, tos.indexOf(m.flowerTo)) { j ->
+                m.flowerTo = tos[j]; whenQ(a, m, new)
+            }
+        }
+    }
+
+    private fun whenQ(a: Activity, m: Macro, new: Boolean) {
+        SnesDialog.choose(a, "Queue: when does it fire? (step 6 of 6)", listOf(
+            "After 1 bar: at the next bar line",
+            "After the longest clip: when the longest clip playing comes back round",
+        ), if (m.afterLongest) 1 else 0) { i ->
+            m.afterLongest = i == 1; finish(m, new)
+        }
+    }
+}

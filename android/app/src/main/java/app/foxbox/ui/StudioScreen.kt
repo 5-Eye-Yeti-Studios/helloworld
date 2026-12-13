@@ -12,6 +12,7 @@ import app.foxbox.audio.Audio
 import app.foxbox.audio.Engine
 import app.foxbox.audio.XyState
 import app.foxbox.blocks.Blocks
+import app.foxbox.data.Macro
 import app.foxbox.engines.SampleEngine
 import app.foxbox.fx.Flower
 import app.foxbox.seq.Clip
@@ -143,7 +144,9 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
     // ------------------------------------------------------------------ top bar
 
     private lateinit var playBtn: Btn
-    private lateinit var dropBtn: Btn
+    /** The song's macro keys, in the scrolling part of the top bar. */
+    private lateinit var macroRow: LinearLayout
+    private var macroSig = ""
     private lateinit var metroBtn: Btn
     /** The tempo box: redrawn on every change, since Noodle Forge and the tempo tools set the tempo from elsewhere. */
     private var bpmBox: View? = null
@@ -165,13 +168,10 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         nameBtn = Btn(c, Studio.project.name, Pal.BROWN).apply { if (narrow) maxW = 54 }.apply { onClick = { Studio.save(true); host.showProjects() } }
         playBtn = Btn(c, "▶", Pal.AQUA, 40).apply { onClick = { Studio.play() } }
         val stopBtn = Btn(c, "■", Pal.BROWN_L, 40).apply { onClick = { Studio.stop() } }
-        // Drop: lets go of every chord left ringing, every arp and every held note (the clock keeps going);
-        // hold it to choose what a ringing chord does when you play on another instrument
-        dropBtn = Btn(c, "Drop", Pal.HONEY, if (narrow) 44 else 0).apply {
-            if (narrow) maxW = 44
-            onClick = { Studio.drop() }
-            onLong = { followMenu() }
-        }
+        // Macros: set up the song's Follow / Drop / Queue keys (fixed beside the menu when there's room)
+        val macrosBtn = Btn(c, "Macros", Snes.PURPLE).apply { onClick = { MacroUi.open(context as android.app.Activity) } }
+        macroRow = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+        macroSig = ""
         val bpm = Stepper(c, "BPM", if (narrow) 78 else 92, { Studio.project.bpm.toInt().toString() }) { Studio.setBpm(Studio.project.bpm + it) }
         bpm.onMiddle = { host.bpmDialog() }
         bpmBox = bpm
@@ -179,26 +179,45 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         metroBtn = Btn(c, "Click", Pal.AQUA).apply { onClick = { Studio.setMetronome(!t.metronome) } }
         val left = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
         // (on narrow phones the metronome switch lives in the tempo's long-press menu, so everything fits)
-        (if (narrow) listOf(nameBtn, playBtn, stopBtn, dropBtn, Position(c), bpm) else listOf(nameBtn, playBtn, stopBtn, dropBtn, Position(c), bpm, metroBtn)).forEach { left.addView(it, lp(WRAP, Px.dp(KEY))) }
+        (if (narrow) listOf(nameBtn, playBtn, stopBtn, macrosBtn) else listOf(nameBtn, playBtn, stopBtn)).forEach { left.addView(it, lp(WRAP, Px.dp(KEY))) }
+        left.addView(macroRow, lp(WRAP, Px.dp(KEY)))
+        (if (narrow) listOf(Position(c), bpm) else listOf(Position(c), bpm, metroBtn)).forEach { left.addView(it, lp(WRAP, Px.dp(KEY))) }
         left.addView(View(c), lp(Px.dp(if (narrow) 1 else 10), 1))
         left.addView(instr, lp(WRAP, Px.dp(KEY)))
         val menu = Btn(c, if (narrow) "☰" else "☰ Menu", Snes.PURPLE, if (narrow) 44 else 0).apply { onClick = { host.mainMenu() } }
         return LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
             addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(left) }, lp(0, Px.dp(BAR), 1f))
+            if (!narrow) addView(macrosBtn, lp(WRAP, Px.dp(KEY)))
             addView(menu, lp(WRAP, Px.dp(KEY)))
             // the corner where the radio and notebook keys live
             setPadding(0, 0, (TopKeys.WIDTH + NoodlerKey.WIDTH + Px.dp(4f)).toInt(), 0)
         }
     }
 
-    /** What a chord left ringing does when a chord is played on another instrument. */
-    private fun followMenu() {
-        val modes = Studio.Follow.values()
-        SnesDialog.choose(context as android.app.Activity, "Hold a chord and change instrument: it keeps ringing. Then…",
-            modes.map { "${it.label}: ${it.about}" }, Studio.follow.ordinal) { i ->
-            Studio.follow = modes[i]
-            Studio.message("${modes[i].label}: ${modes[i].about}")
+    /** The macro keys: rebuilt when the song's macros change; lit while a Follow is in force or a Queue waits. */
+    private fun refreshMacros() {
+        val all = Studio.project.macros
+        val sig = all.joinToString { it.id + it.kind + it.name } + System.identityHashCode(Studio.project)
+        if (sig != macroSig) {
+            macroSig = sig
+            macroRow.removeAllViews()
+            all.forEach { m ->
+                macroRow.addView(Btn(context, MacroUi.label(m, all), MacroUi.lit(m)).apply {
+                    stacked = true; face = MacroUi.face(m, all); tag = m.id
+                    onClick = { Studio.fireMacro(m) }
+                    onLong = { MacroUi.edit(context as android.app.Activity, m) }
+                }, lp(WRAP, Px.dp(KEY)))
+            }
+        }
+        for (i in 0 until macroRow.childCount) {
+            val b = macroRow.getChildAt(i) as Btn
+            val m = Studio.macro(b.tag as String) ?: continue
+            when (m.kind) {
+                Macro.Kind.FOLLOW -> { b.on = Studio.project.follow == m.id; b.blink = false }
+                Macro.Kind.QUEUE -> { val w = Studio.queueArmed(m); b.on = w; b.blink = w }
+                Macro.Kind.DROP -> b.on = false
+            }
         }
     }
 
@@ -310,7 +329,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         tabBtns.forEach { (id, b) -> b.on = id == Studio.page }
         nameBtn.text = Studio.project.name
         playBtn.on = t.playing
-        dropBtn.on = Studio.ringingCount > 0
+        refreshMacros()
         val rec = t.rec != Transport.Rec.OFF
         procRec?.let { b ->
             b.on = rec; b.blink = rec && t.rec == Transport.Rec.ARMED

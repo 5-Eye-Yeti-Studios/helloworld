@@ -80,13 +80,42 @@ class Transport {
     /** Audio thread: playing clips and the Fire Escape take up these new notes (a key change; sorted by time). */
     fun retune(moved: Map<Clip, List<Clip.Note>>) { for (i in players.indices) { val p = players[i]; moved[p.clip]?.let { p.refresh(it) } }; arrangement?.retune(moved) }
 
-    // a job for the next bar line (a key change, so it can modulate an arrangement in time)
-    private var atBar: (() -> Unit)? = null
-    private var atBarTick = 0.0
+    // jobs waiting for a moment in the song: a key change at the next bar (so it can modulate an arrangement in
+    // time), and the Macros' queues (at the next bar, or when the longest clip comes round)
+    private class Job(val name: String, val at: Double, val onStop: Boolean, val fn: () -> Unit)
+    private val jobs = ArrayList<Job>()
+    /** The names of the jobs still waiting (any thread: the Macros keys blink while theirs is). */
+    @Volatile var waiting: Set<String> = emptySet(); private set
+    private fun syncJobs() { waiting = jobs.mapTo(HashSet()) { it.name } }
     /** Audio thread: run [fn] at the next bar line, or now if stopped. Replaces a job still waiting; null cancels it. */
-    fun atNextBar(fn: (() -> Unit)?) {
-        if (fn == null || !playing) { atBar = null; fn?.invoke(); return }
-        atBar = fn; atBarTick = if (tick < 0.0) 0.0 else nextBar(tick + 1e-6)
+    fun atNextBar(fn: (() -> Unit)?) = schedule("key", barAhead(), fn, onStop = true)
+    /**
+     * Audio thread: run [fn] when the song reaches tick [at] (or now if stopped), under [name]: a job of that name
+     * still waiting is replaced; null cancels it. [onStop]: if ■ comes first, the job runs then (else it is let go).
+     */
+    fun schedule(name: String, at: Double, fn: (() -> Unit)?, onStop: Boolean = false) {
+        jobs.removeAll { it.name == name }
+        if (fn != null && playing) jobs += Job(name, at, onStop, fn)
+        syncJobs()
+        if (fn != null && !playing) fn()
+    }
+    /** The next bar line ahead (the song's start while counting in). */
+    fun barAhead(): Double = if (tick < 0.0) 0.0 else nextBar(tick + 1e-6)
+    /** When the longest clip playing next comes back round to its start (the next bar if none is playing). */
+    fun longestClipEnd(): Double {
+        var best: ClipPlayer? = null
+        for (p in players) if (!p.stopping && (best == null || p.clip.lengthTicks > best.clip.lengthTicks)) best = p
+        val p = best ?: return barAhead()
+        val len = p.clip.lengthTicks.coerceAtLeast(Ticks.STEP).toDouble()
+        if (tick < p.startTick) return p.startTick + len
+        return p.startTick + (Math.floor((tick - p.startTick) / len) + 1) * len
+    }
+    private fun runJobs(t1: Double) {
+        var due: ArrayList<Job>? = null
+        for (j in jobs) if (t1 > j.at) (due ?: ArrayList<Job>().also { due = it }) += j
+        val d = due ?: return
+        jobs.removeAll(d); syncJobs()
+        for (j in d) j.fn()   // (a job may schedule another)
     }
     private val audioPlayers = ArrayList<AudioClipPlayer>()
     private var slot = 0
@@ -200,7 +229,8 @@ class Transport {
     }
 
     fun stop() {
-        atBar?.let { atBar = null; it() }   // a key change still waiting happens now
+        // a key change still waiting happens now; queued macros are let go
+        val due = jobs.filter { it.onStop }; jobs.clear(); syncJobs(); due.forEach { it.fn() }
         if (rec == Rec.RECORDING && freeRec) finishFree()
         freeRec = false
         arrangement?.releaseAll()
@@ -385,8 +415,8 @@ class Transport {
             endSamplerTake()
         }
         if (queued != null && t1 > queuedAt) { switchScene(); if (!playing) return }
-        // a key change waiting for the bar: before this block's steps and notes, so the downbeat is in the new key
-        atBar?.let { if (t1 > atBarTick) { atBar = null; it() } }
+        // jobs waiting for this moment: before this block's steps and notes, so the downbeat is in the new key
+        if (jobs.isNotEmpty()) runJobs(t1)
         // Index loops below: no iterator allocation on the audio thread.
 
         var s = ceil(t0 / Ticks.STEP).toLong()
