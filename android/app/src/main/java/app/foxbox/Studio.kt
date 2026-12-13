@@ -110,7 +110,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
     // ------------------------------------------------------------------ projects
 
     fun open(p: Project) {
-        pendingKey = null
+        pendingKey = null; forgetFollowers()
         Audio.post { t.atNextBar(null); t.stop() }
         project = p
         p.applyEngines()
@@ -185,7 +185,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         restoring = true
         try {
             val keepPage = page
-            pendingKey = null
+            pendingKey = null; forgetFollowers()
             Audio.post { t.atNextBar(null); t.stop() }
             project.fromJson(JSONObject(history[i]))
             project.applyEngines()
@@ -271,8 +271,9 @@ object Studio : Transport.Listener, MidiInput.Sink {
     fun audition(s: Chords.Slot) {
         val notes = Chords.build(s, project.root, base, scale, project.seventh).notes
         val e = target; val k = 0x1F000000
-        notes.forEachIndexed { i, n -> noteOn(e, k + i, n, 0.75f) }
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ notes.indices.forEach { noteOff(e, k + it) } }, 650)
+        // (an audition leads no followers)
+        notes.forEachIndexed { i, n -> sound(e, k + i, n, 0.75f) }
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ notes.indices.forEach { silence(e, k + it) } }, 650)
     }
     fun scaleNote(i: Int) = Theory.degree(scale, project.root, base, i)
     fun isRoot(note: Int) = Math.floorMod(note - project.root, 12) == 0
@@ -508,6 +509,9 @@ object Studio : Transport.Listener, MidiInput.Sink {
     }
     private var toldRing = false
 
+    /** Another project (or an undo): nothing held or following carries over (■ silences the blocks). */
+    private fun forgetFollowers() { synchronized(rings) { holding.clear(); heldNotes.clear(); rings.clear() } }
+
     /** Let every follower go (their tails ring out). */
     private fun dropFollowers(keep: Engine?) {
         synchronized(rings) { val it = rings.iterator(); while (it.hasNext()) { val r = it.next(); if (r.e !== keep) { hush(r); it.remove() } } }
@@ -622,6 +626,15 @@ object Studio : Transport.Listener, MidiInput.Sink {
             Macro.FlowerTo.FADE -> f.grow = 0f
         }
         save()
+    }
+
+    /** A macro set up again (an edited copy): it takes the original's place, and followers using it take it up. */
+    fun replaceMacro(m: Macro) {
+        val i = project.macros.indexOfFirst { it.id == m.id }
+        if (i < 0) return
+        project.macros[i] = m
+        synchronized(rings) { rings.forEach { if (it.rule.id == m.id) it.rule = m } }
+        save(); changed()
     }
 
     /** Add a macro to the project (up to [Macro.MAX]). */
@@ -1437,6 +1450,9 @@ object Studio : Transport.Listener, MidiInput.Sink {
     private val midiHeld = ConcurrentHashMap<Int, Pair<MidiInput.Dev, Int>>()
     private fun midiKey(d: MidiInput.Dev, ch: Int, note: Int) = 0x20000000 or ((d.id and 0xFF) shl 12) or (ch shl 8) or note
     private val padKeys = ConcurrentHashMap<Int, Int>()
+    /** The block each MIDI note went to: it lets go there, even after you've moved to another instrument. */
+    private val midiOn = ConcurrentHashMap<Int, Engine>()
+    private fun midiNoteOn(e: Engine, key: Int, note: Int, vel: Float) { midiOn[key] = e; noteOn(e, key, note, vel) }
     private fun padChordKey(d: MidiInput.Dev, i: Int) = 0x31000000 or ((d.id and 0xFF) shl 8) or (i shl 3)
 
     override fun noteOn(dev: MidiInput.Dev, ch: Int, note: Int, vel: Float) {
@@ -1446,18 +1462,18 @@ object Studio : Transport.Listener, MidiInput.Sink {
             val key = 0x30000000 or (dev.id shl 8) or note
             padKeys[key] = i
             when {
-                page == "minds" -> noteOn(Audio.minds, key, 36 + i % 8, vel)
-                page == "hollows" -> { noteOn(Audio.hollows, key, (if (i >= 8) 44 else 36) + i % 8, vel); if (Audio.hollows.recordPad(i % 8, vel, i >= 8) >= 0) main.post { save() } }   // pads 9–16: the second hits
+                page == "minds" -> midiNoteOn(Audio.minds, key, 36 + i % 8, vel)
+                page == "hollows" -> { midiNoteOn(Audio.hollows, key, (if (i >= 8) 44 else 36) + i % 8, vel); if (Audio.hollows.recordPad(i % 8, vel, i >= 8) >= 0) main.post { save() } }   // pads 9–16: the second hits
                 page == "pickup" -> hitPad(i, vel)
                 i < 7 -> chordOn(i, padChordKey(dev, i), vel)
-                else -> noteOn(target, key, scaleNote(i - 7), vel)
+                else -> midiNoteOn(target, key, scaleNote(i - 7), vel)
             }
             return
         }
-        if (page == "pickup" || page == "minds" || page == "hollows") { noteOn(current, midiKey(dev, ch, note), note, vel); return }
+        if (page == "pickup" || page == "minds" || page == "hollows") { midiNoteOn(current, midiKey(dev, ch, note), note, vel); return }
         val key = midiKey(dev, ch, note)
         midiHeld[key] = dev to ch
-        noteOn(target, key, MidiMap.snapNote(note, Audio.scaleMask), vel)
+        midiNoteOn(target, key, MidiMap.snapNote(note, Audio.scaleMask), vel)
     }
 
     override fun noteOff(dev: MidiInput.Dev, ch: Int, note: Int) {
@@ -1466,12 +1482,14 @@ object Studio : Transport.Listener, MidiInput.Sink {
             val key = 0x30000000 or (dev.id shl 8) or note
             val i = padKeys.remove(key) ?: return
             if (page == "pickup") releasePad(i)
-            else if (page != "minds" && page != "hollows") { if (i < 7) chordOff(padChordKey(dev, i)) else noteOff(target, key) }
+            else if (i < 7 && page != "minds" && page != "hollows") chordOff(padChordKey(dev, i))
+            // (drum pads are one-shots: only a melodic note is let go)
+            else midiOn.remove(key)?.let { e -> if (Blocks.get(e.id)?.melodic == true) noteOff(e, key) }
             return
         }
         val key = midiKey(dev, ch, note)
         midiHeld.remove(key)
-        noteOff(if (page == "pickup" || page == "minds" || page == "hollows") current else target, key)
+        noteOff(midiOn.remove(key) ?: if (page == "pickup" || page == "minds" || page == "hollows") current else target, key)
     }
 
     override fun expr(dev: MidiInput.Dev, ch: Int, note: Int, kind: Int, v: Float) {

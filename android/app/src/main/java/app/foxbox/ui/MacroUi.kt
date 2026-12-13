@@ -51,7 +51,9 @@ object MacroUi {
     fun edit(a: Activity, m: Macro) {
         val d = SnesDialog(a, label(m, macros)).message(m.about())
         d.item("Set it up again…", Snes.GREEN) {
-            when (m.kind) { Macro.Kind.FOLLOW -> follow(a, m, false); Macro.Kind.DROP -> drop(a, m, false); Macro.Kind.QUEUE -> queue(a, m, false) }
+            // (set up on a copy: backing out part-way leaves the macro as it was)
+            val c = Macro.fromJson(m.toJson()) ?: return@item
+            when (c.kind) { Macro.Kind.FOLLOW -> follow(a, c, false); Macro.Kind.DROP -> drop(a, c, false); Macro.Kind.QUEUE -> queue(a, c, false) }
         }
         d.item("Name it…", Snes.YELLOW) {
             SnesDialog.text(a, "A short name (up to 5 letters)", m.name) { s ->
@@ -67,7 +69,7 @@ object MacroUi {
         d.key("Close", Snes.RED, then = null).show()
     }
 
-    private fun finish(m: Macro, new: Boolean) { if (new) Studio.addMacro(m) else Studio.updateMacro(m) }
+    private fun finish(m: Macro, new: Boolean) { if (new) Studio.addMacro(m) else Studio.replaceMacro(m) }
 
     /**
      * Pick any number of [items] (ticked ones in [chosen]); Next passes the ticks on. Each tap redraws the list
@@ -150,14 +152,16 @@ object MacroUi {
 
     private fun drop(a: Activity, m: Macro, new: Boolean) {
         val p = Studio.project
-        val clips = p.clips.filter { !it.jam && !it.arr }
+        // (clips here: the blocks' clips, then the audio takes)
+        val clips = p.clips.filter { !it.jam && !it.arr }.map { it.id to "Clip: ${it.name} (${Audio.engine(it.engine).title})" } +
+            p.audioClips.map { it.id to "Audio take: ${it.name}" }
         val seqs = Audio.active.filter { it.seqSwitch != null }
-        val items = clips.map { "Clip: ${it.name} (${Audio.engine(it.engine).title})" } + seqs.map { "Sequencer: ${it.title}" }
-        val chosen = clips.indices.filter { clips[it].id in m.keepClips } + seqs.indices.filter { seqs[it].id in m.keepSeqs }.map { it + clips.size }
+        val items = clips.map { it.second } + seqs.map { "Sequencer: ${it.title}" }
+        val chosen = clips.indices.filter { clips[it].first in m.keepClips } + seqs.indices.filter { seqs[it].id in m.keepSeqs }.map { it + clips.size }
         pickMany(a, "Drop: what keeps playing?",
             "A Drop stops every clip and sequencer, and lets go of what's ringing, except the instrument you have open and what you tick here. Tap it to drop now; put it in a Queue to drop on the bar.",
             items, chosen.toSet()) { set ->
-            m.keepClips.clear(); m.keepClips += set.filter { it < clips.size }.map { clips[it].id }
+            m.keepClips.clear(); m.keepClips += set.filter { it < clips.size }.map { clips[it].first }
             m.keepSeqs.clear(); m.keepSeqs += set.filter { it >= clips.size }.map { seqs[it - clips.size].id }
             finish(m, new)
         }

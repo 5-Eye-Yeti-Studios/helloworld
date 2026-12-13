@@ -205,8 +205,9 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
             all.forEach { m ->
                 macroRow.addView(Btn(context, MacroUi.label(m, all), MacroUi.lit(m)).apply {
                     stacked = true; face = MacroUi.face(m, all); tag = m.id
-                    onClick = { Studio.fireMacro(m) }
-                    onLong = { MacroUi.edit(context as android.app.Activity, m) }
+                    // (by id: setting a macro up again puts a new copy in its place)
+                    onClick = { Studio.macro(m.id)?.let { Studio.fireMacro(it) } }
+                    onLong = { Studio.macro(m.id)?.let { MacroUi.edit(context as android.app.Activity, it) } }
                 }, lp(WRAP, Px.dp(KEY)))
             }
         }
