@@ -1,6 +1,7 @@
 package app.foxbox.data
 
 import app.foxbox.seq.Harmony
+import app.foxbox.seq.Melt
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -69,6 +70,11 @@ class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name:
     val targets = mutableListOf<String>()
     var bars = 2
     val melt = HashMap<String, Float>()
+    /** How the melt is paced; the flower it lands on (or none) and where its XY dot lands (0..1). */
+    var arc = Melt.Arc.SWELL
+    var meltFlower: String? = null
+    var landX = 0.5f
+    var landY = 0.5f
 
     // Drop: what keeps playing besides the open instrument
     val keepClips = mutableListOf<String>()
@@ -101,7 +107,7 @@ class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name:
             else append(", for any instrument")
         }
         Kind.PICKUP -> "Picks up ${players.size} instrument${if (players.size == 1) "" else "s"}: " + what.label.lowercase() + ", ${motion.label.lowercase()}"
-        Kind.MELT -> "Melts the scene into ${targets.size} clip${if (targets.size == 1) "" else "s"} over $bars bar${if (bars == 1) "" else "s"}" + (melt.filter { it.value > 0.05f }.keys.take(3).joinToString(", ").let { if (it.isEmpty()) "" else ": $it" })
+        Kind.MELT -> "Melts the scene into ${targets.size} clip${if (targets.size == 1) "" else "s"} over $bars bar${if (bars == 1) "" else "s"} (${arc.label.lowercase()})" + (melt.filter { it.value > 0.05f }.keys.take(3).joinToString(", ").let { if (it.isEmpty()) "" else ": $it" })
         Kind.DROP -> "Stops all but the open instrument" + if (keepClips.size + keepSeqs.size > 0) " and ${keepClips.size + keepSeqs.size} kept" else ""
         Kind.QUEUE -> listOfNotNull(
             "${clips.size} clip${if (clips.size == 1) "" else "s"}".takeIf { clips.isNotEmpty() },
@@ -123,6 +129,7 @@ class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name:
             Kind.MELT -> {
                 put("targets", JSONArray(targets)); put("bars", bars)
                 put("melt", JSONObject().apply { melt.forEach { (k, v) -> put(k, v.toDouble()) } })
+                put("arc", arc.name); meltFlower?.let { put("meltFlower", it) }; put("landX", landX.toDouble()); put("landY", landY.toDouble())
             }
             Kind.DROP -> { put("keepClips", JSONArray(keepClips)); put("keepSeqs", JSONArray(keepSeqs)) }
             Kind.QUEUE -> {
@@ -147,6 +154,9 @@ class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name:
                 o.optJSONObject("styles")?.let { st -> st.keys().forEach { k -> st.optJSONObject(k)?.let { j ->
                     styles[k] = Style(enumOf(j.optString("note"), NoteStyle.MIRROR), enumOf(j.optString("chord"), ChordStyle.FIRST), j.optBoolean("strumOff")) } } }
                 strings(o, "targets", targets); bars = o.optInt("bars", 2).coerceIn(1, 8)
+                arc = Melt.Arc.values().firstOrNull { it.name == o.optString("arc") } ?: Melt.Arc.SWELL
+                meltFlower = o.optString("meltFlower", "").ifEmpty { null }
+                landX = o.optDouble("landX", 0.5).toFloat().coerceIn(0f, 1f); landY = o.optDouble("landY", 0.5).toFloat().coerceIn(0f, 1f)
                 o.optJSONObject("melt")?.let { mo -> mo.keys().forEach { k -> melt[k] = mo.optDouble(k, 0.0).toFloat().coerceIn(0f, 1f) } }
                 strings(o, "players", players); strings(o, "keepClips", keepClips); strings(o, "keepSeqs", keepSeqs)
                 strings(o, "clips", clips); strings(o, "seqs", seqs); strings(o, "follows", follows); strings(o, "drops", drops)

@@ -211,7 +211,46 @@ object MacroUi {
             knobs.forEach { m.melt[it.id] = if (Math.random() < 0.45) (Math.random() * 0.9).toFloat() else 0f }
             meltKnobs(a, m, new)
         }
-        d.key("Done", Snes.GREEN) { knobs.forEach { m.melt[it.id] = it.value }; finish(m, new) }
+        d.key("Next", Snes.GREEN) { knobs.forEach { m.melt[it.id] = it.value }; meltArc(a, m, new) }
+        d.show()
+    }
+
+    /** How the melt is paced. */
+    private fun meltArc(a: Activity, m: Macro, new: Boolean) {
+        val arcs = app.foxbox.seq.Melt.Arc.values()
+        val d = SnesDialog(a, "Melt: how it's paced")
+        d.message("The notes and the melt's own sound (a reverb that keeps growing, smears, wobbles, the pitch sagging) follow the same shape.")
+        arcs.forEachIndexed { i, arc -> d.item("${arc.label}: ${arc.about}", Snes.accent(i), arc == m.arc) { m.arc = arc; meltFlower(a, m, new) } }
+        d.key("Back", Snes.RED) { meltKnobs(a, m, new) }
+        d.show()
+    }
+
+    /** Where the effects land: one of your flowers, turned up from nothing to a spot on its XY pad, held after the melt. */
+    private fun meltFlower(a: Activity, m: Macro, new: Boolean) {
+        val flowers = Studio.project.flowers
+        val d = SnesDialog(a, "Melt: where the effects land")
+        d.message("Choose one of your flowers and where its XY dot lands: as the melt plays it climbs from nothing (dry) to there, and stays on afterwards (the Melt key stays lit; press it and the flower fades out over a bar). Auditioning a flower yourself takes over from it.")
+        d.item("Skip: no flower", Snes.RED, m.meltFlower == null) { m.meltFlower = null; finish(m, new) }
+        flowers.forEachIndexed { i, f -> d.item(f.name, Snes.accent(i + 1), f.id == m.meltFlower) { landing(a, m, new, f) } }
+        d.key("Back", Snes.RED) { meltArc(a, m, new) }
+        d.show()
+    }
+
+    /** The landing spot on the flower's XY pad, on a colour-inverted flower (it's the melt's flower, not the one you play). */
+    private fun landing(a: Activity, m: Macro, new: Boolean, f: app.foxbox.fx.Flower) {
+        if (m.meltFlower != f.id) { m.landX = f.xy.restX(); m.landY = f.xy.restY() }
+        val d = SnesDialog(a, "Melt: ${f.name} lands here")
+        d.message("Drag the cross to where ${f.name}'s XY dot lands. X: ${f.xy.xParam.name}; Y: ${f.xy.yParam.name}.")
+        val pad = LandingPad(a, f, m.landX, m.landY)
+        val box = android.widget.FrameLayout(a).apply {
+            addView(pad, android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, Px.dp(240)))
+            // inverted colours: the effects screen of a melt
+            val inv = android.graphics.ColorMatrix(floatArrayOf(-1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f))
+            setLayerType(android.view.View.LAYER_TYPE_HARDWARE, android.graphics.Paint().apply { colorFilter = android.graphics.ColorMatrixColorFilter(inv) })
+        }
+        d.view(box)
+        d.key("Back", Snes.RED) { meltFlower(a, m, new) }
+        d.key("Done", Snes.GREEN) { m.meltFlower = f.id; m.landX = pad.lx; m.landY = pad.ly; finish(m, new) }
         d.show()
     }
 
@@ -280,5 +319,34 @@ object MacroUi {
         ), if (m.afterLongest) 1 else 0) { i ->
             m.afterLongest = i == 1; finish(m, new)
         }
+    }
+}
+
+/** A melt flower's XY pad: drag the cross to where its dot lands. Shows what each axis will be set to. */
+@android.annotation.SuppressLint("ViewConstructor")
+private class LandingPad(c: android.content.Context, private val f: app.foxbox.fx.Flower, var lx: Float, var ly: Float) : PixelView(c) {
+    private val label = Px.text(11f, Pal.CREAM, align = android.graphics.Paint.Align.LEFT)
+    private val line = android.graphics.Paint().apply { color = Pal.CREAM; strokeWidth = Px.dp(2f) }
+    private val t0 = System.nanoTime()
+    init { animated = true }
+    override fun paint(c: android.graphics.Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        c.bands(0f, 0f, w, h * 0.72f, intArrayOf(0xFFF3D9B1.toInt(), Pal.SUN, Pal.DUSK, Pal.ROSE))
+        c.bands(0f, h * 0.72f, w, h, intArrayOf(Pal.GREEN, Pal.GREEN_D, Pal.GREEN_DD))
+        val t = (System.nanoTime() - t0) / 1e9f
+        c.flower(w / 2, h * 0.45f, 3.2f, 0.3f + 0.7f * ((lx + (1 - ly)) / 2f), f.variant, t, true)
+        val x = lx * w; val y = (1 - ly) * h
+        c.drawLine(x, 0f, x, h, line); c.drawLine(0f, y, w, y, line)
+        c.drawCircle(x, y, Px.dp(7f), line)
+        fun at(isX: Boolean, s: Float): String { val p = if (isX) f.xy.xParam else f.xy.yParam; return p.textOf(f.xy.padValue(isX, s)) + if (p.fmt == app.foxbox.audio.Fmt.HZ) " Hz" else "" }
+        val xs = "X ${f.xy.xParam.name}: ${at(true, lx)}"; val ys = "Y ${f.xy.yParam.name}: ${at(false, ly)}"
+        c.fill(0f, 0f, label.measureText(ys) + Px.dp(12f), Px.dp(20f), 0xC0000000.toInt()); c.drawText(ys, Px.dp(6f), Px.dp(14f), label)
+        c.fill(0f, h - Px.dp(20f), label.measureText(xs) + Px.dp(12f), h, 0xC0000000.toInt()); c.drawText(xs, Px.dp(6f), h - Px.dp(6f), label)
+    }
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        parent?.requestDisallowInterceptTouchEvent(true)
+        lx = (e.x / width).coerceIn(0f, 1f); ly = (1f - e.y / height).coerceIn(0f, 1f)
+        invalidate(); return true
     }
 }

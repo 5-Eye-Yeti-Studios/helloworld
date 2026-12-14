@@ -13,6 +13,11 @@ class XyState(private val params: Params, defaultX: String, defaultY: String, al
     @Volatile var touching = false
     /** Set by a playing clip each block when it drives the pad. */
     @Volatile var automated = false
+    /** A melt sags and wows the instrument's pitch (semitones on its Pitch Bend) and adds vibrato (0..1). */
+    @Volatile var meltBend = 0f
+    @Volatile var meltVib = 0f
+    private val bendP by lazy(LazyThreadSafetyMode.PUBLICATION) { params.all["bend"] }
+    private val vibP by lazy(LazyThreadSafetyMode.PUBLICATION) { params.all["vibrato"] }
     @Volatile private var live = false
 
     /** What the pad can play: any setting that isn't a choice (or only those an engine allows). */
@@ -106,11 +111,22 @@ class XyState(private val params: Params, defaultX: String, defaultY: String, al
 
     /** Effective value of a parameter, including the XY override. */
     fun v(p: Param): Float {
+        val b = meltBend; val vb = meltVib
+        if (b != 0f || vb != 0f) {
+            if (p === bendP) return (pad(p) + b).coerceIn(p.min, p.max)
+            if (p === vibP) return (pad(p) + vb).coerceIn(p.min, p.max)
+        }
+        return pad(p)
+    }
+    private fun pad(p: Param): Float {
         if (!live) return p.value
         if (p === xParam) return p.valueAt(mapped(p, amtX, cenX, sx))
         if (p === yParam) return p.valueAt(mapped(p, amtY, cenY, sy))
         return p.value
     }
+
+    /** What an axis's setting would be with the dot at [s] (0..1) on it. */
+    fun padValue(isX: Boolean, s: Float): Float = if (isX) xParam.valueAt(mapped(xParam, amtX, cenX, s)) else yParam.valueAt(mapped(yParam, amtY, cenY, s))
 
     /** Where the dot sits when nobody is touching the pad. */
     fun restX() = rest(xParam, amtX, cenX)

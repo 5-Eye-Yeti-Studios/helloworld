@@ -554,7 +554,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
     private var toldRing = false
 
     /** Another project (or an undo): nothing held or following carries over (■ silences the blocks). */
-    private fun forgetFollowers() { synchronized(rings) { holding.clear(); heldNotes.clear(); rings.clear(); linger.clear() }; meltPlans.clear(); meltBusy.clear() }
+    private fun forgetFollowers() { synchronized(rings) { holding.clear(); heldNotes.clear(); rings.clear(); linger.clear() }; meltPlans.clear(); meltBusy.clear(); meltOwner = null; Audio.post { Audio.flowers.dropMelt(true) } }
 
     /** Let every follower go (their tails ring out). */
     private fun dropFollowers(keep: Engine?) {
@@ -643,12 +643,26 @@ object Studio : Transport.Listener, MidiInput.Sink {
     private val meltBusy = HashSet<String>()
     private val meltClips = HashMap<String, List<String>>()
 
-    /** 0 idle, 1 listening (working it out), 2 ready (flickers), 3 melting. */
+    /** The Melt whose sound (flower and air) is on now, if any. */
+    private var meltOwner: String? = null
+
+    /** 0 idle, 1 listening (working it out), 2 ready (flickers), 3 melting, 4 holding its flower (lit; a press lets go). */
     fun meltState(m: Macro) = when {
         "mlt:" + m.id in t.waiting -> 3
         m.id in meltPlans -> 2
         m.id in meltBusy -> 1
+        meltOwner == m.id && Audio.flowers.meltPhase == 2 -> 4
         else -> 0
+    }
+
+    /** A melt's flower lets go, fading out over a bar. */
+    private fun releaseMeltFlower(say: Boolean) {
+        if (meltOwner == null) return
+        val name = project.flowers.firstOrNull { it.id == macro(meltOwner!!)?.meltFlower }?.name
+        Audio.post { Audio.flowers.releaseMelt() }
+        meltOwner = null
+        if (say && name != null) message("$name fades out over a bar")
+        main.postDelayed({ changed() }, 50); changed()
     }
     /** The MIDI clips playing now (the scene a melt hears). */
     private fun playingScene() = project.clips.filter { it.id in t.playing_ids }
@@ -671,17 +685,28 @@ object Studio : Transport.Listener, MidiInput.Sink {
                     t.schedule("mlt:" + m.id, 0.0, null)
                     meltClips.remove(m.id)?.forEach { t.stopClip(it) }
                     for (c in dest) t.launch(c, engine(c.engine), at)
+                    Audio.flowers.releaseMelt()
                     changed()
                 }
+                if (meltOwner == m.id) meltOwner = null
                 message("$tag: cut short, its clips come in at the next bar")
             }
             1 -> message("$tag: still listening…")
+            4 -> releaseMeltFlower(true)
             2 -> {
                 val plan = meltPlans.getValue(m.id)
                 if (playingScene().map { it.id }.toSet() != plan.source) { meltPlans.remove(m.id); listen(m, "the scene changed, listening again…"); return }
                 meltPlans.remove(m.id)
+                // its flower takes over the audition (any other melt's hold ends)
+                val fl = project.flowers.firstOrNull { it.id == m.meltFlower }
+                if (fl != null && auditioning) auditioning = false
+                meltOwner = m.id
+                val pads = plan.clips.filter { Blocks.get(it.first.engine)?.melodic == true }.map { it.second.xy }.distinct()
+                val knobs = HashMap(m.melt).also { k -> Melt.CONTROLS.forEach { c -> k.putIfAbsent(c.id, c.def) } }
+                val arc = m.arc; val lx = m.landX; val ly = m.landY; val root = project.root
                 Audio.post {
                     val at = if (t.playing) t.barAhead() else 0.0
+                    Audio.flowers.startMelt(FlowerRack.MeltRun(at, at + plan.bars * Ticks.BAR, fl, lx, ly, knobs, arc, root, pads))
                     // the scene stops as the melt starts; the chosen clips come in as it ends
                     if (plan.source.isNotEmpty()) t.schedule("mlt0:" + m.id, at, { plan.source.forEach { t.stopClip(it) } })
                     for ((c, e) in plan.clips) t.launch(c, e, at)
@@ -691,6 +716,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
                         meltClips.remove(m.id)?.forEach { t.stopClip(it) }
                         for (c in plan.dest) t.launch(c, engine(c.engine), end)
                         changed()
+                        main.postDelayed({ if (meltOwner == m.id && Audio.flowers.meltPhase == 0) meltOwner = null; changed() }, 100)
                     })
                     changed()
                 }
@@ -707,11 +733,11 @@ object Studio : Transport.Listener, MidiInput.Sink {
         val dest = m.targets.mapNotNull { id -> project.clips.firstOrNull { it.id == id } }
         fun group(l: List<Clip>) = l.groupBy { it.engine }.mapValues { (_, cs) -> cs.map { Melt.Src(it.notes.toList(), it.lengthTicks) } }
         val src = group(scene); val dst = group(dest)
-        val mask = Audio.scaleMask; val amt = HashMap(m.melt); val bars = m.bars; val seed = System.nanoTime()
+        val mask = Audio.scaleMask; val amt = HashMap(m.melt); val bars = m.bars; val seed = System.nanoTime(); val arc = m.arc
         val melodic = (src.keys + dst.keys).associateWith { Blocks.get(it)?.melodic == true }
         meltBusy += m.id; changed(); message("$tag: $say")
         Thread {
-            val made = runCatching { Melt.scene(src, dst, { melodic[it] == true }, bars, mask, amt, seed) }.getOrNull()
+            val made = runCatching { Melt.scene(src, dst, { melodic[it] == true }, bars, mask, amt, seed, arc) }.getOrNull()
             main.post {
                 meltBusy.remove(m.id)
                 if (made == null || macro(m.id) == null) { changed(); return@post }
@@ -818,6 +844,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         Audio.post { t.schedule("q:" + m.id, 0.0, null); changed() }
         synchronized(rings) { val it = rings.iterator(); while (it.hasNext()) { val r = it.next(); if (r.rule.id == m.id) { hush(r); it.remove() } } }
         Audio.post { t.schedule("mlt:" + m.id, 0.0, null) }
+        if (meltOwner == m.id) releaseMeltFlower(false)
         save(); changed()
     }
 
@@ -1139,6 +1166,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         if (project.flowers.size <= 1) return message("Keep at least one flower")
         project.flowers.remove(f); dropFromClibbins(f.id)
         if (flower === f) { flower = project.flowers.first(); if (auditioning) Audio.flowers.audition = flower }
+        if (meltOwner != null && macro(meltOwner!!)?.meltFlower == f.id) { meltOwner = null; Audio.post { Audio.flowers.dropMelt(true) } }
         save(); changed()
     }
 
@@ -1147,6 +1175,9 @@ object Studio : Transport.Listener, MidiInput.Sink {
      * full bloom. It switches off by itself when you leave the Flowers page or open the Clip Launcher.
      */
     fun setAudition(on: Boolean) {
+        // auditioning a flower takes over from a melt's held flower; switching off leaves a melt's hold alone
+        if (on && meltOwner != null) { meltOwner = null; Audio.post { Audio.flowers.dropMelt() } }
+        if (!on && !auditioning) { changed(); return }
         auditioning = on
         Audio.flowers.audition = if (on) flower else null
         if (on) flower?.let { message("Auditioning ${it.name}: everything you play goes through it until you leave Flowers") }

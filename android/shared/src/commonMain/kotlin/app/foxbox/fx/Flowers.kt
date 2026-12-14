@@ -19,6 +19,7 @@ import app.foxbox.audio.XyState
 import app.foxbox.audio.mtof
 import app.foxbox.audio.semis
 import app.foxbox.seq.Ticks
+import app.foxbox.seq.Melt
 import app.foxbox.json.JSONArray
 import app.foxbox.json.JSONObject
 import kotlin.math.abs
@@ -407,7 +408,129 @@ class FlowerRack {
     }
 
     fun processAudition(l: FloatArray, r: FloatArray, n: Int) {
-        val f = audition ?: return
-        auditionDsp?.process(l, r, n, f.level.value, 1f)
+        meltBlock(n)
+        val f = audition
+        if (f != null) auditionDsp?.process(l, r, n, f.level.value * auditionAmt, 1f)
+        if (airOn > 0) { airDsp.process(l, r, n, airAmt, 1f); if (airAmt <= 0f && airDsp.silent) airOn-- }
+    }
+
+    // ---- Melt ----
+
+    /**
+     * A melt's sound, from bar [start] to [end] (ticks): its [flower] (or none) climbing from nothing to its landing
+     * spot ([landX], [landY] on the flower's XY pad), the melt's own air (reverb, smear, wobble and the rest, from
+     * its [knobs], paced by its [arc]), and the melting instruments' pitch sagging and wowing ([pads]).
+     */
+    class MeltRun(val start: Double, val end: Double, val flower: Flower?, val landX: Float, val landY: Float,
+                  val knobs: Map<String, Float>, val arc: Melt.Arc, val root: Int, val pads: List<XyState>)
+
+    /** 0 none, 1 melting, 2 holding its flower, 3 letting it go. Read by the Melt key. */
+    @Volatile var meltPhase = 0; private set
+    private var run: MeltRun? = null
+    private var auditionAmt = 1f
+    private var restX = 0.5f; private var restY = 0.5f
+    private var t = 0.0
+    private var letGo = 0f; private var letGoFrames = 1f
+    private val air = Flower("air", "Air").apply { slots.forEach { it.third.set(0f) } }
+    private val airDsp = FlowerDsp(air)
+    private var airAmt = 0f; private var airOn = 0
+
+    /** Start a melt's sound (audio thread). Its flower takes over the audition. */
+    fun startMelt(m: MeltRun) {
+        endPads()
+        run = m; t = 0.0
+        val f = m.flower
+        if (f != null) { audition = f; auditionAmt = 0f; restX = f.xy.restX(); restY = f.xy.restY() }
+        else if (meltPhase >= 2) { audition = null; auditionAmt = 1f }
+        meltPhase = 1
+    }
+    /** Let the melt's flower go, fading out over a bar (audio thread); or stop a melt's sound early. */
+    fun releaseMelt() {
+        if (meltPhase == 0) return
+        endPads()
+        if (audition != null && run?.flower != null) {
+            meltPhase = 3; letGo = 1f
+            letGoFrames = SRF * 240f / Core.transport.bpm.coerceAtLeast(20f)
+        } else { meltPhase = 0; run = null; airAmt = 0f }
+    }
+    /** Something else takes the audition (audio thread): the melt's hold ends at once ([flower]: its flower goes too). */
+    fun dropMelt(flower: Boolean = false) {
+        if (flower && run?.flower != null && audition === run?.flower) audition = null
+        endPads(); meltPhase = 0; run = null; auditionAmt = 1f; airAmt = 0f
+    }
+
+    private fun endPads() { run?.pads?.forEach { it.meltBend = 0f; it.meltVib = 0f } }
+
+    private fun meltBlock(n: Int) {
+        val m = run ?: return
+        val tr = Core.transport
+        when (meltPhase) {
+            1 -> {
+                val f = m.flower
+                if (!tr.playing || tr.tick >= m.end) {
+                    // landed: the flower stays put (held); a melt with no flower is simply over
+                    endPads(); airAmt = 0f
+                    if (f != null && audition === f) { meltPhase = 2; auditionAmt = 1f; hold(f, m.landX, m.landY) }
+                    else { meltPhase = 0; run = null }
+                    return
+                }
+                val p = ((tr.tick - m.start) / (m.end - m.start).coerceAtLeast(1.0)).coerceIn(0.0, 1.0).toFloat()
+                t += n / SRF.toDouble()
+                if (f != null && audition === f) {
+                    // from nothing to the landing spot, the dot gliding there all the way
+                    val e = if (m.arc == Melt.Arc.SKIP || m.arc == Melt.Arc.CRESCENDO) p * p else p * p * (3 - 2 * p)
+                    auditionAmt = e
+                    hold(f, restX + (m.landX - restX) * e, restY + (m.landY - restY) * e)
+                }
+                meltAir(m, p)
+            }
+            2 -> { val f = m.flower; if (f == null || audition !== f) { meltPhase = 0; run = null } else hold(f, m.landX, m.landY) }
+            3 -> {
+                val f = m.flower
+                letGo -= n / letGoFrames
+                if (f == null || audition !== f || letGo <= 0f) { audition = null; auditionAmt = 1f; meltPhase = 0; run = null }
+                else { auditionAmt = letGo * letGo; hold(f, m.landX, m.landY) }
+            }
+        }
+    }
+    private fun hold(f: Flower, x: Float, y: Float) { f.xy.x = x; f.xy.y = y; f.xy.automated = true }
+
+    /** The melt's own sound at [p] of the way through. */
+    private fun meltAir(m: MeltRun, p: Float) {
+        fun k(id: String) = (m.knobs[id] ?: 0f).coerceIn(0f, 1f)
+        val a = Melt.air(m.arc, p)
+        val most = Melt.CONTROLS.maxOf { k(it.id) }
+        airAmt = a * (0.45f + 0.55f * most)
+        airOn = if (airAmt > 0f) 40 else airOn
+        val q = air
+        // a reverb that keeps growing, bigger and darker
+        q.revMix.set((0.3f + 0.6f * maxOf(k("evaporate"), k("whimper"), k("balloon"), 0.35f)) * (0.4f + 0.6f * a))
+        q.revSize.set(0.6f + 0.4f * a); q.revDamp.set(0.35f + 0.4f * p)
+        q.shimmer.set(0.5f * maxOf(k("grow"), k("evaporate") * 0.6f))
+        // the whole mix slides an octave (Fall down, Grow up), half heard
+        val down = k("fall") >= k("grow")
+        q.pitch.set(if (down) -12f else 12f); q.pitchMix.set(0.3f * maxOf(k("fall"), k("grow")) * a)
+        // Leak: a slow jet-plane flanger; Whimper: a phaser breathing
+        q.modType.set(1f); q.modRate.set(0.12f); q.modDepth.set(0.85f); q.modFb.set(0.6f); q.modMix.set(0.6f * k("leak"))
+        q.phMix.set(0.6f * k("whimper")); q.phRate.set(0.15f + 0.3f * p); q.phFb.set(0.6f)
+        // Glitch + Fizzle: a ring mod on the key's root, then crushed to grit
+        q.ring.set(0.12f * (k("glitch") + k("fizzle")) * a); q.ringFreq.set(mtof((m.root % 12) + 48f))
+        q.decim.set(0.45f * k("fizzle") * a)
+        // Shrivel: a trembling sixteenth tremolo and a gate that chokes it
+        q.tremDepth.set(0.55f * k("shrivel")); q.tremRate.set(1f)
+        q.gateDepth.set(0.5f * k("shrivel") * a); q.gateRate.set(1f)
+        // Fracture + Multiply: the image breaks apart (random pans, wide, the Haas effect pulling it sideways)
+        q.panDepth.set(0.7f * k("fracture")); q.panShape.set(3f); q.panRate.set(2f)
+        q.width.set((1f + 0.8f * k("multiply") + 0.4f * k("fracture")).coerceAtMost(2f)); q.haas.set(18f * k("fracture"))
+        // Multiply + Cascade: echoes piling up
+        q.delayTime.set(3f); q.delayFb.set(0.35f + 0.3f * a); q.delayTone.set(2500f); q.delayMix.set(0.5f * k("multiply") + 0.3f * k("cascade"))
+        // Glitch: the mix stutters on thirty-seconds
+        q.stMix.set(0.7f * k("glitch") * a); q.stRate.set(1f); q.stLen.set(1f); q.stChance.set(0.3f + 0.4f * a)
+        q.level.set(1f)
+        // the melting instruments sag (Fall, Leak) or lift (Grow), and wow like a warped record (Leak, Whimper)
+        val wow = (0.25f * k("leak") + 0.2f * k("whimper")) * a * sin(TAU * 0.6f * t.toFloat())
+        val bend = ((k("grow") - k("fall")) * 0.8f - 0.3f * k("leak")) * a + wow
+        val vib = 0.5f * k("whimper") * a
+        for (x in m.pads) { x.meltBend = bend; x.meltVib = vib }
     }
 }
