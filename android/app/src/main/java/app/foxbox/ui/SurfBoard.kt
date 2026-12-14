@@ -2,6 +2,7 @@ package app.foxbox.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.MotionEvent
 import app.foxbox.Studio
@@ -14,8 +15,8 @@ import kotlin.math.sin
  * Surf's board, played like a harpejji: eight strings standing up the board (low on the left) and five frets
  * running across it. You tap a fret on a string and it sounds; hold to let it ring, lift to let go, slide to
  * another fret or string and it follows your finger, legato: along the same string it slides (the string rings
- * on and glides over the frets), onto another string it's a soft hammer-on. The first touch is the hammer-on. It is in key: each fret up is the next note of the scale,
- * and each string starts two scale notes above the one to its left (as a harpejji's strings are a whole step
+ * on and glides over the frets), onto another string it's a soft hammer-on. The first touch is the hammer-on.
+ * It is in key: each fret up is the next note of the scale, and each string starts two scale notes above the one to its left (as a harpejji's strings are a whole step
  * apart), so the same shape plays the same anywhere on the board.
  */
 @SuppressLint("ViewConstructor")
@@ -26,6 +27,18 @@ class SurfBoard(c: Context) : PixelView(c) {
         /** Scale notes between neighbouring strings. */
         const val STRING_STEP = 2
         private const val KEY = 0x12000000
+        private const val WOOD = 0xFF4A2A1B.toInt()
+        private const val WOOD_D = 0xFF3B2015.toInt()
+        private const val WOOD_DD = 0xFF2A160E.toInt()
+        private const val WOOD_L = 0xFF5A3623.toInt()
+        private const val NICKEL = 0xFFB9BDC2.toInt()
+        private const val NICKEL_L = 0xFFF1F3F5.toInt()
+        private const val NICKEL_D = 0xFF8A8F96.toInt()
+        private const val BIND = 0xFFEDE3C8.toInt()
+        private const val PEARL = 0xFFE6E9E4.toInt()
+        private const val PEARL_L = 0xFFFFFFFF.toInt()
+        private const val SHADOW = 0x66000000
+        private const val STRING_D = 0xFFB8AE95.toInt()
     }
     var accent = Pal.SURF
     private val name = Px.text(14f, Pal.CREAM)
@@ -37,6 +50,71 @@ class SurfBoard(c: Context) : PixelView(c) {
     private val tapped = FloatArray(STRINGS)
 
     init { animated = true }
+
+    /** The wood, its binding, inlays and fret wires never move: drawn once for each size, then copied each frame. */
+    private var wood: Bitmap? = null
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        wood?.recycle(); wood = null
+        if (w > 0 && h > 0) wood = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { paintWood(Canvas(it), w.toFloat(), h.toFloat()) }
+    }
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); wood?.recycle(); wood = null }
+
+    /** A steady pseudo-random 0..1 for (i, k), so the grain is the same every time. */
+    private fun hh(i: Int, k: Int): Float {
+        var x = i * -0x61c88647 + k * -0x7a143595
+        x = x xor (x ushr 15); x *= 0x2C1B3C6D; x = x xor (x ushr 12); x *= 0x297A2D39; x = x xor (x ushr 15)
+        return (x and 0xFFFFFF) / 16777215f
+    }
+
+    /** Rosewood running up the board with its grain, cream binding down the sides, pearl dots, nickel fret wires. */
+    private fun paintWood(c: Canvas, w: Float, h: Float) {
+        val fh = h / FRETS
+        c.fill(0f, 0f, w, h, WOOD)
+        // the grain: long streaks up the board, some darker, some lighter, wandering a pixel side to side
+        var col = 0; var x = 0f
+        while (x < w) {
+            val r = hh(col, 1)
+            if (r < 0.5f) {
+                val tone = if (r < 0.3f) WOOD_D else WOOD_L
+                var y = hh(col, 2) * h * 0.3f - h * 0.1f
+                var seg = 0
+                while (y < h) {
+                    val len = u * (6 + (hh(col * 31 + seg, 3) * 30).toInt())
+                    val dx = if (hh(col * 17 + seg, 4) < 0.25f) u else 0f
+                    if (hh(col * 13 + seg, 5) < 0.8f) c.fill(x + dx, y, x + dx + u, y + len, tone)
+                    y += len + u * (hh(col * 7 + seg, 6) * 8).toInt(); seg++
+                }
+            }
+            x += u; col++
+        }
+        // a few darker figure flecks
+        for (i in 0 until (w * h / (u * u * 220)).toInt()) {
+            val fx = kotlin.math.floor(hh(i, 7) * w / u) * u; val fy = kotlin.math.floor(hh(i, 8) * h / u) * u
+            c.fill(fx, fy, fx + u, fy + u * (2 + (hh(i, 9) * 4).toInt()), WOOD_DD)
+        }
+        // pearl dots between the middle strings, in the middle fret and (a pair) the top one
+        fun dot(cx: Float, cy: Float) {
+            val r = u * 3
+            c.fill(cx - r + u, cy - r, cx + r - u, cy + r, PEARL); c.fill(cx - r, cy - r + u, cx + r, cy + r - u, PEARL)
+            c.fill(cx - r + u, cy - r + u, cx, cy, PEARL_L)
+        }
+        val sw = w / STRINGS
+        dot(sw * 4 + sw * 0.32f - sw / 2, fh * 2.22f)
+        dot(sw * 2 + sw * 0.32f - sw / 2, fh * 0.22f); dot(sw * 6 + sw * 0.32f - sw / 2, fh * 0.22f)
+        // cream binding down each edge
+        c.fill(0f, 0f, u * 2, h, BIND); c.fill(w - u * 2, 0f, w, h, BIND)
+        c.fill(u * 2, 0f, u * 3, h, WOOD_DD); c.fill(w - u * 3, 0f, w - u * 2, h, WOOD_DD)
+        // the fret wires: a nickel bar with a bright crown and a shadow on the wood below it
+        for (f in 0..FRETS) {
+            val y = (kotlin.math.floor(f * fh / u) * u).coerceIn(0f, h - u * 3)
+            c.fill(0f, y + u * 2, w, y + u * 3, WOOD_DD)
+            c.fill(0f, y, w, y + u * 2, NICKEL)
+            c.fill(0f, y, w, y + u, NICKEL_L)
+            // the wire's ends shine where they cross the binding
+            c.fill(0f, y, u * 2, y + u * 2, NICKEL_D); c.fill(w - u * 2, y, w, y + u * 2, NICKEL_D)
+        }
+    }
 
     fun noteOf(string: Int, fret: Int) = Studio.scaleNote(string * STRING_STEP + fret)
 
@@ -51,29 +129,27 @@ class SurfBoard(c: Context) : PixelView(c) {
         val w = width.toFloat(); val h = height.toFloat()
         val sw = w / STRINGS; val fh = h / FRETS
         val now = System.nanoTime() / 1e9f
-        // the board: weathered boardwalk planks
-        c.fill(0f, 0f, w, h, Pal.SAND_D)
-        for (s in 0 until STRINGS) c.fill(s * sw + u, 0f, (s + 1) * sw - u, h, if (s % 2 == 0) Pal.DRIFT else Pal.DRIFT_L)
+        // the board: rosewood and fret wires (drawn once)
+        wood?.let { c.drawBitmap(it, 0f, 0f, null) } ?: c.fill(0f, 0f, w, h, WOOD)
         val held = down.values.toSet()
         for (s in 0 until STRINGS) for (f in 0 until FRETS) {
             val cell = s * FRETS + f
             val note = noteOf(s, f)
             val l = s * sw; val t = (FRETS - 1 - f) * fh
             val on = cell in held
-            if (on) c.fill(l + u * 2, t + u * 2, l + sw - u * 2, t + fh - u * 2, accent)
-            else if (Studio.isRoot(note)) c.fill(l + u * 2, t + u * 2, l + sw - u * 2, t + fh - u * 2, Pal.alpha(Pal.ORANGE_L, 0.55f))
+            // held: lit in Surf's blue; the key's roots glow softly (the wood shows through both)
+            if (on) c.fill(l + u * 3, t + u * 4, l + sw - u * 3, t + fh - u * 2, Pal.alpha(accent, 0.75f))
+            else if (Studio.isRoot(note)) c.fill(l + u * 3, t + u * 4, l + sw - u * 3, t + fh - u * 2, Pal.alpha(Pal.ORANGE_L, 0.28f))
             val label = Theory.noteName(note)
             val size0 = name.textSize
             val fit = sw * 0.7f / maxOf(1f, name.measureText(label))
             if (fit < 1f) name.textSize = size0 * maxOf(fit, 0.55f)
-            name.color = if (on) Pal.CREAM else if (Studio.isRoot(note)) Pal.BROWN_D else Pal.CREAM
+            name.color = if (on) Pal.CREAM else if (Studio.isRoot(note)) Pal.SUN else Pal.CREAM
             c.textCentered(label, l + sw / 2 + sw * 0.18f, t + fh / 2 - Px.dp(3f), name)
             name.textSize = size0
             val oct = (note / 12 - 1).toString()
             if (small.measureText(oct) < sw * 0.3f) c.textCentered(oct, l + sw / 2 + sw * 0.18f, t + fh / 2 + Px.dp(11f), small)
         }
-        // fret wires across the board
-        for (f in 1 until FRETS) c.fill(0f, f * fh - u / 2, w, f * fh + u / 2, Pal.FRET)
         // the strings standing up it (thicker on the left, low), shimmering when tapped
         for (s in 0 until STRINGS) {
             val x = s * sw + sw * 0.32f
@@ -81,11 +157,18 @@ class SurfBoard(c: Context) : PixelView(c) {
             val age = now - tapped[s]
             val amp = if (age < 0.8f) (1 - age / 0.8f) * Px.dp(3f) else 0f
             val col = if (amp > 0f) Pal.CREAM else Pal.STRING
-            var y = 0f
-            while (y < h) {
-                val dx = sin(y * 0.09f + now * 70f) * amp
-                c.fill(x + dx, y, x + dx + u * thick, y + u, col)
-                y += u
+            if (amp == 0f) {
+                // still: one bar, with its shadow on the wood
+                c.fill(x + u * thick, 0f, x + u * (thick + 1), h, SHADOW)
+                c.fill(x, 0f, x + u * thick, h, col)
+                if (thick > 1) c.fill(x, 0f, x + u, h, STRING_D)
+            } else {
+                var y = 0f
+                while (y < h) {
+                    val dx = sin(y * 0.09f + now * 70f) * amp
+                    c.fill(x + dx, y, x + dx + u * thick, y + u, col)
+                    y += u
+                }
             }
         }
     }

@@ -54,6 +54,14 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
     /** Strum on/off (melodic blocks): on, holding a chord turns the note pad into its strings. */
     /** Surf: its harpejji-style board takes the note pad's place (and it has no strum). */
     private val board: SurfBoard? = if (id == "surf") SurfBoard(c) else null
+    /**
+     * Surf has no chord buttons: its key, octave and scale, and its Arp / Seq / Latch keys, sit on a slim strip over
+     * the board (one row when there's room, two when not), and the board takes the chord column's width.
+     */
+    private val surfBar: LinearLayout? = if (board != null) LinearLayout(c).apply { orientation = VERTICAL } else null
+    private val surfRow1 = LinearLayout(c).apply { orientation = HORIZONTAL }
+    private val surfRow2 = LinearLayout(c).apply { orientation = HORIZONTAL }
+    private var surfOneRow = true
     private val strumBtn: Btn? = if (engine.seq != null && id != "surf") Btn(c, "Strum", Pal.SUN).apply {
         on = engine.strum
         onClick = {
@@ -150,7 +158,24 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         right.addView(strum, FrameLayout.LayoutParams(MATCH, MATCH))
         board?.let { right.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)); strum.visibility = GONE }
         steps = seq?.let { SeqPanel(c, it, accent).also { p -> right.addView(p, FrameLayout.LayoutParams(MATCH, MATCH)) } }
-        addView(right, lp(0, MATCH, 1f).apply { leftMargin = Px.dp(6) })
+        val rightHost: View = surfBar?.let { bar ->
+            val key = Stepper(c, "Key", 60, { Studio.keyName() }) { Studio.setKey(root = Studio.keyRoot + it) }
+            val oct = Stepper(c, "Octave", 74, { Theory.noteNameOct(Studio.baseOf(engine) + Studio.project.root) }) { Studio.setOctave(engine, engine.playOctave + it) }
+            val scale = Stepper(c, "Scale", 100, { Theory.SCALES[Studio.keyScale].name }) { Studio.setKey(scale = Studio.keyScale + it) }
+            surfRow1.addView(key, lp(0, Px.dp(ChordPanel.ROW), 1f))
+            surfRow1.addView(oct, lp(0, Px.dp(ChordPanel.ROW), 1.25f).apply { leftMargin = Px.dp(4) })
+            surfRow1.addView(scale, lp(0, Px.dp(ChordPanel.ROW), 1.9f).apply { leftMargin = Px.dp(4) })
+            bar.addView(surfRow1, lp(MATCH, WRAP))
+            bar.addView(surfRow2, lp(MATCH, WRAP).apply { topMargin = Px.dp(3) })
+            onStudio { key.invalidate(); oct.invalidate(); scale.invalidate() }
+            col.visibility = GONE
+            LinearLayout(c).apply {
+                orientation = VERTICAL
+                addView(bar, lp(MATCH, WRAP))
+                addView(right, lp(MATCH, 0, 1f).apply { topMargin = Px.dp(4) })
+            }
+        } ?: right
+        addView(rightHost, lp(0, MATCH, 1f).apply { leftMargin = Px.dp(6) })
         showSteps(seq?.enabled?.on == true)
         onStudio { refresh() }
     }
@@ -209,6 +234,11 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             leftCol.layoutParams?.let { if (it.width != xy.toInt()) it.width = xy.toInt() }
             vu.visibility = if (meter > 0f) VISIBLE else GONE
             chordCol?.layoutParams?.let { if (it.width != chord.toInt()) it.width = chord.toInt() }
+            // Surf's strip: Arp / Seq / Latch join the key row when the board is wide enough for all six
+            if (surfBar != null) {
+                val one = (w - pad - xy - meter) / dp >= 470f
+                if (one != surfOneRow) { surfOneRow = one; dock() }
+            }
         }
         super.onMeasure(wSpec, hSpec)
     }
@@ -250,7 +280,12 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             under.visibility = GONE
             fillMicBar()
         }
-        if (trio.isNotEmpty()) chords.footer(*trio.toTypedArray())
+        if (trio.isEmpty()) return
+        if (surfBar != null) {
+            val row = if (surfOneRow) surfRow1 else surfRow2
+            trio.forEachIndexed { k, b -> row.addView(b, lp(0, Px.dp(ChordPanel.ROW), 0.9f).apply { if (k > 0 || row === surfRow1) leftMargin = Px.dp(4) }) }
+            surfRow2.visibility = if (surfOneRow) GONE else VISIBLE
+        } else chords.footer(*trio.toTypedArray())
     }
 
     /**
