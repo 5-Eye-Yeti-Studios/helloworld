@@ -12,11 +12,19 @@ import org.json.JSONObject
  *  - **Pick-up** is a Follow whose roster all start following at once when it's pressed (none sound till you play);
  *  - **Queue** waits for the next bar, or for the longest clip to come round, then launches clips, starts
  *    sequencers, fires Follows, Pick-ups and Drops and changes a flower (a scheduled event). Timing lives only here;
+ *  - **Shift** moves everything to a new way of following at once, and can change key: its roster follows by its
+ *    own notes and chords (all at once, Pick-up style, or as you leave them, Follow style); followers it doesn't
+ *    cover are dropped, and other Follows switch off;
  *  - **Melt** (experimental) listens to the scene playing, works out a melt into a scene of chosen clips, flickers
  *    when it's ready, and melts when pressed.
  */
 class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name: String = "") {
-    enum class Kind(val label: String) { FOLLOW("Follow"), PICKUP("Pick-up"), DROP("Drop"), QUEUE("Queue"), MELT("Melt") }
+    enum class Kind(val label: String) { FOLLOW("Follow"), PICKUP("Pick-up"), DROP("Drop"), QUEUE("Queue"), MELT("Melt"), SHIFT("Shift") }
+    /** How a Shift's instruments come in: all at once (like a Pick-up) or as you hold and leave them (like a Follow). */
+    enum class ShiftMode(val label: String, val about: String) {
+        PICKUP("Pick-up style", "its whole roster follows you at once"),
+        FOLLOW("Follow style", "an instrument joins when you hold it and change instrument"),
+    }
     /** How a follower answers your notes. */
     enum class NoteStyle(val label: String, val about: String) {
         MIRROR("Mirror", "plays while you hold your note, and lets go with you"),
@@ -62,7 +70,16 @@ class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name:
     val styles = HashMap<String, Style>()
     fun styleFor(id: String) = styles[id] ?: styles["*"] ?: Style()
     /** Whether this Follow decides how instrument [id] follows (a Follow with no instruments chosen covers all). */
-    fun covers(id: String) = id in players || (kind == Kind.FOLLOW && players.isEmpty())
+    fun covers(id: String) = id in players || (followStyle && players.isEmpty())
+    /** Switched on and off, with instruments joining as you leave them: a Follow, or a Shift in Follow style. */
+    val followStyle get() = kind == Kind.FOLLOW || (kind == Kind.SHIFT && shiftMode == ShiftMode.FOLLOW)
+    /** Its whole roster follows at once when pressed: a Pick-up, or a Shift in Pick-up style. */
+    val pickStyle get() = kind == Kind.PICKUP || (kind == Kind.SHIFT && shiftMode == ShiftMode.PICKUP)
+
+    // Shift: how its instruments come in, and the key it changes to (-1: no change; scale -1: keep the scale)
+    var shiftMode = ShiftMode.PICKUP
+    var keyRoot = -1
+    var keyScale = -1
     /** Two Follows that would both decide how some instrument follows. */
     fun overlaps(o: Macro) = players.isEmpty() || o.players.isEmpty() || players.any { it in o.players }
 
@@ -106,6 +123,14 @@ class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name:
             if (players.isNotEmpty()) append(", for ${players.size} instrument${if (players.size == 1) "" else "s"}")
             else append(", for any instrument")
         }
+        Kind.SHIFT -> buildString {
+            append(shiftMode.label)
+            if (keyRoot >= 0) append(", key to ${app.foxbox.seq.Theory.noteName(keyRoot)}" + if (keyScale >= 0) " ${app.foxbox.seq.Theory.SCALES.getOrNull(keyScale)?.name ?: ""}" else "")
+            append(", ${what.label.lowercase()}")
+            if (notes) append(" ${if (steps >= 0) "+" else ""}$steps")
+            if (chords) append(", chords: ${profile.label.lowercase()}")
+            append(if (players.isEmpty()) ", for any instrument" else ", for ${players.size} instrument${if (players.size == 1) "" else "s"}")
+        }
         Kind.PICKUP -> "Picks up ${players.size} instrument${if (players.size == 1) "" else "s"}: " + what.label.lowercase() + ", ${motion.label.lowercase()}"
         Kind.MELT -> "Melts the scene into ${targets.size} clip${if (targets.size == 1) "" else "s"} over $bars bar${if (bars == 1) "" else "s"} (${arc.label.lowercase()})" + (melt.filter { it.value > 0.05f }.keys.take(3).joinToString(", ").let { if (it.isEmpty()) "" else ": $it" })
         Kind.DROP -> "Stops all but the open instrument" + if (keepClips.size + keepSeqs.size > 0) " and ${keepClips.size + keepSeqs.size} kept" else ""
@@ -121,7 +146,8 @@ class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name:
     fun toJson() = JSONObject().apply {
         put("id", id); put("kind", kind.name); put("name", name)
         when (kind) {
-            Kind.FOLLOW, Kind.PICKUP -> {
+            Kind.FOLLOW, Kind.PICKUP, Kind.SHIFT -> {
+                if (kind == Kind.SHIFT) { put("shiftMode", shiftMode.name); put("keyRoot", keyRoot); put("keyScale", keyScale) }
                 put("what", what.name); put("steps", steps); put("chromatic", chromatic); put("profile", profile.name)
                 put("motion", motion.name); put("players", JSONArray(players))
                 put("styles", JSONObject().apply { styles.forEach { (k, v) -> put(k, v.toJson()) } })
@@ -151,6 +177,8 @@ class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name:
                 what = enumOf(o.optString("what"), What.CHORDS); steps = o.optInt("steps", 2).coerceIn(-7, 7)
                 chromatic = o.optBoolean("chromatic"); profile = enumOf(o.optString("profile"), Harmony.Profile.SAME)
                 motion = enumOf(o.optString("motion"), Motion.HARMONY)
+                shiftMode = enumOf(o.optString("shiftMode"), ShiftMode.PICKUP)
+                keyRoot = o.optInt("keyRoot", -1).coerceIn(-1, 11); keyScale = o.optInt("keyScale", -1)
                 o.optJSONObject("styles")?.let { st -> st.keys().forEach { k -> st.optJSONObject(k)?.let { j ->
                     styles[k] = Style(enumOf(j.optString("note"), NoteStyle.MIRROR), enumOf(j.optString("chord"), ChordStyle.FIRST), j.optBoolean("strumOff")) } } }
                 strings(o, "targets", targets); bars = o.optInt("bars", 2).coerceIn(1, 8)

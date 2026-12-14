@@ -219,6 +219,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
                 Macro.Kind.QUEUE -> { val w = Studio.queueArmed(m); b.on = w; b.blink = w }
                 Macro.Kind.DROP -> b.on = false
                 Macro.Kind.PICKUP -> { b.on = Studio.pickedUp(m); b.blink = false }
+                Macro.Kind.SHIFT -> { b.on = Studio.shifted(m); b.blink = false }
                 // listening: blinks; ready: flickers violet, teal and sky like an exotic; melting: blinks lit
                 Macro.Kind.MELT -> { val st = Studio.meltState(m); b.exotic = st == 2; b.on = st == 1 || st == 3 || st == 4; b.blink = st == 1 || st == 3 }
             }

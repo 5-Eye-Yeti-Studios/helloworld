@@ -362,7 +362,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
      * How [e] follows when you hold a note or chord on it and change instrument: the latest Follow switched on that
      * covers it. None: it doesn't follow, what you held just rings until its finger lets go.
      */
-    fun ruleFor(e: Engine): Macro? = project.follows.firstNotNullOfOrNull { id -> macro(id)?.takeIf { it.kind == Macro.Kind.FOLLOW && it.covers(e.id) } }
+    fun ruleFor(e: Engine): Macro? = project.follows.firstNotNullOfOrNull { id -> macro(id)?.takeIf { it.followStyle && it.covers(e.id) } }
 
     /** A chord held by a finger (or MIDI pad) on a block. */
     private class Held(val e: Engine, val keyBase: Int, val degree: Int, val vel: Float)
@@ -584,6 +584,10 @@ object Studio : Transport.Listener, MidiInput.Sink {
                 message(if (on) "Follow ${m.tag(project.macros)} on: hold a note or chord and change instrument, and it joins" else "Follow ${m.tag(project.macros)} off: its followers let go")
             }
             Macro.Kind.PICKUP -> if (pickedUp(m)) { letGo(m); message("Pick-up ${m.tag(project.macros)}: let go") } else pickUp(m, true)
+            Macro.Kind.SHIFT -> if (shifted(m)) {
+                if (m.followStyle) setFollow(m, false) else letGo(m)
+                message("Shift ${m.tag(project.macros)} off: its followers let go")
+            } else shift(m, true)
             Macro.Kind.MELT -> melt(m)
             Macro.Kind.DROP -> drop(m, null)
             Macro.Kind.QUEUE -> {
@@ -613,7 +617,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
             val it = rings.iterator()
             while (it.hasNext()) {
                 val r = it.next()
-                if (r.rule.kind != Macro.Kind.FOLLOW) continue
+                if (!r.rule.followStyle) continue
                 val nr = ruleFor(r.e)
                 if (nr == null) { hush(r); it.remove() } else r.rule = nr
             }
@@ -636,6 +640,39 @@ object Studio : Transport.Listener, MidiInput.Sink {
             else "Pick-up ${m.tag(project.macros)}: ${joined.joinToString { it.title }} follow from your next note or chord")
         changed()
     }
+    /** Whether a Shift is on (its key lights): in Follow style switched on, in Pick-up style with instruments following. */
+    fun shifted(m: Macro) = if (m.followStyle) m.id in project.follows else pickedUp(m)
+
+    /**
+     * A Shift: everything moves to its way of following at once (nothing sounds on the press). Followers it doesn't
+     * cover are dropped and the rest follow by its notes and chords; every other Follow switches off. In Pick-up
+     * style its whole roster joins now; in Follow style instruments join as you hold and leave them. With a key
+     * change, the key moves at the next bar (now, when stopped), taking the clips with it.
+     */
+    private fun shift(m: Macro, tell: Boolean) {
+        project.follows.clear()
+        if (m.followStyle) project.follows.add(m.id)
+        val dropped = synchronized(rings) {
+            val gone = ArrayList<Engine>()
+            val it = rings.iterator()
+            while (it.hasNext()) { val r = it.next(); if (m.covers(r.e.id)) r.rule = m else { hush(r); it.remove(); gone += r.e } }
+            gone
+        }
+        if (m.pickStyle) pickUp(m, false)
+        val key = if (m.keyRoot >= 0) m.keyRoot to (if (m.keyScale in Theory.SCALES.indices) m.keyScale else keyScale) else null
+        key?.let { (kr, ks) -> setKey(kr, ks) }
+        if (tell) message(buildString {
+            append("Shift ${m.tag(project.macros)}: ")
+            append(if (m.pickStyle) {
+                val who = synchronized(rings) { rings.filter { it.rule.id == m.id }.map { it.e.title } }
+                if (who.isEmpty()) "no other instrument in its roster here" else "${who.joinToString()} follow from your next note or chord"
+            } else "hold a note or chord and change instrument, and it joins")
+            if (dropped.isNotEmpty()) append("; ${dropped.joinToString { it.title }} let go")
+            key?.let { (kr, ks) -> append("; key to ${Chords.keyName(kr, Theory.SCALES[ks])} ${Theory.SCALES[ks].name}" + if (t.playing) " at the next bar" else "") }
+        })
+        save(); changed()
+    }
+
     /** A worked-out melt: the scene it heard ([source] clip ids), a made-up clip per instrument, and the clips it lands on. */
     private class MeltPlan(val source: Set<String>, val clips: List<Pair<Clip, Engine>>, val dest: List<Clip>, val bars: Int)
     /** Ready melts (key flickering), melts being worked out, and running melts' made-up clips. */
@@ -791,7 +828,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         val rest: () -> Unit = {
             main.post {
                 if (isOpen) {
-                    m.follows.mapNotNull { macro(it) }.forEach { if (it.kind == Macro.Kind.PICKUP) pickUp(it, false) else if (it.kind == Macro.Kind.FOLLOW) setFollow(it, true) }
+                    m.follows.mapNotNull { macro(it) }.forEach { when (it.kind) { Macro.Kind.PICKUP -> pickUp(it, false); Macro.Kind.FOLLOW -> setFollow(it, true); Macro.Kind.SHIFT -> shift(it, false); else -> {} } }
                     if (flower != null) setFlowerTo(flower, m.flowerTo)
                     changed()
                 }
@@ -834,7 +871,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         synchronized(rings) { rings.forEach { r -> if (r.rule.id == m.id) r.rule = m } }
         meltPlans.remove(m.id)   // (a Melt set up again listens afresh)
         // a Follow on, now covering other instruments: it may take over from (or give way to) other Follows
-        if (m.kind == Macro.Kind.FOLLOW && m.id in project.follows) setFollow(m, true)
+        if (m.id in project.follows) setFollow(m, m.followStyle)
         save(); changed()
     }
     fun deleteMacro(m: Macro) {
