@@ -27,6 +27,12 @@ object Pal {
     const val GREEN_D = 0xFF3F7A3A.toInt()
     const val GREEN_DD = 0xFF2C5A30.toInt()
     const val SUN = 0xFFF6C26B.toInt()
+    /** Surf's surfboard: yellow, its rail, a highlight, and its fins. */
+    const val BOARD_Y = 0xFFFFD23A.toInt()
+    const val BOARD_YD = 0xFFDDA61C.toInt()
+    const val BOARD_YL = 0xFFFFEC94.toInt()
+    const val FIN = 0xFF2F4152.toInt()
+    const val FIN_L = 0xFF51708A.toInt()
     /** Hollows' yellow (with black and white). */
     const val HOLLOWS = 0xFFF2D22E.toInt()
     const val DUSK = 0xFFE58A5A.toInt()

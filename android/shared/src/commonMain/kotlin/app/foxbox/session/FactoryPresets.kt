@@ -237,9 +237,9 @@ object FactoryPresets {
         Preset("minds", "Crushed", mapOf("crush" to 0.5, "cutoff" to 6000.0)),
         Preset("pickup", "Dusty Grit", mapOf("quality" to 1.0, "rate" to 26040.0, "bits" to 12.0, "warmth" to 0.3)),
         Preset("pickup", "Warm 12-bit", mapOf("quality" to 1.0, "rate" to 40000.0, "bits" to 12.0, "warmth" to 0.15)),
-        Preset("surf", "Sandbar", mapOf("bright" to 0.55, "ring" to 4.0, "release" to 0.35, "hammer" to 0.5, "cutoff" to 7000.0)),
-        Preset("surf", "Glass Wave", mapOf("bright" to 0.85, "ring" to 7.0, "release" to 0.8, "hammer" to 0.75, "cutoff" to 12000.0)),
-        Preset("surf", "Driftwood", mapOf("bright" to 0.25, "ring" to 2.0, "release" to 0.2, "hammer" to 0.25, "cutoff" to 2500.0)),
+        Preset("surf", "Sandbar", mapOf("bright" to 0.55, "ring" to 4.0, "release" to 0.35, "hammer" to 0.5, "cutoff" to 7000.0, "thump" to 0.35, "click" to 0.3, "slideTime" to 0.09, "zip" to 0.45, "lift" to 0.35)),
+        Preset("surf", "Glass Wave", mapOf("bright" to 0.85, "ring" to 7.0, "release" to 0.8, "hammer" to 0.75, "cutoff" to 12000.0, "thump" to 0.2, "click" to 0.5, "slideTime" to 0.15, "zip" to 0.25, "lift" to 0.5)),
+        Preset("surf", "Driftwood", mapOf("bright" to 0.25, "ring" to 2.0, "release" to 0.2, "hammer" to 0.25, "cutoff" to 2500.0, "thump" to 0.65, "click" to 0.15, "slideTime" to 0.06, "zip" to 0.65, "lift" to 0.2)),
         Preset("pickup", "Crunchy", mapOf("quality" to 1.0, "rate" to 12000.0, "bits" to 8.0, "warmth" to 0.5)),
     )
     /** Hollows' factory sounds are its kits (all eight instruments each). */

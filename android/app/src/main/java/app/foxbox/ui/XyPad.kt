@@ -256,23 +256,53 @@ class XyPad(c: Context, private val themeId: String, private val pickAxis: (XySt
                 val wx = ((k * 0.37f) % 1f) * (w - len)
                 c.fill(wx, wy, wx + len, wy + g, Pal.FOAM)
             }
-            // the surfboard stuck in the sand, leaning a little
-            val bx = w * 0.72f; val base = h * 0.92f; val top = h * 0.34f
+            // the yellow surfboard stuck nose-down in the sand, leaning a little, turned three-quarters away so
+            // we see its bottom: the tail up in the air with its three fins, the deck's rail showing down one side
+            val bx = w * 0.72f; val base = h * 0.92f; val top = h * 0.32f
             val bh = base - top
+            val sideX = FloatArray(((bh / g).toInt() + 2))
+            var row = 0
             var by = top
             while (by < base) {
                 val f = (by - top) / bh
-                // a rounded nose, widest a third of the way down, a squarer tail in the sand
-                val half = g * 5 * (if (f < 0.3f) kotlin.math.sqrt(f / 0.3f) else 1f - (f - 0.3f) * 0.25f)
-                val lean = (1f - f) * g * 6
-                val cx = bx + lean
-                c.fill(cx - half, by, cx + half, by + g, Pal.CREAM)
-                // its stripe down the middle
-                c.fill(cx - g, by, cx + g, by + g, if (f in 0.15f..0.85f) Pal.ORANGE else Pal.CREAM)
-                c.fill(cx - half - g, by, cx - half, by + g, Pal.BROWN)
-                c.fill(cx + half, by, cx + half + g, by + g, Pal.BROWN)
+                // a squash tail at the top, widest just past the middle, narrowing to the nose in the sand
+                val shape = if (f < 0.06f) 0.72f + 0.28f * (f / 0.06f) else if (f < 0.5f) 1f else 1f - (f - 0.5f) * 0.6f
+                // turned away, the board looks narrower: its bottom, and a sliver of rail on the left
+                val half = g * 5.5f * shape
+                val cx = bx + (1f - f) * g * 6
+                val l0 = cx - half; val r0 = cx + half
+                val rail = l0 + maxOf(g, half * 0.22f)
+                c.fill(l0, by, rail, by + g, Pal.BOARD_YD)
+                c.fill(rail, by, r0, by + g, Pal.BOARD_Y)
+                // light on its curve, and the stringer down the middle of the bottom
+                c.fill(r0 - g * 2, by, r0 - g, by + g, Pal.BOARD_YL)
+                val mid = (rail + r0) / 2
+                c.fill(mid, by, mid + g / 2, by + g, Pal.BOARD_YD)
+                c.fill(l0 - g, by, l0, by + g, Pal.BROWN)
+                c.fill(r0, by, r0 + g, by + g, Pal.BROWN)
+                if (row < sideX.size) sideX[row] = mid
+                row++
                 by += g
             }
+            // the tail's edge
+            run { val cx = bx + g * 6; c.fill(cx - g * 4, top - g, cx + g * 4, top, Pal.BROWN) }
+            // three fins near the tail standing off the bottom (towards us and out to the right): raked back, the
+            // middle one biggest
+            fun fin(at: Float, len: Float, off: Float, tall: Float) {
+                val r0 = ((bh * at) / g).toInt(); val r1 = r0 + (tall / g).toInt()
+                for (k in r0 until r1) {
+                    if (k !in sideX.indices) continue
+                    val yk = top + k * g
+                    // longest at its tail end (the top), sloping to nothing towards the nose
+                    val ext = len * (1f - (k - r0).toFloat() / (r1 - r0))
+                    val x0 = sideX[k] + off
+                    c.fill(x0, yk, x0 + ext, yk + g, Pal.FIN)
+                    c.fill(x0 + ext - g, yk, x0 + ext, yk + g, Pal.FIN_L)
+                }
+            }
+            fin(0.09f, g * 4, -g * 3.5f, g * 6)
+            fin(0.03f, g * 7, 0f, g * 10)
+            fin(0.09f, g * 4, g * 3.5f, g * 6)
             // sand heaped round where it's stuck in
             c.fill(bx - g * 9, base - g * 2, bx + g * 9, base + g, Pal.SAND_D)
             c.fill(bx - g * 12, base, bx + g * 12, h, Pal.SAND)

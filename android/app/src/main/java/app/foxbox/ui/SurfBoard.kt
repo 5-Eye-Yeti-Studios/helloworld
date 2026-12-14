@@ -5,13 +5,16 @@ import android.content.Context
 import android.graphics.Canvas
 import android.view.MotionEvent
 import app.foxbox.Studio
+import app.foxbox.audio.Audio
+import app.foxbox.engines.Surf
 import app.foxbox.seq.Theory
 import kotlin.math.sin
 
 /**
  * Surf's board, played like a harpejji: eight strings standing up the board (low on the left) and five frets
  * running across it. You tap a fret on a string and it sounds; hold to let it ring, lift to let go, slide to
- * another fret or string and it follows your finger. It is in key: each fret up is the next note of the scale,
+ * another fret or string and it follows your finger, legato: along the same string it slides (the string rings
+ * on and glides over the frets), onto another string it's a soft hammer-on. The first touch is the hammer-on. It is in key: each fret up is the next note of the scale,
  * and each string starts two scale notes above the one to its left (as a harpejji's strings are a whole step
  * apart), so the same shape plays the same anywhere on the board.
  */
@@ -110,7 +113,12 @@ class SurfBoard(c: Context) : PixelView(c) {
                 val id = e.getPointerId(p)
                 val old = down[id] ?: continue
                 val cell = cellAt(e.getX(p), e.getY(p))
-                if (cell != old) { Studio.noteOff(downOn[id] ?: Studio.target, KEY + id); press(id, cell, 0.7f) }
+                if (cell != old) {
+                    val on = downOn[id] ?: Studio.target
+                    // tell Surf the note-off and note-on that follow are one legato move (a slide along the string)
+                    (on as? Surf)?.let { sf -> val same = cell / FRETS == old / FRETS; val k = KEY + id; Audio.post { sf.slide(k, same) } }
+                    Studio.noteOff(on, KEY + id); press(id, cell, 0.7f)
+                }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
                 val ids = if (e.actionMasked == MotionEvent.ACTION_CANCEL) down.keys.toList() else listOf(e.getPointerId(e.actionIndex))
