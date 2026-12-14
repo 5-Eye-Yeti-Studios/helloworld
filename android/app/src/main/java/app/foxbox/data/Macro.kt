@@ -34,9 +34,16 @@ class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name:
     var chromatic = false
     var profile = Harmony.Profile.SAME
     var motion = Motion.HARMONY
-    /** Queued: used from a Queue, when these instruments ([players]) start following at the bar. */
+    /**
+     * Queued: used from a Queue, when these instruments ([players]) start following at the bar.
+     * Instant: the way [players] follow when you leave them ringing (none chosen: every instrument).
+     */
     var queued = false
     val players = mutableListOf<String>()
+    /** Whether this Follow is the way instrument [id] follows (an instant one with no instruments chosen covers all). */
+    fun covers(id: String) = id in players || (!queued && players.isEmpty())
+    /** Two instant Follows that would both decide how some instrument follows. */
+    fun overlaps(o: Macro) = players.isEmpty() || o.players.isEmpty() || players.any { it in o.players }
 
     // Drop: what keeps playing besides the open instrument
     val keepClips = mutableListOf<String>()
@@ -65,7 +72,8 @@ class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name:
             if (notes) append(", notes ${if (steps >= 0) "+" else ""}$steps ${if (chromatic) "semitones" else "scale steps"}")
             if (chords) append(", chords: ${profile.label.lowercase()}")
             append(", ${motion.label.lowercase()}")
-            if (queued) append(", for ${players.size} instrument${if (players.size == 1) "" else "s"}")
+            if (players.isNotEmpty()) append(", for ${players.size} instrument${if (players.size == 1) "" else "s"}")
+            else if (!queued) append(", for every instrument")
         }
         Kind.DROP -> "Stops all but the open instrument" + if (keepClips.size + keepSeqs.size > 0) " and ${keepClips.size + keepSeqs.size} kept" else ""
         Kind.QUEUE -> listOfNotNull(

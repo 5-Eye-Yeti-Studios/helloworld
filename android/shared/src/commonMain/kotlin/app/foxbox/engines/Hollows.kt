@@ -501,6 +501,8 @@ class Hollows : Engine("hollows", "Hollows") {
     }
     override fun noteOff(key: Int) {}
     override fun allOff() { pending = 0; bodies.forEach { it.active = false } }
+    /** Hits waiting are let go; bodies already ringing ring out. */
+    override fun releaseAll() { pending = 0 }
 
     /** Which body a hit lands on: the slot's own (or its hi-hat pair's), at that pitch. */
     private fun keyOf(slot: Int, note: Float?): Int {

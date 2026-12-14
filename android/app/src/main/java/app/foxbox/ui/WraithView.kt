@@ -36,7 +36,7 @@ class WraithView(c: Context, private val w: Wraith) : PixelView(c) {
             c.fill(l + (if (lit) u else 0f), u * 2, r - (if (lit) u else 0f), H - u * 2, col)
             if (cw > Px.dp(13f)) {
                 tp.color = if (g > 0.55f) Snes.INK else Snes.SHADE
-                c.textCentered(Theory.NOTE_NAMES[w.bandNote[b] % 12], (l + r) / 2, H - Px.dp(9f), tp)
+                c.textCentered(Theory.noteName(w.bandNote[b]), (l + r) / 2, H - Px.dp(9f), tp)
             }
         }
     }

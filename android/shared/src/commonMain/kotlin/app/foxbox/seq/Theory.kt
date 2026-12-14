@@ -40,8 +40,9 @@ object Theory {
         Scale("Phrygian Dom.", intArrayOf(0, 1, 4, 5, 7, 8, 10)),
     )
 
-    fun noteName(n: Int) = NOTE_NAMES[((n % 12) + 12) % 12]
-    fun noteNameOct(n: Int) = noteName(n) + (n / 12 - 1)
+    /** A note's name as everything on screen shows it now (one name per pitch: see [NoteNames]). */
+    fun noteName(n: Int) = NoteNames.of(n)
+    fun noteNameOct(n: Int) = NoteNames.oct(n)
 
     /** The i-th note of the scale (i may exceed one octave), from MIDI note `base`. */
     fun degree(scale: Scale, root: Int, base: Int, i: Int): Int {

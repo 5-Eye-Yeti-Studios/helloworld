@@ -129,7 +129,11 @@ object Chords {
     private fun sourceScale(slot: Slot, home: Theory.Scale): Theory.Scale =
         slot.source?.let { n -> SOURCES.firstOrNull { it.name == n } } ?: parent(home)
 
-    fun build(slot: Slot, root: Int, base: Int, home: Theory.Scale, seventh: Boolean = false): Built {
+    /**
+     * [plain]: the chord's own spelling by role (C°7 has B♭♭). Otherwise every note is named as it is
+     * everywhere else on screen ([NoteNames]), so one pitch never shows two names.
+     */
+    fun build(slot: Slot, root: Int, base: Int, home: Theory.Scale, seventh: Boolean = false, plain: Boolean = false): Built {
         val src = sourceScale(slot, home)
         var t = type(slot.type)
         if (seventh) t = when (t.id) { "triad" -> type("7"); "sus4" -> type("7sus4"); "add9" -> type("9"); else -> t }
@@ -154,6 +158,7 @@ object Chords {
             .minByOrNull { worst(it) }?.takeIf { worst(it) <= 2 }?.let { rootLetter = it }
         val spelled = HashMap<Int, String>()
         for ((pc, off) in shape.letters) spelled[Math.floorMod(rootNote + pc, 12)] = name(rootNote + pc, (rootLetter + off) % 7)
+        if (!plain && NoteNames.active) spelled.keys.toList().forEach { pc -> spelled[pc] = NoteNames.of(pc) }
         val name = spelled[Math.floorMod(rootNote, 12)]!! + shape.suffix
 
         // roman numeral: accidental against the major scale on the same tonic (minor keys read bIII, bVI, bVII)

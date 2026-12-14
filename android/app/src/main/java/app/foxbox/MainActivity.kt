@@ -820,7 +820,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     private fun showAnalysis(name: String, r: app.foxbox.audio.Analysis.Result) {
         val bpm = Math.round(r.bpm)
         val scale = app.foxbox.seq.Theory.SCALES.indexOfFirst { it.name == if (r.minor) "Minor" else "Major" }.coerceAtLeast(0)
-        val keyName = app.foxbox.seq.Theory.NOTE_NAMES[r.root] + " " + app.foxbox.seq.Theory.SCALES[scale].name
+        val keyName = app.foxbox.seq.Theory.noteName(r.root) + " " + app.foxbox.seq.Theory.SCALES[scale].name
         ask(name, "Tempo: about $bpm BPM\nScale: $keyName" + (if (r.confidence < 0.25f) " (not certain: it could be its relative major / minor)" else ""),
             "Close" to null,
             "Use the tempo" to { Studio.setBpm(bpm.toFloat()) },
@@ -839,8 +839,17 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         })
         val amt0 = amt.value
         xy.targets.forEachIndexed { i, p -> if (xy.offers(p) || i == choice.index) d.item(p.name, Snes.accent(i), checked = i == choice.index) { choice.set(i.toFloat()); xy.recentre(); Studio.save(); Studio.changed() } }
+        d.key("Presets…", Snes.PURPLE) { if (amt.value != amt0) xy.recentre(); xyPresets(xy) }
         d.key("Done", Snes.GREEN) { if (amt.value != amt0) xy.recentre(); Studio.save(); Studio.changed() }
         d.show()
+    }
+
+    /** Ready-made pads: both axes, their amounts and spring-back in one go. Only the ones this instrument can play. */
+    private fun xyPresets(xy: XyState) {
+        val list = app.foxbox.audio.XyPreset.ALL.filter { xy.canUse(it) }
+        choose("XY pad presets", list.map { "${it.name}  (${xy.targets[xy.find(it.x)].name} / ${xy.targets[xy.find(it.y)].name})" }) { i ->
+            list.getOrNull(i)?.let { xy.apply(it); Studio.save(); Studio.changed(); Studio.message("XY pad: ${it.name}") }
+        }
     }
 
     override fun flowerMenu(f: Flower) {

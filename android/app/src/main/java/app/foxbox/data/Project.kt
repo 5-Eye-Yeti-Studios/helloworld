@@ -64,8 +64,11 @@ class Project(val dir: File) {
     val flowers = mutableListOf<Flower>()
     /** The song's performance macros (up to [Macro.MAX]), in top-bar order. */
     val macros = mutableListOf<Macro>()
-    /** The Follow macro in force (by id; none = chords follow, the same chord, in harmony). */
-    var follow: String? = null
+    /**
+     * The instant Follow macros in force (by id, the latest first). Each covers its own instruments (or all),
+     * so different instruments can follow in different ways; none = chords follow, the same chord, in harmony.
+     */
+    val follows = mutableListOf<String>()
     var engineState = JSONObject()
     /** Seed for where things lie in Clibbins (Shuffle picks a new one). */
     var layoutSeed = 0
@@ -93,7 +96,7 @@ class Project(val dir: File) {
         put("queued", JSONArray(queued.toList()))
         put("chains", JSONArray().apply { chains.forEach { put(it.toJson()) } })
         put("flowers", JSONArray().apply { flowers.forEach { put(it.toJson()) } })
-        put("macros", JSONArray().apply { macros.forEach { put(it.toJson()) } }); follow?.let { put("follow", it) }
+        put("macros", JSONArray().apply { macros.forEach { put(it.toJson()) } }); put("follows", JSONArray(follows))
         put("engines", engineState); put("layoutSeed", layoutSeed); put("spots", JSONObject().apply { spots.forEach { (k, v) -> put(k, JSONArray(listOf(v[0].toDouble(), v[1].toDouble()))) } }); put("audioMaster", audioMaster.toDouble())
         // the audio tracks' faders and their dynamics / effects, and the master's
         put("trackLevels", JSONArray(Audio.channelLevel.map { it.toDouble() }))
@@ -125,7 +128,9 @@ class Project(val dir: File) {
         chains.clear(); o.optJSONArray("chains")?.let { a -> for (i in 0 until minOf(3, a.length())) chains += DaisyChain.fromJson(a.getJSONObject(i)) }
         flowers.clear(); o.optJSONArray("flowers")?.let { a -> for (i in 0 until a.length()) flowers += Flower.fromJson(a.getJSONObject(i)) }
         macros.clear(); o.optJSONArray("macros")?.let { a -> for (i in 0 until minOf(Macro.MAX, a.length())) Macro.fromJson(a.getJSONObject(i))?.let { macros += it } }
-        follow = o.optString("follow").ifEmpty { null }?.takeIf { id -> macros.any { it.id == id } }
+        follows.clear()
+        o.optJSONArray("follows")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { id -> macros.any { it.id == id } }?.let { follows += it } }
+        o.optString("follow").ifEmpty { null }?.takeIf { id -> macros.any { it.id == id } && id !in follows }?.let { follows += it }   // older projects: one Follow
         engineState = o.optJSONObject("engines") ?: JSONObject()
         spots.clear(); o.optJSONObject("spots")?.let { so -> so.keys().forEach { k -> so.optJSONArray(k)?.let { a -> if (a.length() >= 2) spots[k] = floatArrayOf(a.getDouble(0).toFloat(), a.getDouble(1).toFloat()) } } }
         layoutSeed = o.optInt("layoutSeed"); audioMaster = o.optDouble("audioMaster", 0.75).toFloat()

@@ -117,6 +117,23 @@ class XyState(private val params: Params, defaultX: String, defaultY: String, al
     fun restY() = rest(yParam, amtY, cenY)
     private fun rest(p: Param, a: Param, c: Param) = if (full(a)) p.norm else (0.5f + (p.norm - centre(p, c)) / a.value).coerceIn(0f, 1f)
 
+    /** Whether this pad can play a preset (it has a setting for each axis). */
+    fun canUse(pr: XyPreset) = find(pr.x) >= 0 && find(pr.y) >= 0
+    internal fun find(ids: List<String>) = ids.firstNotNullOfOrNull { id -> targets.indexOfFirst { it.id == id }.takeIf { it >= 0 } } ?: -1
+
+    /** Set both axes, their amounts and how the dot behaves from a preset. False if this pad lacks a setting it needs. */
+    fun apply(pr: XyPreset): Boolean {
+        val xi = find(pr.x); val yi = find(pr.y)
+        if (xi < 0 || yi < 0) return false
+        xTarget.set(xi.toFloat()); yTarget.set(yi.toFloat())
+        amtX.set(pr.amtX); amtY.set(pr.amtY)
+        stay.set(if (pr.stay) 1f else 0f)
+        homeX.set(pr.homeX); homeY.set(pr.homeY)
+        x = pr.homeX; y = pr.homeY
+        recentre()
+        return true
+    }
+
     private companion object {
         val NOT_OFFERED = setOf("seqSteps", "padSteps", "steps")
         /** Settings added after the XY pad's list was first saved in projects (kept at the end of [targets]). */
@@ -124,5 +141,41 @@ class XyState(private val params: Params, defaultX: String, defaultY: String, al
             "echoMix", "echoFb", "echoMs", "echoTone")
         /** Per block (about 4 ms): reaches the finger in about 15 ms. */
         const val GLIDE = 0.25f
+    }
+}
+
+/**
+ * A ready-made XY pad setup. Each axis lists setting ids in order of preference: the first one
+ * the instrument has is used (so "delay" means Echo on one instrument and Delay on another).
+ */
+class XyPreset(val name: String, val x: List<String>, val y: List<String>, val stay: Boolean,
+               val amtX: Float = 1f, val amtY: Float = 1f, val homeX: Float = 0.5f, val homeY: Float = 0.5f) {
+    /** The XY settings a factory preset stores for this preset on `xy`'s instrument (null if it lacks a setting). */
+    fun params(xy: XyState): Map<String, Float>? {
+        val xi = xy.find(x); val yi = xy.find(y)
+        if (xi < 0 || yi < 0) return null
+        return mapOf("xyX" to xi.toFloat(), "xyY" to yi.toFloat(), "xyStay" to if (stay) 1f else 0f,
+            "xyHomeX" to homeX, "xyHomeY" to homeY, "xyAmtX" to amtX, "xyAmtY" to amtY, "xyCenX" to -1f, "xyCenY" to -1f)
+    }
+
+    companion object {
+        private val DELAY = listOf("echoMix", "delayMix")
+        private val DIRT = listOf("grit", "harmDrive", "drive", "crush")
+        /**
+         * The standard: X bends pitch (±2 semitones) and springs back to in tune; Y opens and closes
+         * the filter around where its knob is set.
+         */
+        val STANDARD = XyPreset("Bend + Filter", listOf("bend"), listOf("cutoff"), stay = false, amtY = 0.6f)
+        val ALL = listOf(
+            STANDARD,
+            XyPreset("Filter Sweep", listOf("cutoff"), listOf("res"), stay = true),
+            XyPreset("Dive Bomb", listOf("bend"), listOf("vibrato"), stay = false, homeY = 0f),
+            XyPreset("Squeaky Toy", listOf("bend"), listOf("res"), stay = false, amtY = 0.8f),
+            XyPreset("Underwater", listOf("cutoff"), listOf("reverb"), stay = true, amtX = 0.7f),
+            XyPreset("Seasick", listOf("vibrato"), DELAY, stay = true, homeX = 0f, homeY = 0f),
+            XyPreset("Gravel Gargle", DIRT, listOf("cutoff"), stay = true, homeX = 0f),
+            XyPreset("Wide Eyes", listOf("width", "detune", "spray", "pan"), listOf("reverb"), stay = true),
+            XyPreset("Scrub", listOf("position"), listOf("density"), stay = true),
+        )
     }
 }

@@ -59,7 +59,7 @@ class ScaleGrid(
                 nameP.color = if (sel) PURPLE_D else INK
                 val pcs = sc.steps.map { (root + it) % 12 }
                 val off = sung.count { it !in pcs }
-                c.textFit("${Theory.NOTE_NAMES[root]} ${sc.name}" + (if (off > 0) " (−$off)" else ""), Px.dp(22f) + (nameW - Px.dp(30f)) / 2, cy, nameW - Px.dp(32f), nameP)
+                c.textFit("${Theory.noteName(root)} ${sc.name}" + (if (off > 0) " (−$off)" else ""), Px.dp(22f) + (nameW - Px.dp(30f)) / 2, cy, nameW - Px.dp(32f), nameP)
                 // its notes, low to high (and the root again an octave up): play them to hear it
                 for (k in 0..sc.steps.size) {
                     val pc = (root + (if (k < sc.steps.size) sc.steps[k] else 0)) % 12
@@ -68,7 +68,7 @@ class ScaleGrid(
                     val lit = pc in sung
                     c.plate(l, y + Px.dp(5f), r, y + rowH - Px.dp(5f), if (down) HI else if (lit) YELLOW else FACE)
                     noteP.color = INK
-                    c.textFit(Theory.NOTE_NAMES[pc], (l + r) / 2, cy, r - l - Px.dp(6f), noteP)
+                    c.textFit(Theory.noteName(pc), (l + r) / 2, cy, r - l - Px.dp(6f), noteP)
                 }
             }
         }

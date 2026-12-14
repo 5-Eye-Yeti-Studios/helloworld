@@ -1,0 +1,16 @@
+Reflections' instrument samples come from the Versilian Community Sample Library (VCSL)
+by Versilian Studios (https://github.com/sgossner/VCSL), released under Creative Commons
+CC0 1.0 (public domain). Each is one note, trimmed to its attack, level-matched and
+faded; the wine glass was retuned 57 cents down to A#5.
+
+  harp.wav        Concert Harp, KSHarp_D4_mf1 (sounds D4)
+  strumstick.wav  Strumstick, Finger Str3 D4 vl2 (sounds D5)
+  vibes.wav       Vibraphone, soft mallets C5 (sounds C6)
+  marimba.wav     Marimba, Outrigger C4 med (sounds C5)
+  glock.wav       Glockenspiel, medium C5 (sounds C6)
+  piano.wav       Upright Piano (Yamaha), Sus C4 vl2 (sounds C5)
+  glass.wav       Wine Glasses, glass3 A#4 slow (sounds A#5)
+  bells.wav       Tubular Bells 2, C4 v2 (strike tone C5)
+  ocarina.wav     Ocarina (typical), Sus C5 (sounds C6)
+  harpsi.wav      Harpsichord (Flemish), Low Far C4 (sounds C5)
+  dantranh.wav    Dan Tranh, D#4 mf (sounds D#5)

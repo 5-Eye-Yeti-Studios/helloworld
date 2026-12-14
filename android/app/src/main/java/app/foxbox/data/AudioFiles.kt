@@ -57,8 +57,9 @@ object AudioFiles {
     }
 
     /** Read a 16/24-bit PCM or 32-bit float WAV as mono at SR. */
-    fun readWav(file: File): FloatArray? = runCatching {
-        val bytes = file.readBytes()
+    fun readWav(file: File): FloatArray? = runCatching { file.readBytes() }.getOrNull()?.let { readWav(it) }
+    /** Read WAV bytes (a file, or one bundled with the app). */
+    fun readWav(bytes: ByteArray): FloatArray? = runCatching {
         val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         var pos = 12; var ch = 1; var rate = SR; var bits = 16; var fmt = 1
         while (pos + 8 <= bytes.size) {

@@ -138,9 +138,9 @@ object MacroUi {
             "Queued: chosen instruments start following when a Queue fires",
         ), if (m.queued) 1 else 0) { i ->
             m.queued = i == 1
-            if (!m.queued) { finish(m, new); return@choose }
             val blocks = Audio.active.filter { Blocks.get(it.id)?.melodic == true }
-            pickMany(a, "Which instruments follow?", "They follow whichever instrument you're playing when the Queue fires.",
+            pickMany(a, "Which instruments follow?", if (m.queued) "They follow whichever instrument you're playing when the Queue fires."
+                    else "Which instruments follow this way when you leave them ringing. Choose none for every instrument. Tap other Follows for other instruments, so each can follow its own way.",
                 blocks.map { it.title }, blocks.indices.filter { blocks[it].id in m.players }.toSet()) { set ->
                 m.players.clear(); m.players += set.sorted().map { blocks[it].id }
                 finish(m, new)

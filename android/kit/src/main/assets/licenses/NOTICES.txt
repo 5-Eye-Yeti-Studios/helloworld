@@ -19,6 +19,13 @@ FONTS (SIL Open Font License 1.1; full text in fonts/OFL-*.txt)
   Covered By Your Grace, Copyright (c) 2010 Kimberly Geswein
   (On iPhone the original, unmodified Press Start 2P and Pixelify Sans are used.)
 
+SAMPLES (5 Eye Yeti)
+  Reflections' instrument presets (harp, strumstick, vibraphone, marimba, glockenspiel,
+  upright piano, wine glass, tubular bells, ocarina, harpsichord, dan tranh) use one-shot
+  samples from the Versilian Community Sample Library (VCSL) by Versilian Studios,
+  https://github.com/sgossner/VCSL, dedicated to the public domain under Creative Commons
+  CC0 1.0. With thanks; no credit is required, but it is given gladly.
+
 SOUND ALGORITHMS
   The instruments and effects are 5IY's own code. They use well-known, published
   techniques, acknowledged here with thanks:

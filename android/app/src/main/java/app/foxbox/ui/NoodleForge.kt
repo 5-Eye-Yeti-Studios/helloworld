@@ -184,7 +184,7 @@ class NoodleForge(private val a: Activity, private val tour: Boolean = false) {
         val clip = Studio.addNoodleClip(r.engine, r.notes, r.lengthTicks)
         Studio.project.forged = true
         Studio.save()
-        doneText = listOf("${r.bpm} BPM", "${Theory.NOTE_NAMES[root]} ${Theory.SCALES[si].name}",
+        doneText = listOf("${r.bpm} BPM", "${Theory.noteName(root)} ${Theory.SCALES[si].name}",
             if (clip != null) "Your idea is saved as the clip \"${clip.name}\" on ${r.engine.title}." else "${r.engine.title} had no room for your idea's clip.")
         go(St.DONE)
     }
@@ -357,14 +357,14 @@ class NoodleForge(private val a: Activity, private val tour: Boolean = false) {
             val n = Noodler.noteNow
             window(c, w / 2 - Px.dp(70f), t, w / 2 + Px.dp(70f), t + Px.dp(66f))
             lcd.textSize = Px.dp(40f); lcd.color = if (n >= 0) GREEN else DEEP
-            c.textCentered(if (n >= 0) Theory.NOTE_NAMES[Math.floorMod(n, 12)] else "–", w / 2, t + Px.dp(33f), lcd)
+            c.textCentered(if (n >= 0) Theory.noteName(n) else "–", w / 2, t + Px.dp(33f), lcd)
             lcd.color = YELLOW
             // the notes heard so far (a rough look; they're worked out properly when you tap Done)
             val trail = Noodler.caught().takeLast(14)
             val cw = Px.dp(32f); val tl = (w - trail.size * cw) / 2; val ty = t + Px.dp(80f)
             for ((i, m) in trail.withIndex()) {
                 c.plate(tl + i * cw, ty, tl + i * cw + cw - Px.dp(4f), ty + Px.dp(28f), if (i == trail.size - 1) HI else FACE)
-                c.textCentered(Theory.NOTE_NAMES[Math.floorMod(m, 12)], tl + i * cw + (cw - Px.dp(4f)) / 2, ty + Px.dp(14f), small)
+                c.textCentered(Theory.noteName(m), tl + i * cw + (cw - Px.dp(4f)) / 2, ty + Px.dp(14f), small)
             }
             if (trail.isEmpty()) { small.color = DEEP; c.textCentered("Notes you sing or play show up here", w / 2, ty + Px.dp(14f), small); small.color = INK }
             val hint = quietHint(since)
@@ -381,7 +381,7 @@ class NoodleForge(private val a: Activity, private val tour: Boolean = false) {
             lcd.textSize = Px.dp(20f); lcd.color = YELLOW
             c.textCentered("${r.bpm} BPM", (l + wr) / 2, top + Px.dp(14f), lcd)
             lcd.textSize = Px.dp(17f); lcd.color = GREEN
-            textFitLcd(c, "${Theory.NOTE_NAMES[root]} ${Theory.SCALES[si].name}", (l + wr) / 2, top + Px.dp(42f), wr - l - Px.dp(12f))
+            textFitLcd(c, "${Theory.noteName(root)} ${Theory.SCALES[si].name}", (l + wr) / 2, top + Px.dp(42f), wr - l - Px.dp(12f))
             lcd.color = YELLOW
             val tune = when {
                 r.cents <= -8 -> "You were ${-r.cents} cents flat, so your idea was tuned up. "

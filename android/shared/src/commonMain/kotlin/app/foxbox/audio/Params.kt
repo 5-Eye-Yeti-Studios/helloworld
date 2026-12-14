@@ -71,7 +71,7 @@ class Param(
         Fmt.ST -> (if (value > 0) "+" else "") + (if (step > 0f) "${value.roundToInt()}" else "%.1f".format(value)) + "st"
         Fmt.CT -> (if (value.roundToInt() > 0) "+" else "") + "${value.roundToInt()}ct"
         Fmt.X -> "%.2f×".format(value)
-        Fmt.NOTE -> NOTE_NAMES[Math.floorMod(index, 12)] + (Math.floorDiv(index, 12) - 1)
+        Fmt.NOTE -> app.foxbox.seq.NoteNames.oct(index)
         Fmt.NUM -> if (kotlin.math.abs(value) >= 10f) "${value.roundToInt()}" else "%.2f".format(value)
         Fmt.DB -> (if (value > 0.05f) "+" else "") + "%.1f".format(value) + " dB"
     }

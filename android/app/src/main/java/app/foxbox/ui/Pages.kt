@@ -60,14 +60,29 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             Studio.message(if (engine.strum) "Strum on: hold a chord (or its strings tab) and swipe the note pad to strum it"
                 else "Strum off: holding a chord keeps the note pad, so you can play a tune over it")
         }
-        // hold: how many strings (4 up to the most the pad holds, or fitted to each chord)
-        onLong = {
-            val opts = listOf(0) + (4..StrumPad.MAX_STRINGS).toList()
-            SnesDialog.choose(c as android.app.Activity, "Strings on the strum pad", opts.map { if (it == 0) "Fit the chord (up to ${StrumPad.MAX_STRINGS})" else "$it strings" },
-                opts.indexOf(engine.strings)) { i -> engine.strings = opts[i]; Studio.save(); strum.invalidate() }
-        }
+        // hold: strum settings (how a re-plucked string behaves, how many strings)
+        onLong = { strumSettings(c) }
     } else null
     private val host = host
+
+    /** Strum settings: re-pluck (retrigger or legato) and the number of strings (4 up to the most the pad holds, or fitted to each chord). */
+    private fun strumSettings(c: Context) {
+        val a = c as android.app.Activity
+        val opts = listOf(0) + (4..StrumPad.MAX_STRINGS).toList()
+        fun strings() = if (engine.strings == 0) "fit the chord" else "${engine.strings}"
+        SnesDialog.choose(a, "Strum settings", listOf(
+            "Re-pluck: " + (if (engine.strumLegato) "legato (rings on)" else "retrigger (fresh pluck)"),
+            "Strings: " + strings()), -1) { which ->
+            when (which) {
+                0 -> SnesDialog.choose(a, "Plucking a string that's still ringing", listOf(
+                        "Retrigger: it starts again with a fresh pluck",
+                        "Legato: it rings on, no new attack (only strings that have stopped sound again)"),
+                        if (engine.strumLegato) 1 else 0) { i -> engine.strumLegato = i == 1; Studio.save(); strumSettings(c) }
+                1 -> SnesDialog.choose(a, "Strings on the strum pad", opts.map { if (it == 0) "Fit the chord (up to ${StrumPad.MAX_STRINGS})" else "$it strings" },
+                        opts.indexOf(engine.strings)) { i -> engine.strings = opts[i]; Studio.save(); strum.invalidate(); strumSettings(c) }
+            }
+        }
+    }
     private var chordCol: View? = null
     private val xyBox = SquareBox(c, XyPad(c, id) { xy, isX -> host.chooseXyTarget(xy, isX) })
     private val vu = VuMeter(c, id)

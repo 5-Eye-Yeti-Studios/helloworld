@@ -91,7 +91,6 @@ object Tuner {
         get() = prefs.getFloat("resp", 0.35f)
         set(v) = prefs.edit().putFloat("resp", v.coerceIn(0.1f, 0.8f)).apply()
 
-    private val NAMES = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 
     @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
     private class Panel(private val a: Activity) : LinearLayout(a) {
@@ -207,7 +206,7 @@ object Tuner {
                 p.color = if (ok && cents > 4f) Pal.ORANGE else 0xFF3A3442.toInt(); c.drawRect(w - Px.dp(22f), Px.dp(8f), w - Px.dp(8f), Px.dp(22f), p)
                 big.color = if (inTune) Pal.GREEN_L else Pal.CREAM
                 big.textSize = Px.dp(28f)
-                c.textCentered(if (ok) NAMES[Math.floorMod(near, 12)] + (Math.floorDiv(near, 12) - 1) else "–", w / 2f, h * 0.3f, big)
+                c.textCentered(if (ok) app.foxbox.seq.NoteNames.oct(near) else "–", w / 2f, h * 0.3f, big)
                 small.textSize = Px.dp(10f)
                 c.textCentered(if (ok) "%.1f Hz   %+d cents".format(f, cents.roundToInt()) else if (level > 0.001f) "listening…" else "play a note", w / 2f, h * 0.9f, small)
             }

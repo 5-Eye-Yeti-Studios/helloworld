@@ -129,7 +129,7 @@ class ProjectScreen(c: Context, private val onOpen: (Project) -> Unit, private v
             var name = project.name
             while (nameP.measureText(name) > w - m * 2 && name.length > 3) name = name.dropLast(2) + "…"
             c.drawText(name, m, Px.dp(54f), nameP)
-            c.drawText("${project.bpm.toInt()} BPM · ${Theory.NOTE_NAMES[project.root]} ${Theory.SCALES[project.scale].name}", m, Px.dp(70f), infoP)
+            c.drawText("${project.bpm.toInt()} BPM · ${Theory.noteName(project.root)} ${Theory.SCALES[project.scale].name}", m, Px.dp(70f), infoP)
             c.drawText("${clips.size} clips · ${project.audioClips.size} takes", m, Px.dp(84f), infoP)
             c.drawText(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(project.modified)), m, h - m, infoP)
         }

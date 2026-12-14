@@ -54,7 +54,7 @@ class NoodlerKey(c: Context, private val onTap: () -> Unit, private val onHold: 
         c.drawText("NOODLE", r.centerX(), r.centerY() + g.textSize * (if (on && note >= 0) -0.1f else 0.36f), g)
         if (on && note >= 0) {
             g.textSize = r.height() * 0.32f
-            c.drawText(Theory.NOTE_NAMES[Math.floorMod(note, 12)] + (note / 12 - 1), r.centerX(), r.bottom - 6 * d, g)
+            c.drawText(Theory.noteName(note) + (note / 12 - 1), r.centerX(), r.bottom - 6 * d, g)
         }
         if (on) postInvalidateOnAnimation()
     }

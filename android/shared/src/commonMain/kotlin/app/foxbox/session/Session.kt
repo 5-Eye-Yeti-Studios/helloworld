@@ -135,6 +135,7 @@ class Session(internal val host: SessionHost) : Transport.Listener {
         bpm = o?.optDouble("bpm", 110.0)?.toFloat() ?: 110f
         root = o?.optInt("root") ?: 0; scale = o?.optInt("scale", 1) ?: 1; seventh = o?.optBoolean("seventh") ?: false; octave = o?.optInt("octave") ?: 0
         palette = o?.optJSONObject("palette")?.let { runCatching { Chords.Palette.from(it) }.getOrNull() } ?: Chords.BUILT_IN[0].copy()
+        respell()
         metronome = o?.optBoolean("metronome", true) ?: true
         blocks.clear()
         o?.optJSONArray("blocks")?.let { b -> for (i in 0 until b.length()) b.getString(i).let { if (Blocks.type(it) != null && it !in blocks) blocks += it } }
@@ -251,8 +252,11 @@ class Session(internal val host: SessionHost) : Transport.Listener {
         Core.leaves.droneNote = 48 + root
         NoteSeq.scale = scaleObj; NoteSeq.root = root
         mx.scaleMask = scaleObj.steps.fold(0) { m, st -> m or (1 shl ((root + st) % 12)) }
+        respell()
         Core.bumble.chord(built(0).notes)
     }
+    /** One name per note on screen for this key and palette (C♯ or D♭, never both). */
+    private fun respell() = app.foxbox.seq.NoteNames.update(root, scaleObj, palette, seventh)
     fun chordCount() = Chords.SLOTS
     fun built(d: Int, slot: Chords.Slot = palette.slots[d.coerceIn(0, 6)]) = Chords.build(slot, root, base, scaleObj, seventh)
     fun chordName(d: Int) = built(d).name
@@ -272,6 +276,7 @@ class Session(internal val host: SessionHost) : Transport.Listener {
     fun usePaletteJson(text: String) { runCatching { Chords.Palette.from(host.parse(text)) }.getOrNull()?.let { usePalette(it) } }
     fun usePalette(p: Chords.Palette) {
         palette = p.copy()
+        respell()
         val si = Chords.scaleIndexOf(p)
         if (si >= 0) scale = si
         applyKey(); save(); host.changed()
@@ -280,6 +285,7 @@ class Session(internal val host: SessionHost) : Transport.Listener {
     fun paletteJson(name: String): String {
         val p = palette.copy(name.trim()); p.scale = scaleObj.name
         palette = p; save(); host.changed()
+        respell()
         return p.toJson().toString()
     }
     fun paletteNameOf(text: String): String = runCatching { host.parse(text).optString("name", "Palette") }.getOrDefault("Palette")
@@ -291,7 +297,7 @@ class Session(internal val host: SessionHost) : Transport.Listener {
     fun slotType(i: Int) = palette.slots[i].type
     fun slotVoicing(i: Int) = palette.slots[i].voicing
     fun setSlot(i: Int, degree: Int, source: String, type: String, voicing: Int) {
-        palette.slots[i] = Chords.Slot(degree.coerceIn(0, 6), source.ifEmpty { null }, type, voicing.coerceIn(0, 4)); save(); host.changed()
+        palette.slots[i] = Chords.Slot(degree.coerceIn(0, 6), source.ifEmpty { null }, type, voicing.coerceIn(0, 4)); respell(); save(); host.changed()
     }
     fun markEdited() { if (!palette.name.endsWith("(edited)")) { palette.name = palette.name + " (edited)"; save(); host.changed() } }
     /** Name, roman numeral, notes (spelled), borrowed and outside-the-scale for a slot made of these choices. */
@@ -756,6 +762,7 @@ class Session(internal val host: SessionHost) : Transport.Listener {
         val pr = FactoryPresets.forBlock(blockId).getOrNull(i) ?: return
         val e = Core.engine(blockId)
         e.p.all.values.filter { !it.id.startsWith("xy") && !it.id.startsWith("seq") && it.id != "padSeq" && it.id != "on" && it.id != "latch" && it.id != "padLatch" && it.id != "steps" && it.id != "padSteps" }.forEach { it.set(it.def) }
+        app.foxbox.audio.XyPreset.STANDARD.let { if (e.xy.canUse(it)) e.xy.apply(it) }   // melodic sounds: bend + filter pad
         pr.values.forEach { (k, v) -> e.p.all[k]?.set(v.toFloat()) }
         if (e is app.foxbox.audio.Patchable) e.routes = Array(e.routes.size) { k -> pr.cords[k]?.takeIf { e.canPlug(it) } }   // the sound's own patch cords
         if (e is app.foxbox.engines.Hollows) app.foxbox.engines.Hollows.KITS.indexOfFirst { it.first == pr.name }.takeIf { it >= 0 }?.let { e.applyKit(it) }

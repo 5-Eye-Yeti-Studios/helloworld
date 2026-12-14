@@ -88,7 +88,9 @@ object Studio : Transport.Listener, MidiInput.Sink {
     var needMic: ((() -> Unit) -> Unit)? = null
     fun listen(fn: () -> Unit) = listeners.add(fn)
     fun unlisten(fn: () -> Unit) = listeners.remove(fn)
-    fun changed() { main.post { listeners.forEach { it() } } }
+    fun changed() { main.post { respell(); listeners.forEach { it() } } }
+    /** One name per note on screen for the key and palette now in use (C♯ or D♭, never both). */
+    fun respell() = app.foxbox.seq.NoteNames.update(keyRoot, Theory.SCALES[keyScale], project.palette, project.seventh)
     /** Messages are held back until then (stopping everything from the eye says nothing). */
     @Volatile private var quietUntil = 0L
     override fun message(text: String) { if (System.currentTimeMillis() < quietUntil) return; main.post { if (System.currentTimeMillis() >= quietUntil) onMessage?.invoke(text) } }
@@ -349,8 +351,8 @@ object Studio : Transport.Listener, MidiInput.Sink {
     private const val FOLLOW_CHORD = 0x5F000000
     /** No Follow macro chosen: chords keep ringing and change with each chord you play, the same chord. */
     private val plainFollow = Macro("", Macro.Kind.FOLLOW)
-    /** The Follow in force for holding a note or chord and changing instrument. */
-    val followRule: Macro get() = project.follow?.let { id -> project.macros.firstOrNull { it.id == id } } ?: plainFollow
+    /** How [e] follows when you hold a note or chord on it and change instrument: the latest instant Follow covering it. */
+    fun ruleFor(e: Engine): Macro = project.follows.firstNotNullOfOrNull { id -> macro(id)?.takeIf { it.kind == Macro.Kind.FOLLOW && !it.queued && it.covers(e.id) } } ?: plainFollow
 
     /** A chord held by a finger (or MIDI pad) on a block. */
     private class Held(val e: Engine, val keyBase: Int, val degree: Int, val vel: Float)
@@ -481,12 +483,12 @@ object Studio : Transport.Listener, MidiInput.Sink {
 
     /** Moving to another page: what you hold keeps ringing there and follows by the Follow in force. */
     private fun leaveChords() {
-        val rule = followRule
         val left = synchronized(rings) {
             val chords = holding.values.toList(); holding.clear()
             val notes = heldNotes.toList(); heldNotes.clear()
             val blocks = LinkedHashSet<Engine>()
             for (h in chords) {
+                val rule = ruleFor(h.e)
                 if (!rule.chords) { stopKeys(h.e, h.keyBase); continue }
                 val r = rings.firstOrNull { it.e === h.e } ?: Ring(h.e, rule).also { rings += it }
                 r.rule = rule
@@ -495,7 +497,9 @@ object Studio : Transport.Listener, MidiInput.Sink {
                 r.chordKey = h.keyBase; r.degree = h.degree; r.voiced = chord(h.degree, h.e).notes.toList()
                 blocks += h.e
             }
-            if (rule.notes) for ((key, n) in notes) {
+            for ((key, n) in notes) {
+                val rule = ruleFor(n.e)
+                if (!rule.notes) continue   // (it stops when its finger lets go)
                 val r = rings.firstOrNull { it.e === n.e } ?: Ring(n.e, rule).also { rings += it }
                 r.rule = rule; r.held[key] = n.note; blocks += n.e
             }
@@ -527,8 +531,10 @@ object Studio : Transport.Listener, MidiInput.Sink {
         when (m.kind) {
             Macro.Kind.FOLLOW -> {
                 if (m.queued && m.players.isNotEmpty()) { follow(m); message("${m.kind.label} ${m.tag(project.macros)}: ${m.about()}"); return }
-                setFollow(if (project.follow == m.id) null else m)
-                message(if (project.follow == null) "Follow: chords ring on and change with yours" else "Follow ${m.tag(project.macros)}: ${m.about()}")
+                val on = m.id !in project.follows
+                setFollow(m, on)
+                message(if (on) "Follow ${m.tag(project.macros)}: ${m.about()}" else "Follow ${m.tag(project.macros)} off: " +
+                    if (project.follows.isEmpty()) "chords ring on and change with yours" else "the other Follows still hold")
             }
             Macro.Kind.DROP -> drop(m, null)
             Macro.Kind.QUEUE -> {
@@ -546,11 +552,14 @@ object Studio : Transport.Listener, MidiInput.Sink {
         }
     }
 
-    /** The Follow in force from now (null: plain), for what's ringing too. */
-    private fun setFollow(m: Macro?) {
-        project.follow = m?.id
-        val rule = followRule
-        synchronized(rings) { rings.forEach { it.rule = rule } }
+    /**
+     * Turn an instant Follow on or off, for what's ringing too. On, it replaces any other Follow covering the same
+     * instruments, so each instrument follows one way; Follows for different instruments stay on together.
+     */
+    private fun setFollow(m: Macro, on: Boolean) {
+        project.follows.remove(m.id)
+        if (on) { project.follows.removeAll { id -> macro(id)?.overlaps(m) != false }; project.follows.add(0, m.id) }
+        synchronized(rings) { rings.forEach { r -> if (!r.rule.queued || r.rule === m) r.rule = ruleFor(r.e) } }
         save(); changed()
     }
 
@@ -645,15 +654,19 @@ object Studio : Transport.Listener, MidiInput.Sink {
         project.macros += m; save(); changed(); return true
     }
     fun updateMacro(m: Macro) {
-        if (m.kind == Macro.Kind.FOLLOW && project.follow == m.id) { val rule = followRule; synchronized(rings) { rings.forEach { if (it.rule.id == m.id) it.rule = rule } } }
+        if (m.kind == Macro.Kind.FOLLOW) {
+            // now covering other instruments: it may take over from (or give way to) other Follows
+            if (m.id in project.follows) { if (m.queued) project.follows.remove(m.id) else setFollow(m, true) }
+            synchronized(rings) { rings.forEach { r -> if (!r.rule.queued || r.rule.id == m.id) r.rule = if (r.rule.queued && r.rule.id == m.id) m else ruleFor(r.e) } }
+        }
         save(); changed()
     }
     fun deleteMacro(m: Macro) {
         project.macros.remove(m)
-        if (project.follow == m.id) project.follow = null
+        project.follows.remove(m.id)
         project.macros.forEach { it.follows.remove(m.id); it.drops.remove(m.id) }
         Audio.post { t.schedule("q:" + m.id, 0.0, null); changed() }
-        synchronized(rings) { rings.forEach { if (it.rule === m) it.rule = followRule } }
+        synchronized(rings) { rings.forEach { if (it.rule === m || it.rule.id == m.id) it.rule = ruleFor(it.e) } }
         save(); changed()
     }
 

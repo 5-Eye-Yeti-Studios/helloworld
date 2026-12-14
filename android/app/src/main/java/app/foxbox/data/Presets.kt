@@ -19,10 +19,15 @@ import java.util.zip.ZipOutputStream
  */
 object Presets {
     class Preset(val name: String, val blockId: String, val params: JSONObject, val extra: JSONObject,
-                 val samples: Map<String, FloatArray> = emptyMap(), val factory: Boolean = false, val file: File? = null)
+                 val samples: Map<String, FloatArray> = emptyMap(), val factory: Boolean = false, val file: File? = null,
+                 /** A factory sound's own sample, bundled with the app (loaded when the sound is chosen). */
+                 val asset: String? = null)
 
     private lateinit var root: File
-    fun init(c: Context) { root = File(c.filesDir, "presets").apply { mkdirs() } }
+    private lateinit var ctx: Context
+    fun init(c: Context) { ctx = c.applicationContext; root = File(c.filesDir, "presets").apply { mkdirs() } }
+    /** A bundled sample (assets/samples/…), read when a factory sound that uses it is chosen. */
+    private fun bundled(path: String): FloatArray? = runCatching { ctx.assets.open(path).use { it.readBytes() } }.getOrNull()?.let { AudioFiles.readWav(it) }
     private fun dir(blockId: String) = File(root, blockId).apply { mkdirs() }
 
     fun list(blockId: String): List<Preset> =
@@ -32,7 +37,7 @@ object Presets {
     fun capture(block: Block, name: String): Preset {
         val e = block.engine
         // the arpeggiator is how you play the block, not part of its sound: presets leave it be
-        val extra = JSONObject().also { e.saveExtra(it); it.remove("arp"); it.remove("strum"); it.remove("strings"); it.remove("playOctave") }
+        val extra = JSONObject().also { e.saveExtra(it); it.remove("arp"); it.remove("strum"); it.remove("strings"); it.remove("strumLegato"); it.remove("playOctave") }
         val samples = HashMap<String, FloatArray>()
         when (e) {
             is SampleEngine -> samples["sample"] = e.sample
@@ -56,18 +61,18 @@ object Presets {
         // Only the params the preset names change (factory presets leave the XY pad and patterns alone).
         p.params.keys().forEach { k -> e.p.all[k]?.set(p.params.getDouble(k).toFloat()) }
         if (!p.factory) {
-            val arp = JSONObject().also { e.arp.save(it) }; val strum = e.strum; val strings = e.strings; val octave = e.playOctave
+            val arp = JSONObject().also { e.arp.save(it) }; val strum = e.strum; val strings = e.strings; val legato = e.strumLegato; val octave = e.playOctave
             // a Bumble sound saved before its wavetables: move it onto the new ones
             if (e is app.foxbox.engines.Bumble && p.extra.optInt("bumbleVer", 1) < 2) { e.loadExtra(p.extra); e.migrate(p.params) }
             else e.loadExtra(p.extra)
-            if (e.seq != null) { e.arp.load(arp); e.strum = strum; e.strings = strings; e.playOctave = octave }
+            if (e.seq != null) { e.arp.load(arp); e.strum = strum; e.strings = strings; e.strumLegato = legato; e.playOctave = octave }
         }
         // a factory sound plugs in its own patch cords (most start with them coiled up)
         else if (e is app.foxbox.audio.Patchable) { val a = p.extra.optJSONArray("cords"); e.routes = Array(e.routes.size) { k -> a?.optString(k)?.takeIf { it.isNotEmpty() && e.canPlug(it) } } }
         // Hollows' factory sounds are its kits: all eight instruments and their names
         if (p.factory && e is app.foxbox.engines.Hollows) app.foxbox.engines.Hollows.KITS.indexOfFirst { it.first == p.name }.takeIf { it >= 0 }?.let { e.applyKit(it) }
         when (e) {
-            is SampleEngine -> p.samples["sample"]?.let { e.setSample(it, p.name) }
+            is SampleEngine -> (p.samples["sample"] ?: p.asset?.let { bundled(it) })?.let { e.setSample(it, p.name) }
             is Pickup -> for (i in 0 until Pickup.PADS) p.samples["pad$i"]?.let { e.setPadSample(i, it, e.names[i]) }
         }
     }
@@ -185,18 +190,22 @@ object Presets {
 
     // ------------------------------------------------------------------ factory sounds
 
-    private fun f(blockId: String, name: String, vararg values: Pair<String, Double>, cords: Map<Int, String> = emptyMap()): Preset {
+    private fun f(blockId: String, name: String, vararg values: Pair<String, Double>, cords: Map<Int, String> = emptyMap(), sample: String? = null): Preset {
         val e = Audio.engine(blockId)
         val params = JSONObject().apply {
             e.p.all.values.filter { !it.id.startsWith("xy") && !it.id.startsWith("seq") && it.id != "padSeq" && it.id != "on" && it.id != "latch" && it.id != "padLatch" }.forEach { put(it.id, it.def.toDouble()) }
+            // every melodic sound starts with the standard pad: X bends pitch, Y sweeps the filter
+            app.foxbox.audio.XyPreset.STANDARD.params(e.xy)?.forEach { (k, v) -> put(k, v.toDouble()) }
             values.forEach { (k, v) -> put(k, v) }
+            // a sound without its own sample plays whatever sample is loaded: its root note stays
+            if (sample == null && values.none { it.first == "root" }) remove("root")
         }
         val extra = JSONObject().put("keep", true)
         if (cords.isNotEmpty()) extra.put("cords", org.json.JSONArray((0 until 8).map { cords[it] ?: "" }))
-        return Preset(name, blockId, params, extra, factory = true)
+        return Preset(name, blockId, params, extra, factory = true, asset = sample?.let { "samples/$blockId/$it.wav" })
     }
 
     /** The factory sounds come from the shared list, so Android and iPhone have the same ones. */
     fun factory(blockId: String): List<Preset> =
-        app.foxbox.session.FactoryPresets.forBlock(blockId).map { p -> f(blockId, p.name, *p.values.map { it.key to it.value }.toTypedArray(), cords = p.cords) }
+        app.foxbox.session.FactoryPresets.forBlock(blockId).map { p -> f(blockId, p.name, *p.values.map { it.key to it.value }.toTypedArray(), cords = p.cords, sample = p.sample) }
 }

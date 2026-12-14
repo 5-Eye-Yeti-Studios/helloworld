@@ -240,8 +240,9 @@ class Transport {
         if (chopRec != Rec.OFF) { chopRec = Rec.OFF; onChopStop?.invoke() }
         if (sampRec == Rec.RECORDING) { sampEnd = tick; sampIn?.markEnd(latencyFrames); endSamplerTake() }
         else if (sampRec == Rec.ARMED) { sampRec = Rec.OFF; listener?.onSamplerTakeEnded(-1.0, -1.0) }
-        engines.forEach { it.allOff() }
-        extraEngines().forEach { it.allOff() }
+        // every note is let go, as if its key were released: releases and tails ring out (no hard cut)
+        engines.forEach { it.releaseAll() }
+        extraEngines().forEach { it.releaseAll() }
         playing = false; rec = Rec.OFF; takes.clear(); early.clear(); earlyAt.clear(); tick = 0.0
         queued = null; queuedAt = -1.0; onSwitch = null; sceneLen = 0; sceneStart = 0.0
         changed()

@@ -3,7 +3,8 @@ package app.foxbox.session
 /** The factory sounds for each block (the same as on Android): name, then param id → value. */
 object FactoryPresets {
     /** [cords]: Gusts' and Bumble's patch cords, slot (side × 4 + source: LFO 1, LFO 2, mod envelope, amp envelope) → the setting it plugs into. */
-    class Preset(val block: String, val name: String, val values: Map<String, Double>, val cords: Map<Int, String> = emptyMap())
+    /** [sample]: a sample the sound brings with it (Reflections: assets/samples/reflections/<sample>.wav). */
+    class Preset(val block: String, val name: String, val values: Map<String, Double>, val cords: Map<Int, String> = emptyMap(), val sample: String? = null)
 
     /** Gusts settings that each side has (the right side's add "R"). */
     private val SIDED = setOf("wave1", "wave2", "oscMix", "detune", "sub", "noise", "noiseRes", "phase", "character", "grit", "glide",
@@ -218,6 +219,18 @@ object FactoryPresets {
         Preset("reflections", "Plucked Sample", mapOf("attack" to 0.001, "decay" to 0.4, "sustain" to 0.0, "release" to 0.3, "cutoff" to 2500.0, "envAmt" to 0.6, "fDecay" to 0.3, "fSustain" to 0.0)),
         Preset("reflections", "Long Reflection", mapOf("attack" to 0.001, "decay" to 0.3, "sustain" to 0.2, "release" to 6.0, "reverb" to 0.95, "cutoff" to 9000.0)),
         Preset("reflections", "Choppy", mapOf("end" to 0.25, "loop" to 1.0, "attack" to 0.001, "sustain" to 1.0, "release" to 0.05, "cutoff" to 8000.0)),
+        // Real instruments: one-shots from the Versilian Community Sample Library (CC0), each with its own root note
+        Preset("reflections", "Concert Harp", mapOf("root" to 62.0, "attack" to 0.001, "decay" to 3.0, "sustain" to 0.0, "release" to 1.2, "cutoff" to 12000.0, "reverb" to 0.3), sample = "harp"),
+        Preset("reflections", "Strumstick", mapOf("root" to 74.0, "attack" to 0.001, "decay" to 2.0, "sustain" to 0.0, "release" to 0.5, "cutoff" to 12000.0, "reverb" to 0.2), sample = "strumstick"),
+        Preset("reflections", "Vibraphone", mapOf("root" to 84.0, "attack" to 0.001, "decay" to 3.0, "sustain" to 0.0, "release" to 1.0, "cutoff" to 12000.0, "vibrato" to 0.12, "reverb" to 0.35), sample = "vibes"),
+        Preset("reflections", "Marimba", mapOf("root" to 72.0, "attack" to 0.001, "decay" to 1.5, "sustain" to 0.0, "release" to 0.4, "cutoff" to 12000.0, "reverb" to 0.25), sample = "marimba"),
+        Preset("reflections", "Glockenspiel", mapOf("root" to 84.0, "attack" to 0.001, "decay" to 3.5, "sustain" to 0.0, "release" to 1.5, "cutoff" to 14000.0, "reverb" to 0.35), sample = "glock"),
+        Preset("reflections", "Upright Piano", mapOf("root" to 72.0, "attack" to 0.001, "decay" to 4.5, "sustain" to 0.0, "release" to 0.4, "cutoff" to 12000.0, "reverb" to 0.2), sample = "piano"),
+        Preset("reflections", "Wine Glass", mapOf("root" to 82.0, "attack" to 0.15, "sustain" to 1.0, "release" to 1.5, "loop" to 1.0, "start" to 0.3, "end" to 0.85, "cutoff" to 12000.0, "reverb" to 0.5), sample = "glass"),
+        Preset("reflections", "Tubular Bells", mapOf("root" to 72.0, "attack" to 0.001, "decay" to 5.5, "sustain" to 0.0, "release" to 2.0, "cutoff" to 12000.0, "reverb" to 0.45), sample = "bells"),
+        Preset("reflections", "Ocarina", mapOf("root" to 84.0, "attack" to 0.03, "sustain" to 1.0, "release" to 0.3, "loop" to 1.0, "start" to 0.25, "end" to 0.8, "cutoff" to 12000.0, "reverb" to 0.3), sample = "ocarina"),
+        Preset("reflections", "Harpsichord", mapOf("root" to 72.0, "attack" to 0.001, "decay" to 2.8, "sustain" to 0.0, "release" to 0.25, "cutoff" to 14000.0, "reverb" to 0.2), sample = "harpsi"),
+        Preset("reflections", "Dan Tranh", mapOf("root" to 75.0, "attack" to 0.001, "decay" to 3.0, "sustain" to 0.0, "release" to 0.6, "cutoff" to 12000.0, "vibrato" to 0.1, "reverb" to 0.3), sample = "dantranh"),
         Preset("reflections", "Fog Bank", mapOf("stretch" to 1.0, "speed" to 0.3, "grain" to 0.18, "reverse" to 1.0, "loop" to 1.0, "attack" to 2.0, "sustain" to 1.0, "release" to 5.0, "cutoff" to 1200.0, "reverb" to 0.8)),
         Preset("minds", "Steady", mapOf("generative" to 0.0, "chaos" to 0.0, "glitch" to 0.0)),
         Preset("minds", "Restless", mapOf("generative" to 0.8, "chaos" to 0.5, "glitch" to 0.4, "mutate" to 0.5)),

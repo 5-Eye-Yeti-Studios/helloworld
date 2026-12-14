@@ -183,6 +183,8 @@ class Pickup : Engine("pickup", "Pickup") {
     /** Pads set to Hold stop when released; the others play out. */
     override fun noteOff(key: Int) { for (i in voices.indices) { val v = voices[i]; if (v.key == key && padHold[i].on && v.tail.active) { v.key = 0; v.tail.release(env, xy) } } }
     override fun allOff() { pending = 0; voices.forEach { it.tail.kill() } }
+    /** Hits waiting are let go; held pads release; one-shots ring out. */
+    override fun releaseAll() { pending = 0; for (i in voices.indices) { val v = voices[i]; if (padHold[i].on && v.tail.active) { v.key = 0; v.tail.release(env, xy) } } }
 
     override fun onStep(step: Long) {
         val len = length.value.toInt().coerceIn(1, STEPS)

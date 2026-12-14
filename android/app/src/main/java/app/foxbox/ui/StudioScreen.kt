@@ -215,7 +215,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
             val b = macroRow.getChildAt(i) as Btn
             val m = Studio.macro(b.tag as String) ?: continue
             when (m.kind) {
-                Macro.Kind.FOLLOW -> { b.on = Studio.project.follow == m.id; b.blink = false }
+                Macro.Kind.FOLLOW -> { b.on = m.id in Studio.project.follows; b.blink = false }
                 Macro.Kind.QUEUE -> { val w = Studio.queueArmed(m); b.on = w; b.blink = w }
                 Macro.Kind.DROP -> b.on = false
             }

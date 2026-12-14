@@ -200,6 +200,8 @@ class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
     // strum mode
     private val lastX = HashMap<Int, Float>()
     private val ringing = HashSet<Int>()
+    /** The note each ringing string is sounding. */
+    private val ringNote = IntArray(MAX_STRINGS)
     private val plucked = FloatArray(MAX_STRINGS)
     private var strumDegree: Int? = null
 
@@ -308,14 +310,31 @@ class StrumPad(c: Context, private val chords: ChordButtons) : PixelView(c) {
         return Studio.scaleNote(col + (rows - 1 - r) * cols)
     }
 
+    /**
+     * Whether a ringing string can still be heard: a sound that sustains does while it's held; one that
+     * decays to silence (no sustain) has stopped once its decay has run, so legato plucks it again then.
+     */
+    private fun stillSounding(e: app.foxbox.audio.Engine, i: Int): Boolean {
+        val sus = e.p.all["sustain"]?.value ?: 1f
+        if (sus >= 0.05f) return true
+        val ring = (e.p.all["attack"]?.value ?: 0f) + (e.p.all["decay"]?.value ?: 1f) * 0.7f
+        return System.nanoTime() / 1e9f - lastPluck[i] < ring
+    }
+    /** When each string was last actually sounded (a legato re-pluck doesn't count). */
+    private val lastPluck = FloatArray(MAX_STRINGS)
+
     private fun pluck(i: Int, note: Int, vel: Float) {
         if (i !in 0 until MAX_STRINGS) return
         val e = Studio.target
         if (stringsOn != null && stringsOn !== e) releaseStrings()
         stringsOn = e
         val key = 0x11000000 + i
-        if (i in ringing) Studio.noteOff(e, key)
-        Studio.noteOn(e, key, note, vel); ringing += i
+        if (i in ringing) {
+            // legato: a string still ringing on the same note rings on (no fresh attack); retrigger restarts it
+            if (e.strumLegato && ringNote[i] == note && stillSounding(e, i)) { plucked[i] = System.nanoTime() / 1e9f; return }
+            Studio.noteOff(e, key)
+        }
+        Studio.noteOn(e, key, note, vel); ringing += i; ringNote[i] = note; lastPluck[i] = System.nanoTime() / 1e9f
         if (i in plucked.indices) plucked[i] = System.nanoTime() / 1e9f
     }
 

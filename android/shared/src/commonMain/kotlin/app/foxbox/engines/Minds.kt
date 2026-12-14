@@ -188,6 +188,8 @@ class Minds : Engine("minds", "Minds") {
     override fun noteOn(key: Int, note: Int, vel: Float) = fire(Math.floorMod(note - 36, DRUMS.size), vel, 0f, record = false)
     override fun noteOff(key: Int) {}
     override fun allOff() { pending = 0; drums.forEach { it.active = false } }
+    /** Hits waiting are let go; hits already sounding ring out. */
+    override fun releaseAll() { pending = 0 }
 
     private fun fire(v: Int, vel: Float, pitch: Float, record: Boolean) {
         drums[v].trigger(vel, pitch)

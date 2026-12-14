@@ -72,11 +72,13 @@ abstract class Engine(val id: String, val title: String) {
     @Volatile var strum = true
     /** How many strings the strum pad has: 0 = fitted to the chord (up to 12), else 4..12. */
     @Volatile var strings = 0
+    /** Plucking a string that is still ringing: false restarts it (a fresh attack), true lets it ring on (legato). */
+    @Volatile var strumLegato = false
     /** Its octave (melodic blocks, −2..2): where its chords and note pad sit, each block its own. */
     @Volatile var playOctave = 0
 
-    open fun saveExtra(o: JSONObject) { seq?.save(o); if (seq != null) { arp.save(o); o.put("strum", strum); o.put("strings", strings); o.put("playOctave", playOctave) } }
-    open fun loadExtra(o: JSONObject?) { seq?.load(o); if (seq != null) { arp.load(o); strum = o?.optBoolean("strum", true) ?: true; strings = (o?.optInt("strings", 0) ?: 0).let { if (it in 4..12) it else 0 }; playOctave = (o?.optInt("playOctave", defaultPlayOctave) ?: defaultPlayOctave).coerceIn(-2, 2) } }
+    open fun saveExtra(o: JSONObject) { seq?.save(o); if (seq != null) { arp.save(o); o.put("strum", strum); o.put("strings", strings); o.put("strumLegato", strumLegato); o.put("playOctave", playOctave) } }
+    open fun loadExtra(o: JSONObject?) { seq?.load(o); if (seq != null) { arp.load(o); strum = o?.optBoolean("strum", true) ?: true; strings = (o?.optInt("strings", 0) ?: 0).let { if (it in 4..12) it else 0 }; strumLegato = o?.optBoolean("strumLegato", false) ?: false; playOctave = (o?.optInt("playOctave", defaultPlayOctave) ?: defaultPlayOctave).coerceIn(-2, 2) } }
 
     protected fun noted(note: Int) { noteCount++; lastNote = note }
 
