@@ -218,6 +218,8 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
                 Macro.Kind.FOLLOW -> { b.on = m.id in Studio.project.follows; b.blink = false }
                 Macro.Kind.QUEUE -> { val w = Studio.queueArmed(m); b.on = w; b.blink = w }
                 Macro.Kind.DROP -> b.on = false
+                Macro.Kind.PICKUP -> { b.on = Studio.pickedUp(m); b.blink = false }
+                Macro.Kind.MELT -> { val w = Studio.meltRunning(m); b.on = w; b.blink = w }
             }
         }
     }

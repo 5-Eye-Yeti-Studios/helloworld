@@ -8,17 +8,21 @@ import app.foxbox.data.Macro
 import app.foxbox.seq.Harmony
 
 /**
- * The Macros menus, step by step: Follow (what follows → how far / which chord → hold or move → now or queued),
+ * The Macros menus, step by step: Follow and Pick-up (what follows → how far / which chord → hold or move → roster →
+ * each instrument's style), Melt (the clip → bars → how it comes apart),
  * Drop (what it keeps) and Queue (clips → sequencers → follows → drops → a flower → when).
  */
 object MacroUi {
     /** Each kind's colours: a key gets the next one along, so two of a kind never look alike. */
     private val FACES = mapOf(
         Macro.Kind.FOLLOW to intArrayOf(Pal.AQUA_L, 0xFFA9D8F0.toInt(), Pal.GREEN_L, 0xFFC4E8D8.toInt(), 0xFF9FC4E0.toInt()),
+        Macro.Kind.PICKUP to intArrayOf(0xFFB8E0A0.toInt(), 0xFFD2EBA8.toInt(), 0xFFA6D6B4.toInt(), 0xFFC9E6C0.toInt(), 0xFFDDEFB0.toInt()),
+        Macro.Kind.MELT to intArrayOf(0xFFF0B8A8.toInt(), 0xFFF5C9B0.toInt(), 0xFFE8A8B8.toInt(), 0xFFF2D0C0.toInt(), 0xFFEEB0A0.toInt()),
         Macro.Kind.DROP to intArrayOf(Pal.SUN, Pal.ORANGE_L, Pal.HONEY, 0xFFF2CFA0.toInt(), Pal.ROSE),
         Macro.Kind.QUEUE to intArrayOf(0xFFC9B6EC.toInt(), 0xFFE6B3D6.toInt(), 0xFFB7BEF0.toInt(), 0xFFD9C9F2.toInt(), 0xFFEFB8C8.toInt()),
     )
-    private val LIT = mapOf(Macro.Kind.FOLLOW to Pal.AQUA_D, Macro.Kind.DROP to Pal.ORANGE_D, Macro.Kind.QUEUE to Snes.PURPLE_D)
+    private val LIT = mapOf(Macro.Kind.FOLLOW to Pal.AQUA_D, Macro.Kind.PICKUP to Pal.GREEN_D, Macro.Kind.DROP to Pal.ORANGE_D,
+        Macro.Kind.QUEUE to Snes.PURPLE_D, Macro.Kind.MELT to Pal.ROSE)
 
     fun face(m: Macro, all: List<Macro>): Int {
         val k = all.filter { it.kind == m.kind }.indexOf(m).coerceAtLeast(0)
@@ -35,14 +39,16 @@ object MacroUi {
     fun open(a: Activity) {
         val d = SnesDialog(a, "Macros (${macros.size} of ${Macro.MAX})")
         d.message(
-            if (macros.isEmpty()) "One-press performance moves for this project, on the top bar. Follow sets how instruments you leave ringing go along with the one you play. Drop stops everything but the open instrument (and what you keep). Queue waits for the bar, then launches clips and sequencers, fires Follows and Drops and changes a flower."
+            if (macros.isEmpty()) "One-press performance moves for this project, on the top bar. Follow: switch it on, then hold notes or a chord on an instrument and change instrument, and it joins in following you. Pick-up: its whole roster starts following you at once. Drop stops everything but the open instrument (and what you keep). Queue waits for the bar, then launches clips and sequencers, switches Follows and Pick-ups on, fires Drops and changes a flower. Melt (experimental) melts the clip playing on an instrument into another."
             else "Tap a macro to change it. On the top bar: tap to fire, hold to change."
         )
         macros.forEachIndexed { i, m -> d.item("${label(m, macros)}: ${m.about()}", Snes.accent(i)) { edit(a, m) } }
         if (macros.size < Macro.MAX) {
             d.item("+ New Follow", Snes.GREEN) { follow(a, Macro(kind = Macro.Kind.FOLLOW), true) }
+            d.item("+ New Pick-up", Snes.GREEN) { follow(a, Macro(kind = Macro.Kind.PICKUP), true) }
             d.item("+ New Drop", Snes.YELLOW) { drop(a, Macro(kind = Macro.Kind.DROP), true) }
             d.item("+ New Queue", Snes.PURPLE) { queue(a, Macro(kind = Macro.Kind.QUEUE), true) }
+            d.item("+ New Melt (experimental)", Snes.RED) { melt(a, Macro(kind = Macro.Kind.MELT), true) }
         }
         d.key("Close", Snes.RED, then = null).show()
     }
@@ -53,7 +59,10 @@ object MacroUi {
         d.item("Set it up again…", Snes.GREEN) {
             // (set up on a copy: backing out part-way leaves the macro as it was)
             val c = Macro.fromJson(m.toJson()) ?: return@item
-            when (c.kind) { Macro.Kind.FOLLOW -> follow(a, c, false); Macro.Kind.DROP -> drop(a, c, false); Macro.Kind.QUEUE -> queue(a, c, false) }
+            when (c.kind) {
+                Macro.Kind.FOLLOW, Macro.Kind.PICKUP -> follow(a, c, false); Macro.Kind.DROP -> drop(a, c, false)
+                Macro.Kind.QUEUE -> queue(a, c, false); Macro.Kind.MELT -> melt(a, c, false)
+            }
         }
         d.item("Name it…", Snes.YELLOW) {
             SnesDialog.text(a, "A short name (up to 5 letters)", m.name) { s ->
@@ -86,7 +95,7 @@ object MacroUi {
     // ------------------------------------------------------------------ Follow
 
     private fun follow(a: Activity, m: Macro, new: Boolean) {
-        SnesDialog.choose(a, "Follow: what goes along with you?", listOf(
+        SnesDialog.choose(a, "${m.kind.label}: what goes along with you?", listOf(
             "Notes: a note answers each note you play",
             "Chords: a chord answers each chord you play",
             "Both: notes and chords",
@@ -128,24 +137,80 @@ object MacroUi {
     private fun motion(a: Activity, m: Macro, new: Boolean) {
         val ms = Macro.Motion.values()
         SnesDialog.choose(a, "Hold last, or harmony?", ms.map { "${it.label}: ${it.about}" }, m.motion.ordinal) { i ->
-            m.motion = ms[i]; timing(a, m, new)
+            m.motion = ms[i]; roster(a, m, new)
         }
     }
 
-    private fun timing(a: Activity, m: Macro, new: Boolean) {
-        SnesDialog.choose(a, "Now, or queued?", listOf(
-            "Instant: tap it, then hold notes or a chord and change instrument",
-            "Queued: chosen instruments start following when a Queue fires",
-        ), if (m.queued) 1 else 0) { i ->
-            m.queued = i == 1
-            val blocks = Audio.active.filter { Blocks.get(it.id)?.melodic == true }
-            pickMany(a, "Which instruments follow?", if (m.queued) "They follow whichever instrument you're playing when the Queue fires."
-                    else "Which instruments follow this way when you leave them ringing. Choose none for every instrument. Tap other Follows for other instruments, so each can follow its own way.",
-                blocks.map { it.title }, blocks.indices.filter { blocks[it].id in m.players }.toSet()) { set ->
-                m.players.clear(); m.players += set.sorted().map { blocks[it].id }
-                finish(m, new)
+    /** The roster: which instruments follow (a Follow may leave it empty for any instrument; a Pick-up needs some). */
+    private fun roster(a: Activity, m: Macro, new: Boolean) {
+        val blocks = Audio.active.filter { Blocks.get(it.id)?.melodic == true }
+        val pick = m.kind == Macro.Kind.PICKUP
+        pickMany(a, if (pick) "Pick-up: its roster" else "Follow: who can join?",
+            if (pick) "Pressing the Pick-up makes all of these follow the instrument you're playing, from your next note or chord (nothing sounds on the press). Press again to let them go."
+            else "While this Follow is on, an instrument you hold and leave joins it. Choose none for any instrument. Different Follows for different instruments can be on together.",
+            blocks.map { it.title }, blocks.indices.filter { blocks[it].id in m.players }.toSet()) { set ->
+            if (pick && set.isEmpty()) { Studio.message("A Pick-up needs at least one instrument"); roster(a, m, new); return@pickMany }
+            m.players.clear(); m.players += set.sorted().map { blocks[it].id }
+            m.styles.keys.retainAll((m.players + "*").toSet())
+            style(a, m, new, m.players.ifEmpty { listOf("*") }, 0)
+        }
+    }
+
+    /** Each roster instrument's own way of following: notes (staccato, mirror, drone), chords (first only, every strike), strum. */
+    private fun style(a: Activity, m: Macro, new: Boolean, ids: List<String>, i: Int) {
+        if (i >= ids.size) { finish(m, new); return }
+        val id = ids[i]
+        val st = m.styles.getOrPut(id) { Macro.Style() }
+        val name = if (id == "*") "every instrument" else Audio.active.firstOrNull { it.id == id }?.title ?: id
+        val d = SnesDialog(a, "How $name follows (${i + 1} of ${ids.size})")
+        val again = { style(a, m, new, ids, i) }
+        d.message(listOfNotNull("Notes: pick one. Strum off: it ignores the strum pad.".takeIf { m.notes }, "Chords: pick one.".takeIf { m.chords }).joinToString(" "))
+        if (m.notes) {
+            Macro.NoteStyle.values().forEachIndexed { k, ns -> d.item("Notes · ${ns.label}: ${ns.about}", Snes.accent(k), st.note == ns) { st.note = ns; again() } }
+            d.item("Strum off: it doesn't answer the strum pad", Snes.YELLOW, st.strumOff) { st.strumOff = !st.strumOff; again() }
+        }
+        if (m.chords) Macro.ChordStyle.values().forEachIndexed { k, cs -> d.item("Chords · ${cs.label}: ${cs.about}", Snes.accent(k + 3), st.chord == cs) { st.chord = cs; again() } }
+        d.key("Cancel", Snes.RED, then = null)
+        d.key(if (i == ids.size - 1) "Done" else "Next ▶", Snes.GREEN) { style(a, m, new, ids, i + 1) }
+        d.show()
+    }
+
+    // ------------------------------------------------------------------ Melt
+
+    /** Melt: which clip the playing one becomes, over how many bars, and how it comes apart on the way. */
+    private fun melt(a: Activity, m: Macro, new: Boolean) {
+        val clips = Studio.project.clips.filter { !it.jam && !it.arr }
+        if (clips.isEmpty()) { Studio.message("Melt needs a clip to melt into: record one first"); return }
+        SnesDialog.choose(a, "Melt: into which clip?", clips.map { "${it.name} (${Audio.engine(it.engine).title})" }, clips.indexOfFirst { it.id == m.target }) { i ->
+            m.target = clips[i].id
+            val opts = listOf(1, 2, 4, 8, 16)
+            SnesDialog.choose(a, "Melt: over how many bars?", opts.map { "$it bar${if (it == 1) "" else "s"}" }, opts.indexOf(m.bars)) { j ->
+                m.bars = opts[j]; meltKnobs(a, m, new)
             }
         }
+    }
+
+    private fun meltKnobs(a: Activity, m: Macro, new: Boolean) {
+        val ps = app.foxbox.audio.Params()
+        val knobs = app.foxbox.seq.Melt.CONTROLS.map { c -> ps.num(c.id, c.name, 0f, 1f, m.melt[c.id] ?: c.def, app.foxbox.audio.Fmt.PCT) }
+        val d = SnesDialog(a, "Melt: how it comes apart")
+        d.message("At the next bar, the clip playing on that instrument melts into the one you chose, through ${m.bars} bar${if (m.bars == 1) "" else "s"} of made-up notes: it starts like the old clip, comes apart in the middle and settles into the new one, kept in key. Each knob is a way of coming apart: " +
+            app.foxbox.seq.Melt.CONTROLS.joinToString("; ") { "${it.name}: ${it.about}" } + ".")
+        val grid = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        knobs.chunked(4).forEachIndexed { row, ks ->
+            grid.addView(android.widget.LinearLayout(a).apply {
+                gravity = android.view.Gravity.CENTER_HORIZONTAL
+                ks.forEachIndexed { k, p -> addView(Knob(a, p, Snes.accent(row * 4 + k))) }
+            })
+        }
+        d.view(grid)
+        d.key("Cancel", Snes.RED, then = null)
+        d.key("Shake up", Snes.PURPLE) {
+            knobs.forEach { m.melt[it.id] = if (Math.random() < 0.45) (Math.random() * 0.9).toFloat() else 0f }
+            meltKnobs(a, m, new)
+        }
+        d.key("Done", Snes.GREEN) { knobs.forEach { m.melt[it.id] = it.value }; finish(m, new) }
+        d.show()
     }
 
     // ------------------------------------------------------------------ Drop
@@ -178,8 +243,8 @@ object MacroUi {
             val seqs = Audio.active.filter { it.seqSwitch != null }
             pickMany(a, "Queue: sequencers to start", "Step 2 of 6.", seqs.map { it.title }, seqs.indices.filter { seqs[it].id in m.seqs }.toSet()) { s ->
                 m.seqs.clear(); m.seqs += s.sorted().map { seqs[it].id }
-                val follows = macros.filter { it.kind == Macro.Kind.FOLLOW }
-                pickMany(a, "Queue: follows", "Step 3 of 6. Follows are queued only from here.",
+                val follows = macros.filter { it.kind == Macro.Kind.FOLLOW || it.kind == Macro.Kind.PICKUP }
+                pickMany(a, "Queue: follows and pick-ups", "Step 3 of 6. On the bar, these Follows switch on and these Pick-ups take up their rosters.",
                     follows.map { "${label(it, macros)}: ${it.about()}" }, follows.indices.filter { follows[it].id in m.follows }.toSet()) { f ->
                     m.follows.clear(); m.follows += f.sorted().map { follows[it].id }
                     val drops = macros.filter { it.kind == Macro.Kind.DROP }

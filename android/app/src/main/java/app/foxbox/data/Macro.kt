@@ -8,12 +8,29 @@ import org.json.JSONObject
  * A project's performance macro, one press on the top bar (up to [MAX] per project, saved in its project file):
  *  - **Follow** sets how the instruments you leave ringing go along with the one you play (a state);
  *  - **Drop** stops everything but the open instrument and the clips and sequencers it spares (an action);
+ *  - **Pick-up** is a Follow whose roster all start following at once when it's pressed (none sound till you play);
  *  - **Queue** waits for the next bar, or for the longest clip to come round, then launches clips, starts
- *    sequencers, fires Follows and Drops and changes a flower (a scheduled event). Follows and Drops are only
- *    queued from a Queue.
+ *    sequencers, fires Follows, Pick-ups and Drops and changes a flower (a scheduled event). Timing lives only here;
+ *  - **Melt** (experimental) melts the clip playing on an instrument into another over some bars.
  */
 class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name: String = "") {
-    enum class Kind(val label: String) { FOLLOW("Follow"), DROP("Drop"), QUEUE("Queue") }
+    enum class Kind(val label: String) { FOLLOW("Follow"), PICKUP("Pick-up"), DROP("Drop"), QUEUE("Queue"), MELT("Melt") }
+    /** How a follower answers your notes. */
+    enum class NoteStyle(val label: String, val about: String) {
+        MIRROR("Mirror", "plays while you hold your note, and lets go with you"),
+        STACCATO("Staccato", "a quick strike on and off for each note"),
+        DRONE("Drone", "its note rings on until you play another (or it's dropped)"),
+    }
+    /** How a follower answers your chord buttons. */
+    enum class ChordStyle(val label: String, val about: String) {
+        FIRST("First only", "plays when a chord first comes, then rings until it changes"),
+        EVERY("Every strike", "plays again on every press of a chord button"),
+    }
+    /** One instrument's way of following. */
+    class Style(var note: NoteStyle = NoteStyle.MIRROR, var chord: ChordStyle = ChordStyle.FIRST, var strumOff: Boolean = false) {
+        fun toJson() = JSONObject().put("note", note.name).put("chord", chord.name).put("strumOff", strumOff)
+        val about get() = "${note.label}, ${chord.label.lowercase()}" + if (strumOff) ", strum off" else ""
+    }
     /** What the followers follow. */
     enum class What(val label: String) { NOTES("Notes"), CHORDS("Chords"), BOTH("Notes & chords") }
     /** Hold last: the follower keeps what it had ringing. Harmony: it moves with every new note or chord. Answer: it stops when you answer. */
@@ -35,15 +52,22 @@ class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name:
     var profile = Harmony.Profile.SAME
     var motion = Motion.HARMONY
     /**
-     * Queued: used from a Queue, when these instruments ([players]) start following at the bar.
-     * Instant: the way [players] follow when you leave them ringing (none chosen: every instrument).
+     * The roster. Follow: the instruments that join when you leave them ringing (none chosen: any instrument).
+     * Pick-up: the instruments that all start following when it's pressed.
      */
-    var queued = false
     val players = mutableListOf<String>()
-    /** Whether this Follow is the way instrument [id] follows (an instant one with no instruments chosen covers all). */
-    fun covers(id: String) = id in players || (!queued && players.isEmpty())
-    /** Two instant Follows that would both decide how some instrument follows. */
+    /** Each roster instrument's own way of following (by block id; "*": any instrument; missing: mirror, first only). */
+    val styles = HashMap<String, Style>()
+    fun styleFor(id: String) = styles[id] ?: styles["*"] ?: Style()
+    /** Whether this Follow decides how instrument [id] follows (a Follow with no instruments chosen covers all). */
+    fun covers(id: String) = id in players || (kind == Kind.FOLLOW && players.isEmpty())
+    /** Two Follows that would both decide how some instrument follows. */
     fun overlaps(o: Macro) = players.isEmpty() || o.players.isEmpty() || players.any { it in o.players }
+
+    // Melt: the clip the playing one melts into, over how many bars, and its twelve controls (0..1)
+    var target: String? = null
+    var bars = 2
+    val melt = HashMap<String, Float>()
 
     // Drop: what keeps playing besides the open instrument
     val keepClips = mutableListOf<String>()
@@ -73,8 +97,10 @@ class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name:
             if (chords) append(", chords: ${profile.label.lowercase()}")
             append(", ${motion.label.lowercase()}")
             if (players.isNotEmpty()) append(", for ${players.size} instrument${if (players.size == 1) "" else "s"}")
-            else if (!queued) append(", for every instrument")
+            else append(", for any instrument")
         }
+        Kind.PICKUP -> "Picks up ${players.size} instrument${if (players.size == 1) "" else "s"}: " + what.label.lowercase() + ", ${motion.label.lowercase()}"
+        Kind.MELT -> "Melts into a clip over $bars bar${if (bars == 1) "" else "s"}" + (melt.filter { it.value > 0.05f }.keys.take(3).joinToString(", ").let { if (it.isEmpty()) "" else ": $it" })
         Kind.DROP -> "Stops all but the open instrument" + if (keepClips.size + keepSeqs.size > 0) " and ${keepClips.size + keepSeqs.size} kept" else ""
         Kind.QUEUE -> listOfNotNull(
             "${clips.size} clip${if (clips.size == 1) "" else "s"}".takeIf { clips.isNotEmpty() },
@@ -88,9 +114,14 @@ class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name:
     fun toJson() = JSONObject().apply {
         put("id", id); put("kind", kind.name); put("name", name)
         when (kind) {
-            Kind.FOLLOW -> {
+            Kind.FOLLOW, Kind.PICKUP -> {
                 put("what", what.name); put("steps", steps); put("chromatic", chromatic); put("profile", profile.name)
-                put("motion", motion.name); put("queued", queued); put("players", JSONArray(players))
+                put("motion", motion.name); put("players", JSONArray(players))
+                put("styles", JSONObject().apply { styles.forEach { (k, v) -> put(k, v.toJson()) } })
+            }
+            Kind.MELT -> {
+                target?.let { put("target", it) }; put("bars", bars)
+                put("melt", JSONObject().apply { melt.forEach { (k, v) -> put(k, v.toDouble()) } })
             }
             Kind.DROP -> { put("keepClips", JSONArray(keepClips)); put("keepSeqs", JSONArray(keepSeqs)) }
             Kind.QUEUE -> {
@@ -105,11 +136,17 @@ class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name:
         private inline fun <reified E : Enum<E>> enumOf(s: String?, d: E): E = enumValues<E>().firstOrNull { it.name == s } ?: d
         private fun strings(o: JSONObject, k: String, into: MutableList<String>) { o.optJSONArray(k)?.let { a -> for (i in 0 until a.length()) into += a.getString(i) } }
         fun fromJson(o: JSONObject): Macro? {
-            val kind = Kind.values().firstOrNull { it.name == o.optString("kind") } ?: return null
+            var kind = Kind.values().firstOrNull { it.name == o.optString("kind") } ?: return null
+            // (older projects: a queued Follow is a Pick-up now)
+            if (kind == Kind.FOLLOW && o.optBoolean("queued")) kind = Kind.PICKUP
             return Macro(o.optString("id").ifEmpty { app.foxbox.audio.newId() }, kind, o.optString("name")).apply {
                 what = enumOf(o.optString("what"), What.CHORDS); steps = o.optInt("steps", 2).coerceIn(-7, 7)
                 chromatic = o.optBoolean("chromatic"); profile = enumOf(o.optString("profile"), Harmony.Profile.SAME)
-                motion = enumOf(o.optString("motion"), Motion.HARMONY); queued = o.optBoolean("queued")
+                motion = enumOf(o.optString("motion"), Motion.HARMONY)
+                o.optJSONObject("styles")?.let { st -> st.keys().forEach { k -> st.optJSONObject(k)?.let { j ->
+                    styles[k] = Style(enumOf(j.optString("note"), NoteStyle.MIRROR), enumOf(j.optString("chord"), ChordStyle.FIRST), j.optBoolean("strumOff")) } } }
+                target = o.optString("target").ifEmpty { null }; bars = o.optInt("bars", 2).coerceIn(1, 16)
+                o.optJSONObject("melt")?.let { mo -> mo.keys().forEach { k -> melt[k] = mo.optDouble(k, 0.0).toFloat().coerceIn(0f, 1f) } }
                 strings(o, "players", players); strings(o, "keepClips", keepClips); strings(o, "keepSeqs", keepSeqs)
                 strings(o, "clips", clips); strings(o, "seqs", seqs); strings(o, "follows", follows); strings(o, "drops", drops)
                 flower = o.optString("flower").ifEmpty { null }; flowerTo = enumOf(o.optString("flowerTo"), FlowerTo.NONE)

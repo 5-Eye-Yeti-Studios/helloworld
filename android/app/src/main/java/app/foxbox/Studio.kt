@@ -33,6 +33,7 @@ import app.foxbox.seq.Harmony
 import app.foxbox.seq.Theory
 import app.foxbox.seq.NoteNames
 import app.foxbox.seq.Ticks
+import app.foxbox.seq.Melt
 import app.foxbox.seq.Transport
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -350,10 +351,18 @@ object Studio : Transport.Listener, MidiInput.Sink {
     private const val FOLLOW_BIT = 0x40000000
     /** Where a follower that rang no chord of its own plays the chords it follows. */
     private const val FOLLOW_CHORD = 0x5F000000
-    /** No Follow macro chosen: chords keep ringing and change with each chord you play, the same chord. */
-    private val plainFollow = Macro("", Macro.Kind.FOLLOW)
-    /** How [e] follows when you hold a note or chord on it and change instrument: the latest instant Follow covering it. */
-    fun ruleFor(e: Engine): Macro = project.follows.firstNotNullOfOrNull { id -> macro(id)?.takeIf { it.kind == Macro.Kind.FOLLOW && !it.queued && it.covers(e.id) } } ?: plainFollow
+    /** A staccato follower's notes: each strike a key of its own. */
+    private const val STACCATO_KEYS = FOLLOW_BIT or 0x08000000
+    /** A droning follower's one note. */
+    private const val DRONE_KEY = FOLLOW_BIT or 0x07000000
+    /** The strum pad's strings (see the play surface). */
+    private val STRUM_KEYS = 0x11000000 until 0x12000000
+    private var staccato = 0
+    /**
+     * How [e] follows when you hold a note or chord on it and change instrument: the latest Follow switched on that
+     * covers it. None: it doesn't follow, what you held just rings until its finger lets go.
+     */
+    fun ruleFor(e: Engine): Macro? = project.follows.firstNotNullOfOrNull { id -> macro(id)?.takeIf { it.kind == Macro.Kind.FOLLOW && it.covers(e.id) } }
 
     /** A chord held by a finger (or MIDI pad) on a block. */
     private class Held(val e: Engine, val keyBase: Int, val degree: Int, val vel: Float)
@@ -364,6 +373,8 @@ object Studio : Transport.Listener, MidiInput.Sink {
      * Follow told to follow). It answers what you play on the others by its [rule].
      */
     class Ring(val e: Engine, var rule: Macro) {
+        /** This instrument's own way of following (from its rule's roster). */
+        val style get() = rule.styleFor(e.id)
         /** The chord it is sounding: on keys [chordKey]+i (−1: none). */
         var chordKey = -1; var degree = -1; var voiced: List<Int> = emptyList()
         /** Notes held over from when you left it, by key. */
@@ -376,6 +387,8 @@ object Studio : Transport.Listener, MidiInput.Sink {
     private val holding = HashMap<Int, Held>()
     private val heldNotes = HashMap<Int, HeldNote>()
     private val rings = ArrayList<Ring>()
+    /** Chords you held and moved away from with no Follow taking them: they ring until their own finger lets go. */
+    private val linger = ArrayList<Held>()
     /** The blocks following now (UI). */
     val followers: List<Engine> get() = synchronized(rings) { rings.map { it.e } }
 
@@ -406,10 +419,11 @@ object Studio : Transport.Listener, MidiInput.Sink {
         r.chordKey = -1; r.degree = -1; r.held.clear(); r.following.clear()
     }
     /** A follower takes up chord [degree] the way its rule says (guarded by [rings]). */
-    private fun followChord(r: Ring, degree: Int, vel: Float) {
+    private fun followChord(r: Ring, degree: Int, vel: Float, every: Boolean = false) {
         // the chord's root lives in the follower's own octave
         val v = Harmony.voice(r.rule.profile, degree, baseOf(r.e) + project.root) { chord(it, r.e).notes.toList() }
-        if (r.chordKey >= 0 && v == r.voiced) return
+        // first only: the same chord again changes nothing; every strike: it plays again
+        if (r.chordKey >= 0 && v == r.voiced && !every) return
         if (r.chordKey >= 0) stopKeys(r.e, r.chordKey) else r.chordKey = FOLLOW_CHORD
         // a chord replaces the note it held
         r.held.keys.forEach { silence(r.e, it) }; r.held.clear()
@@ -427,6 +441,8 @@ object Studio : Transport.Listener, MidiInput.Sink {
                 r.e === e -> { hush(r); iter.remove(); gone = true }
                 r.rule.motion == Macro.Motion.ANSWER -> if (r.sounding) { hush(r); iter.remove(); gone = true }
                 r.rule.motion == Macro.Motion.HARMONY -> each(r)
+                // hold last: it keeps what it has (a picked-up instrument with nothing yet catches the first thing you play)
+                !r.sounding -> each(r)
                 else -> {}
             }
         }
@@ -440,14 +456,23 @@ object Studio : Transport.Listener, MidiInput.Sink {
                 heldNotes[key] = HeldNote(e, note, vel)
                 if (rings.isEmpty()) false else answer(e) { r ->
                     if (!r.rule.notes) return@answer
+                    val st = r.style
+                    if (st.strumOff && key in STRUM_KEYS) return@answer
                     // the note it held moves to follow yours
                     r.held.keys.forEach { silence(r.e, it) }; r.held.clear()
                     r.following.remove(key)?.let { silence(r.e, it) }
-                    val fk = key xor FOLLOW_BIT
-                    r.following[key] = fk
                     // (in the follower's octave)
-                    val n = Harmony.step(note, r.rule.steps, Audio.scaleMask, r.rule.chromatic) + 12 * (r.e.playOctave - e.playOctave)
-                    sound(r.e, fk, n.coerceIn(0, 127), vel)
+                    val n = (Harmony.step(note, r.rule.steps, Audio.scaleMask, r.rule.chromatic) + 12 * (r.e.playOctave - e.playOctave)).coerceIn(0, 127)
+                    when (st.note) {
+                        Macro.NoteStyle.MIRROR -> { val fk = key xor FOLLOW_BIT; r.following[key] = fk; sound(r.e, fk, n, vel) }
+                        // a quick strike: on, and off a short sixteenth later
+                        Macro.NoteStyle.STACCATO -> {
+                            val fk = STACCATO_KEYS or (staccato++ and 0xFFFF); val fe = r.e
+                            sound(fe, fk, n, vel); main.postDelayed({ silence(fe, fk) }, (9000f / project.bpm.coerceAtLeast(30f)).toLong().coerceIn(40, 250))
+                        }
+                        // rings on until the next note (held, so letting go of yours doesn't stop it)
+                        Macro.NoteStyle.DRONE -> { r.held[DRONE_KEY] = n; sound(r.e, DRONE_KEY, n, vel) }
+                    }
                 }
             }
             if (gone) changed()
@@ -473,16 +498,30 @@ object Studio : Transport.Listener, MidiInput.Sink {
         val e = target
         val gone = synchronized(rings) {
             holding.remove(keyBase)?.let { stopKeys(it.e, it.keyBase) }
-            val g = answer(e) { r -> if (r.rule.chords) followChord(r, degree, vel) }
+            // the same chord pressed again on an instrument where it still rings from before: the new press takes it over
+            linger.removeAll { it.e === e && it.keyBase == keyBase }
+            val g = answer(e) { r -> if (r.rule.chords) followChord(r, degree, vel, r.style.chord == Macro.ChordStyle.EVERY) }
             playChord(e, chord(degree, e).notes.toList(), keyBase, vel)
             holding[keyBase] = Held(e, keyBase, degree, vel)
             g
         }
         if (gone) changed()
     }
-    fun chordOff(keyBase: Int) { synchronized(rings) { holding.remove(keyBase) }?.let { stopKeys(it.e, it.keyBase) } }
+    /**
+     * A chord button let go. [e]: the instrument it was pressed on (a page left behind still hears its finger lift,
+     * and the same button on the new page uses the same keys), null for any.
+     */
+    fun chordOff(keyBase: Int, e: Engine? = null) {
+        synchronized(rings) {
+            holding[keyBase]?.takeIf { e == null || it.e === e }?.let { holding.remove(keyBase) }
+                ?: linger.firstOrNull { it.keyBase == keyBase && (e == null || it.e === e) }?.also { linger.remove(it) }
+        }?.let { stopKeys(it.e, it.keyBase) }
+    }
 
-    /** Moving to another page: what you hold keeps ringing there and follows by the Follow in force. */
+    /**
+     * Moving to another page: what you hold keeps ringing. With a Follow on for that instrument it joins the Follow
+     * and follows what you play next; with none it just rings until its finger lets go, and leaves the new instrument be.
+     */
     private fun leaveChords() {
         val left = synchronized(rings) {
             val chords = holding.values.toList(); holding.clear()
@@ -490,7 +529,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
             val blocks = LinkedHashSet<Engine>()
             for (h in chords) {
                 val rule = ruleFor(h.e)
-                if (!rule.chords) { stopKeys(h.e, h.keyBase); continue }
+                if (rule == null || !rule.chords) { linger += h; continue }
                 val r = rings.firstOrNull { it.e === h.e } ?: Ring(h.e, rule).also { rings += it }
                 r.rule = rule
                 // (two chords held on one block: the last one rings)
@@ -500,7 +539,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
             }
             for ((key, n) in notes) {
                 val rule = ruleFor(n.e)
-                if (!rule.notes) continue   // (it stops when its finger lets go)
+                if (rule == null || !rule.notes) continue   // (it stops when its finger lets go)
                 val r = rings.firstOrNull { it.e === n.e } ?: Ring(n.e, rule).also { rings += it }
                 r.rule = rule; r.held[key] = n.note; blocks += n.e
             }
@@ -508,18 +547,21 @@ object Studio : Transport.Listener, MidiInput.Sink {
         }
         if (left.isNotEmpty() && !toldRing) {
             toldRing = true
-            message("${left.first().title} keeps ringing and follows you. Macros: choose how it follows, or drop it")
+            message("${left.first().title} joins the Follow: it answers what you play next. A Drop lets it go")
         }
         if (left.isNotEmpty()) changed()
     }
     private var toldRing = false
 
     /** Another project (or an undo): nothing held or following carries over (■ silences the blocks). */
-    private fun forgetFollowers() { synchronized(rings) { holding.clear(); heldNotes.clear(); rings.clear() } }
+    private fun forgetFollowers() { synchronized(rings) { holding.clear(); heldNotes.clear(); rings.clear(); linger.clear() } }
 
     /** Let every follower go (their tails ring out). */
     private fun dropFollowers(keep: Engine?) {
-        synchronized(rings) { val it = rings.iterator(); while (it.hasNext()) { val r = it.next(); if (r.e !== keep) { hush(r); it.remove() } } }
+        synchronized(rings) {
+            val it = rings.iterator(); while (it.hasNext()) { val r = it.next(); if (r.e !== keep) { hush(r); it.remove() } }
+            linger.removeAll { h -> (h.e !== keep).also { gone -> if (gone) stopKeys(h.e, h.keyBase) } }
+        }
     }
 
     // ------------------------------------------------------------------ macros
@@ -527,16 +569,23 @@ object Studio : Transport.Listener, MidiInput.Sink {
     fun macro(id: String) = project.macros.firstOrNull { it.id == id }
     fun queueArmed(m: Macro) = "q:" + m.id in t.waiting
 
-    /** A macro key pressed: a Follow takes over (again: back to plain), a Drop drops, a Queue arms (again: cancels). */
+    /** Whether a Pick-up has instruments following now (its key lights). */
+    fun pickedUp(m: Macro) = synchronized(rings) { rings.any { it.rule.id == m.id } }
+    fun meltRunning(m: Macro) = "mlt:" + m.id in t.waiting
+
+    /**
+     * A macro key pressed. Nothing sounds on a press: a Follow switches on (again: off), a Pick-up enrolls its roster
+     * (again: lets them go), a Drop drops, a Queue arms (again: cancels), a Melt starts melting at the next bar.
+     */
     fun fireMacro(m: Macro) {
         when (m.kind) {
             Macro.Kind.FOLLOW -> {
-                if (m.queued && m.players.isNotEmpty()) { follow(m); message("${m.kind.label} ${m.tag(project.macros)}: ${m.about()}"); return }
                 val on = m.id !in project.follows
                 setFollow(m, on)
-                message(if (on) "Follow ${m.tag(project.macros)}: ${m.about()}" else "Follow ${m.tag(project.macros)} off: " +
-                    if (project.follows.isEmpty()) "chords ring on and change with yours" else "the other Follows still hold")
+                message(if (on) "Follow ${m.tag(project.macros)} on: hold a note or chord and change instrument, and it joins" else "Follow ${m.tag(project.macros)} off: its followers let go")
             }
+            Macro.Kind.PICKUP -> if (pickedUp(m)) { letGo(m); message("Pick-up ${m.tag(project.macros)}: let go") } else pickUp(m, true)
+            Macro.Kind.MELT -> melt(m)
             Macro.Kind.DROP -> drop(m, null)
             Macro.Kind.QUEUE -> {
                 val name = "q:" + m.id
@@ -554,29 +603,81 @@ object Studio : Transport.Listener, MidiInput.Sink {
     }
 
     /**
-     * Turn an instant Follow on or off, for what's ringing too. On, it replaces any other Follow covering the same
-     * instruments, so each instrument follows one way; Follows for different instruments stay on together.
+     * Turn a Follow on or off. On, nothing sounds: instruments join when you hold them and change instrument. It
+     * replaces any other Follow covering the same instruments, so each instrument follows one way; Follows for
+     * different instruments stay on together. Off, its followers let go (or move to a Follow still on for them).
      */
     private fun setFollow(m: Macro, on: Boolean) {
         project.follows.remove(m.id)
         if (on) { project.follows.removeAll { id -> macro(id)?.overlaps(m) != false }; project.follows.add(0, m.id) }
-        synchronized(rings) { rings.forEach { r -> if (!r.rule.queued || r.rule === m) r.rule = ruleFor(r.e) } }
+        synchronized(rings) {
+            val it = rings.iterator()
+            while (it.hasNext()) {
+                val r = it.next()
+                if (r.rule.kind != Macro.Kind.FOLLOW) continue
+                val nr = ruleFor(r.e)
+                if (nr == null) { hush(r); it.remove() } else r.rule = nr
+            }
+        }
         save(); changed()
     }
 
-    /** A queued Follow (or one tapped): its instruments follow the one you play, from now. */
-    private fun follow(m: Macro) {
+    /**
+     * A Pick-up: its whole roster starts following the instrument you play, from your next note or chord (nothing
+     * sounds on the press). [tell]: say so.
+     */
+    private fun pickUp(m: Macro, tell: Boolean) {
         val lead = target
-        synchronized(rings) {
-            for (id in m.players) {
-                val e = Audio.active.firstOrNull { it.id == id } ?: continue
-                if (e === lead || Blocks.get(e.id)?.melodic != true) continue
-                val r = rings.firstOrNull { it.e === e } ?: Ring(e, m).also { rings += it }
-                r.rule = m
-                // join the chord you're holding now
-                if (m.chords && m.motion != Macro.Motion.ANSWER) holding.values.lastOrNull()?.let { h -> followChord(r, h.degree, h.vel) }
-            }
+        val joined = synchronized(rings) {
+            m.players.mapNotNull { id -> Audio.active.firstOrNull { it.id == id } }
+                .filter { e -> e !== lead && Blocks.get(e.id)?.melodic == true }
+                .onEach { e -> (rings.firstOrNull { it.e === e } ?: Ring(e, m).also { rings += it }).rule = m }
         }
+        if (tell) message(if (joined.isEmpty()) "Pick-up ${m.tag(project.macros)}: no other instrument in its roster here"
+            else "Pick-up ${m.tag(project.macros)}: ${joined.joinToString { it.title }} follow from your next note or chord")
+        changed()
+    }
+    /**
+     * A Melt (experimental): at the next bar, the clip playing on its clip's instrument stops and a made-up
+     * transition of [Macro.bars] bars plays instead, melting it into the chosen clip, which then takes over.
+     * Pressed again while it runs: it stops melting and the chosen clip comes in at the next bar.
+     */
+    /** Each running Melt's made-up clip (audio thread). */
+    private val meltClips = HashMap<String, String>()
+    private fun melt(m: Macro) {
+        val dest = m.target?.let { id -> project.clips.firstOrNull { it.id == id } }
+            ?: run { message("Melt ${m.tag(project.macros)}: its clip is gone. Hold it to choose another"); return }
+        val e = engine(dest.engine)
+        val job = "mlt:" + m.id
+        val playing = t.playing_ids
+        val src = project.clips.firstOrNull { it.engine == dest.engine && it.id != dest.id && it.id in playing }
+            ?: dest.takeIf { it.id in playing }
+        val melodic = Blocks.get(dest.engine)?.melodic == true
+        val notes = Melt.build(src?.notes?.toList() ?: emptyList(), src?.lengthTicks ?: 0, dest.notes.toList(), dest.lengthTicks,
+            m.bars, melodic, Audio.scaleMask, HashMap(m.melt), System.nanoTime())
+        val temp = Clip(engine = dest.engine, name = "Melt", lengthTicks = m.bars * Ticks.BAR, notes = notes.toMutableList())
+        val skip = job in t.waiting
+        Audio.post {
+            if (skip) {   // a second press: cut the melt short, the new clip comes in at the next bar
+                val at = t.barAhead()
+                t.schedule(job, 0.0, null)
+                meltClips.remove(m.id)?.let { t.stopClip(it) }
+                if (src != null && src !== dest) t.schedule("mlt0:" + m.id, at, { t.stopClip(src.id) })
+                t.launch(dest, e, at); changed(); return@post
+            }
+            val at = if (t.playing) t.barAhead() else 0.0
+            if (src != null) t.schedule("mlt0:" + m.id, at, { t.stopClip(src.id) })
+            t.launch(temp, e, at); meltClips[m.id] = temp.id
+            val end = at + m.bars * Ticks.BAR
+            t.schedule(job, end, { t.stopClip(temp.id); meltClips.remove(m.id); t.launch(dest, e, end); changed() })
+            changed()
+        }
+        message("Melt ${m.tag(project.macros)}: " + if (skip) "cut short, \"${dest.name}\" comes in at the next bar" else (src?.let { "\"${it.name}\"" } ?: "silence") + " melts into \"${dest.name}\" over ${m.bars} bar${if (m.bars == 1) "" else "s"}" + if (t.playing) ", from the next bar" else "")
+    }
+
+    /** A Pick-up's followers let go (their tails ring out). */
+    private fun letGo(m: Macro) {
+        synchronized(rings) { val it = rings.iterator(); while (it.hasNext()) { val r = it.next(); if (r.rule.id == m.id) { hush(r); it.remove() } } }
         changed()
     }
 
@@ -614,7 +715,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         val rest: () -> Unit = {
             main.post {
                 if (isOpen) {
-                    m.follows.mapNotNull { macro(it) }.forEach { if (it.queued) follow(it) else setFollow(it, true) }
+                    m.follows.mapNotNull { macro(it) }.forEach { if (it.kind == Macro.Kind.PICKUP) pickUp(it, false) else if (it.kind == Macro.Kind.FOLLOW) setFollow(it, true) }
                     if (flower != null) setFlowerTo(flower, m.flowerTo)
                     changed()
                 }
@@ -645,8 +746,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         val i = project.macros.indexOfFirst { it.id == m.id }
         if (i < 0) return
         project.macros[i] = m
-        synchronized(rings) { rings.forEach { if (it.rule.id == m.id) it.rule = m } }
-        save(); changed()
+        updateMacro(m)
     }
 
     /** Add a macro to the project (up to [Macro.MAX]). */
@@ -655,11 +755,9 @@ object Studio : Transport.Listener, MidiInput.Sink {
         project.macros += m; save(); changed(); return true
     }
     fun updateMacro(m: Macro) {
-        if (m.kind == Macro.Kind.FOLLOW) {
-            // now covering other instruments: it may take over from (or give way to) other Follows
-            if (m.id in project.follows) { if (m.queued) project.follows.remove(m.id) else setFollow(m, true) }
-            synchronized(rings) { rings.forEach { r -> if (!r.rule.queued || r.rule.id == m.id) r.rule = if (r.rule.queued && r.rule.id == m.id) m else ruleFor(r.e) } }
-        }
+        synchronized(rings) { rings.forEach { r -> if (r.rule.id == m.id) r.rule = m } }
+        // a Follow on, now covering other instruments: it may take over from (or give way to) other Follows
+        if (m.kind == Macro.Kind.FOLLOW && m.id in project.follows) setFollow(m, true)
         save(); changed()
     }
     fun deleteMacro(m: Macro) {
@@ -667,7 +765,8 @@ object Studio : Transport.Listener, MidiInput.Sink {
         project.follows.remove(m.id)
         project.macros.forEach { it.follows.remove(m.id); it.drops.remove(m.id) }
         Audio.post { t.schedule("q:" + m.id, 0.0, null); changed() }
-        synchronized(rings) { rings.forEach { if (it.rule === m || it.rule.id == m.id) it.rule = ruleFor(it.e) } }
+        synchronized(rings) { val it = rings.iterator(); while (it.hasNext()) { val r = it.next(); if (r.rule.id == m.id) { hush(r); it.remove() } } }
+        Audio.post { t.schedule("mlt:" + m.id, 0.0, null) }
         save(); changed()
     }
 

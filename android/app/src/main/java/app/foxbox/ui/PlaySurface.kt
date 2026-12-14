@@ -123,6 +123,8 @@ class ChordButtons(c: Context) : PixelView(c) {
     /** Editing the palette: a tap opens the slot instead of playing it. */
     var editing = false; set(v) { field = v; invalidate() }
     private fun keyBase(d: Int) = 0x10000000 + d * 8
+    /** The instrument each finger pressed its chord on (a finger still down after you change instrument lets go of that one). */
+    private val pressedOn = HashMap<Int, app.foxbox.audio.Engine>()
 
     /** The strings tab at each button's left end: shows the strum pad for the chord, silently. */
     private val tabW get() = if (Studio.target.strum) maxOf(Px.dp(38f), width * 0.2f) else 0f
@@ -161,7 +163,7 @@ class ChordButtons(c: Context) : PixelView(c) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val d = (e.getY(i) / height * count).toInt().coerceIn(0, count - 1)
                 if (editing) { if (e.actionMasked == MotionEvent.ACTION_DOWN) ChordPaletteUi.editSlot(context as android.app.Activity, d); return true }
-                pressed[e.getPointerId(i)] = d
+                pressed[e.getPointerId(i)] = d; pressedOn[e.getPointerId(i)] = Studio.target
                 if (e.getX(i) < tabW) { muted.add(d); Studio.chordHeld(d) }   // the strings tab: strum pad up, chord silent
                 else { muted.remove(d); Studio.chordOn(d, keyBase(d), 0.55f + 0.4f * (e.getX(i) / width)) }
                 onHeld?.invoke(); invalidate()
@@ -170,7 +172,8 @@ class ChordButtons(c: Context) : PixelView(c) {
                 val ids = if (e.actionMasked == MotionEvent.ACTION_CANCEL) pressed.keys.toList() else listOf(e.getPointerId(i))
                 ids.forEach { id ->
                     val d = pressed.remove(id) ?: return@forEach
-                    if (d !in pressed.values) { if (!muted.remove(d)) Studio.chordOff(keyBase(d)) }
+                    val on = pressedOn.remove(id)
+                    if (d !in pressed.values) { if (!muted.remove(d)) Studio.chordOff(keyBase(d), on) }
                 }
                 onHeld?.invoke(); invalidate()
             }

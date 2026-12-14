@@ -835,7 +835,12 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         d.message("Amount: how far the pad moves the setting. All the way sweeps its whole range; less moves it that much either side of where its knob is set now. The pad works the same either way: in Stay mode the dot stays where you leave it.")
         d.view(android.widget.LinearLayout(this).apply {
             gravity = android.view.Gravity.CENTER_HORIZONTAL
-            addView(app.foxbox.ui.Knob(this@MainActivity, amt, Snes.YELLOW))
+            // the amount in the setting's own units: what the pad sweeps, e.g. "200–3.1k Hz"
+            addView(app.foxbox.ui.Knob(this@MainActivity, amt, Snes.YELLOW).apply {
+                wide = true
+                valueText = { xy.span(isX) }
+                title = { val p = if (isX) xy.xParam else xy.yParam; "Amount · " + p.name + (if (p.unit.isEmpty()) "" else " (${p.unit})") }
+            })
         })
         val amt0 = amt.value
         xy.targets.forEachIndexed { i, p -> if (xy.offers(p) || i == choice.index) d.item(p.name, Snes.accent(i), checked = i == choice.index) { choice.set(i.toFloat()); xy.recentre(); Studio.save(); Studio.changed() } }

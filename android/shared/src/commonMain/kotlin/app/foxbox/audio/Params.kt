@@ -63,21 +63,28 @@ class Param(
             set(if (exp) min * (max / min).pow(c) else min + c * (max - min))
         }
 
-    fun text(): String = when (fmt) {
-        Fmt.CHOICE -> choices.getOrElse(index) { "" }
-        Fmt.HZ -> if (value >= 1000f) "%.1fk".format(value / 1000f) else "${value.roundToInt()}"
-        Fmt.SEC -> if (value < 1f) "${(value * 1000).roundToInt()}ms" else "%.2fs".format(value)
-        Fmt.PCT -> "${(value * 100).roundToInt()}%"
-        Fmt.ST -> (if (value > 0) "+" else "") + (if (step > 0f) "${value.roundToInt()}" else "%.1f".format(value)) + "st"
-        Fmt.CT -> (if (value.roundToInt() > 0) "+" else "") + "${value.roundToInt()}ct"
-        Fmt.X -> "%.2f×".format(value)
-        Fmt.NOTE -> app.foxbox.seq.NoteNames.oct(index)
-        Fmt.NUM -> if (kotlin.math.abs(value) >= 10f) "${value.roundToInt()}" else "%.2f".format(value)
-        Fmt.DB -> (if (value > 0.05f) "+" else "") + "%.1f".format(value) + " dB"
+    fun text(): String = textOf(value)
+
+    /** How value [v] reads on this param's knob. */
+    fun textOf(v: Float): String = when (fmt) {
+        Fmt.CHOICE -> choices.getOrElse(v.roundToInt()) { "" }
+        Fmt.HZ -> if (v >= 1000f) "%.1fk".format(v / 1000f) else "${v.roundToInt()}"
+        Fmt.SEC -> if (v < 1f) "${(v * 1000).roundToInt()}ms" else "%.2fs".format(v)
+        Fmt.PCT -> "${(v * 100).roundToInt()}%"
+        Fmt.ST -> (if (v > 0) "+" else "") + (if (step > 0f) "${v.roundToInt()}" else "%.1f".format(v)) + "st"
+        Fmt.CT -> (if (v.roundToInt() > 0) "+" else "") + "${v.roundToInt()}ct"
+        Fmt.X -> "%.2f×".format(v)
+        Fmt.NOTE -> app.foxbox.seq.NoteNames.oct(v.roundToInt())
+        Fmt.NUM -> if (kotlin.math.abs(v) >= 10f) "${v.roundToInt()}" else "%.2f".format(v)
+        Fmt.DB -> (if (v > 0.05f) "+" else "") + "%.1f".format(v) + " dB"
+    }
+
+    /** The unit this param is measured in, spelled out ("" for a plain number). */
+    val unit: String get() = when (fmt) {
+        Fmt.HZ -> "Hz"; Fmt.SEC -> "seconds"; Fmt.PCT -> "%"; Fmt.ST -> "semitones"; Fmt.CT -> "cents"
+        Fmt.X -> "×"; Fmt.NOTE -> "notes"; Fmt.DB -> "dB"; Fmt.CHOICE, Fmt.NUM -> ""
     }
 }
-
-private val NOTE_NAMES = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 
 /** An ordered set of params, grouped into named sections for the UI. */
 class Params {

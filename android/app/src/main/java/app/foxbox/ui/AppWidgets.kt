@@ -18,16 +18,21 @@ import kotlin.math.sin
 class Knob(c: Context, val param: Param, var accent: Int, classic: Boolean = false) : PixelView(c) {
     private var startY = 0f; private var startN = 0f; private var lastTap = 0L; private var moved = false
     private val listener: () -> Unit = { postInvalidate() }
+    /** Instead of the param's own value and name: what the knob means here (the XY menu's amount shows its range in units). */
+    var valueText: (() -> String)? = null
+    var title: (() -> String)? = null
+    /** Wider than a knob in a row, for a long value. */
+    var wide = false
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); param.listeners.add(listener) }
     override fun onDetachedFromWindow() { param.listeners.remove(listener); super.onDetachedFromWindow() }
     // 70dp wide where there's room; in a tight row it narrows (never under 54dp, the ring's width) instead of being cut off
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(maxOf(Px.dp(54), resolveSize(Px.dp(70), w)), Px.dp(90))
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(maxOf(Px.dp(54), resolveSize(Px.dp(if (wide) 150 else 70), w)), Px.dp(90))
 
     private val face = KnobFace(classic)
     override fun paint(c: Canvas) {
         // "Pad 3 Tune" -> "Tune": the pad editor already says which pad
-        face.draw(c, width.toFloat(), param.norm, accent, param.text(), param.name.replace(Regex("^Pad \\d+ "), ""))
+        face.draw(c, width.toFloat(), param.norm, accent, valueText?.invoke() ?: param.text(), title?.invoke() ?: param.name.replace(Regex("^Pad \\d+ "), ""))
     }
 
     @SuppressLint("ClickableViewAccessibility")

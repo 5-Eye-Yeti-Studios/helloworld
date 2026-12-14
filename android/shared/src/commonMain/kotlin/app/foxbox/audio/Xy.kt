@@ -117,6 +117,17 @@ class XyState(private val params: Params, defaultX: String, defaultY: String, al
     fun restY() = rest(yParam, amtY, cenY)
     private fun rest(p: Param, a: Param, c: Param) = if (full(a)) p.norm else (0.5f + (p.norm - centre(p, c)) / a.value).coerceIn(0f, 1f)
 
+    /**
+     * What the pad sweeps on one axis now, in the setting's own units: "200–3.1k Hz" (all the way: its whole range;
+     * less: that share either side of where its knob is set).
+     */
+    fun span(isX: Boolean): String {
+        val p = if (isX) xParam else yParam; val a = if (isX) amtX else amtY; val c = if (isX) cenX else cenY
+        val lo = if (full(a)) 0f else (centre(p, c) - a.value / 2f).coerceIn(0f, 1f)
+        val hi = if (full(a)) 1f else (centre(p, c) + a.value / 2f).coerceIn(0f, 1f)
+        return p.textOf(p.valueAt(lo)) + "–" + p.textOf(p.valueAt(hi)) + if (p.fmt == Fmt.HZ) " Hz" else ""
+    }
+
     /** Whether this pad can play a preset (it has a setting for each axis). */
     fun canUse(pr: XyPreset) = find(pr.x) >= 0 && find(pr.y) >= 0
     fun find(ids: List<String>) = ids.firstNotNullOfOrNull { id -> targets.indexOfFirst { it.id == id }.takeIf { it >= 0 } } ?: -1
@@ -135,7 +146,8 @@ class XyState(private val params: Params, defaultX: String, defaultY: String, al
     }
 
     private companion object {
-        val NOT_OFFERED = setOf("seqSteps", "padSteps", "steps")
+        // (Reflections' root note and semitones only make a sample jump out of tune on a pad)
+        val NOT_OFFERED = setOf("seqSteps", "padSteps", "steps", "root", "tune", "oscSemi")
         /** Settings added after the XY pad's list was first saved in projects (kept at the end of [targets]). */
         val LATE = setOf("osc1Semi", "osc2Semi", "osc1SemiR", "osc2SemiR", "oscSemi", "fine", "focus",
             "echoMix", "echoFb", "echoMs", "echoTone")
