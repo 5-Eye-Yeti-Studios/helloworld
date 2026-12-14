@@ -194,7 +194,10 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             val strumMin = cols * (if (board != null) 40f else MIN_TILE) * dp
             val pad = paddingLeft + paddingRight + 18 * dp          // margins between the parts
             val wpx = resources.displayMetrics.widthPixels
-            var xy = minOf(h - paddingTop - paddingBottom, (wpx * (if (wpx / dp < 760f) 0.36f else 0.42f)).toInt()).toFloat()
+            // Surf gives its fretboard more of the width: a smaller XY pad, but never too small to play easily
+            val xyShare = if (board != null) (if (wpx / dp < 760f) 0.28f else 0.30f) else (if (wpx / dp < 760f) 0.36f else 0.42f)
+            val xyWant = if (board != null) maxOf(wpx * xyShare, SURF_XY_MIN * dp) else wpx * xyShare
+            var xy = minOf(h - paddingTop - paddingBottom, xyWant.toInt()).toFloat()
             var chord = (w / dp * 0.25f).coerceIn(190f, 226f) * dp
             var meter = 30 * dp
             val chordsShown = chordCol?.visibility == VISIBLE
@@ -247,6 +250,8 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         /** The narrowest a note on the strum pad gets (dp) before the rest of the page makes room. */
         const val MIN_TILE = 48f
         const val XY_MIN = 120f
+        /** Surf's XY pad stays at least this big (dp) when it makes room for the fretboard, so it's easy to use. */
+        const val SURF_XY_MIN = 170f
         const val CHORD_MIN = 156f
         /** Chord buttons shorter than this (dp) are fiddly to hit, so the page makes them more room. */
         const val COMFY_CHORD = 34f

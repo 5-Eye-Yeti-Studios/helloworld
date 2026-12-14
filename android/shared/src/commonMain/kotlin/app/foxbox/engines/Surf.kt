@@ -44,7 +44,11 @@ class Surf : Engine("surf", "Surf") {
     val cutoff = p.num("cutoff", "Tone", 300f, 14000f, 7000f, Fmt.HZ, exp = true)
     private val expr = expressionParams()
     override val seq = app.foxbox.seq.NoteSeq(this, p)
-    init { finishParams("bend", "cutoff", 0.8f, 0.25f) }
+    init {
+        finishParams("bend", "cutoff", 0.8f, 0.25f)
+        // its XY pad starts as Pitch Bend across, Tone up (the standard melodic pad)
+        xy.apply(app.foxbox.audio.XyPreset.STANDARD)
+    }
 
     override val outLevel: Float get() = 1.6f
 
