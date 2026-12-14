@@ -13,11 +13,12 @@ import kotlin.math.sin
 
 /**
  * Surf's board, played like a harpejji: eight strings standing up the board (low on the left) and five frets
- * running across it. You tap a fret on a string and it sounds; hold to let it ring, lift to let go, slide to
- * another fret or string and it follows your finger, legato: along the same string it slides (the string rings
- * on and glides over the frets), onto another string it's a soft hammer-on. The first touch is the hammer-on.
- * It is in key: each fret up is the next note of the scale, and each string starts two scale notes above the one to its left (as a harpejji's strings are a whole step
- * apart), so the same shape plays the same anywhere on the board.
+ * running across it. Each string is one voice, as on a real fretboard: it sounds the highest fret held on it, so
+ * a lower fret struck under a higher one does nothing. Going higher while the string still sounds (held or ringing
+ * out) is legato: tap a higher fret for a hammer-on, or slide up to glide. Going lower is a fresh strike, unless a
+ * lower finger is still holding when the higher one lifts: that's a pull-off. Lift every finger and it rings out.
+ * It is in key: each fret up is the next note of the scale, and each string starts two scale notes above the one
+ * to its left (as a harpejji's strings are a whole step apart), so the same shape plays the same anywhere.
  */
 @SuppressLint("ViewConstructor")
 class SurfBoard(c: Context) : PixelView(c) {
@@ -43,9 +44,11 @@ class SurfBoard(c: Context) : PixelView(c) {
     var accent = Pal.SURF
     private val name = Px.text(14f, Pal.CREAM)
     private val small = Px.text(9f, Pal.SAND)
-    /** Pointer → the string and fret it holds (string * FRETS + fret), and the engine it sounded on. */
+    /** Pointer → the string and fret it holds (string * FRETS + fret). */
     private val down = HashMap<Int, Int>()
-    private val downOn = HashMap<Int, app.foxbox.audio.Engine>()
+    /** Each string is one voice: the fret it sounds (-1: none held) and the engine it sounds on. */
+    private val sounding = IntArray(STRINGS) { -1 }
+    private val stringOn = arrayOfNulls<app.foxbox.audio.Engine>(STRINGS)
     /** When each string was last tapped (for its shimmer). */
     private val tapped = FloatArray(STRINGS)
 
@@ -136,7 +139,9 @@ class SurfBoard(c: Context) : PixelView(c) {
             val cell = s * FRETS + f
             val note = noteOf(s, f)
             val l = s * sw; val t = (FRETS - 1 - f) * fh
-            val on = cell in held
+            // the fret a string sounds is lit; a finger held under a higher one is only a shadow
+            val on = sounding[s] == f
+            if (!on && cell in held) c.fill(l + u * 3, t + u * 4, l + sw - u * 3, t + fh - u * 2, Pal.alpha(accent, 0.25f))
             // held: lit in Surf's blue; the key's roots glow softly (the wood shows through both)
             if (on) c.fill(l + u * 3, t + u * 4, l + sw - u * 3, t + fh - u * 2, Pal.alpha(accent, 0.75f))
             else if (Studio.isRoot(note)) c.fill(l + u * 3, t + u * 4, l + sw - u * 3, t + fh - u * 2, Pal.alpha(Pal.ORANGE_L, 0.28f))
@@ -173,12 +178,39 @@ class SurfBoard(c: Context) : PixelView(c) {
         }
     }
 
-    private fun press(id: Int, cell: Int, vel: Float) {
-        val e = downOn[id] ?: Studio.target
+    private fun keyOf(string: Int) = KEY + 0x40 + string
+    /** The highest fret a finger holds on a string (-1: none). */
+    private fun topFret(string: Int): Int { var m = -1; for (c in down.values) if (c / FRETS == string && c % FRETS > m) m = c % FRETS; return m }
+
+    /** Sound a string's fret: [how] tells Surf whether it's a strike, a slide or a pull-off (it decides the legato). */
+    private fun sound(string: Int, fret: Int, how: Int, vel: Float) {
+        val e = stringOn[string] ?: Studio.target
+        stringOn[string] = e
+        val k = keyOf(string)
+        (e as? Surf)?.let { sf -> Audio.post { sf.string(k, how) } }
+        // the note the string held lets go first (Surf skips it: the string keeps sounding through the move)
+        if (sounding[string] >= 0) Studio.noteOff(e, k)
+        Studio.noteOn(e, k, noteOf(string, fret), vel)
+        sounding[string] = fret
+        tapped[string] = System.nanoTime() / 1e9f
+    }
+
+    /** A finger came off a string: it falls back to the highest fret still held (a pull-off), or lets go. */
+    private fun lifted(string: Int) {
+        val m = topFret(string)
+        if (m == sounding[string]) return
+        if (m < 0) {
+            stringOn[string]?.let { Studio.noteOff(it, keyOf(string)) }
+            sounding[string] = -1; stringOn[string] = null
+        } else if (m < sounding[string]) sound(string, m, Surf.PULL, 0.6f)
+    }
+
+    /** A finger lands on a cell: a fret at or below one already held on that string does nothing. */
+    private fun landed(id: Int, cell: Int, vel: Float) {
         val s = cell / FRETS; val f = cell % FRETS
-        Studio.noteOn(e, KEY + id, noteOf(s, f), vel)
-        down[id] = cell; downOn[id] = e
-        tapped[s] = System.nanoTime() / 1e9f
+        val top = topFret(s)
+        down[id] = cell
+        if (f > top) sound(s, f, Surf.STRIKE, vel)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -186,26 +218,32 @@ class SurfBoard(c: Context) : PixelView(c) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = e.actionIndex; val id = e.getPointerId(i)
-                downOn.remove(id)
                 // a firmer tap lower in the fret sounds a little louder
                 val fh = height / FRETS.toFloat()
                 val inFret = 1f - ((e.getY(i) % fh) / fh)
-                press(id, cellAt(e.getX(i), e.getY(i)), 0.6f + 0.35f * inFret)
+                landed(id, cellAt(e.getX(i), e.getY(i)), 0.6f + 0.35f * inFret)
             }
             MotionEvent.ACTION_MOVE -> for (p in 0 until e.pointerCount) {
                 val id = e.getPointerId(p)
                 val old = down[id] ?: continue
                 val cell = cellAt(e.getX(p), e.getY(p))
-                if (cell != old) {
-                    val on = downOn[id] ?: Studio.target
-                    // tell Surf the note-off and note-on that follow are one legato move (a slide along the string)
-                    (on as? Surf)?.let { sf -> val same = cell / FRETS == old / FRETS; val k = KEY + id; Audio.post { sf.slide(k, same) } }
-                    Studio.noteOff(on, KEY + id); press(id, cell, 0.7f)
+                if (cell == old) continue
+                val s = old / FRETS
+                if (cell / FRETS == s) {
+                    // along the string: up past the top fret slides legato; down is a fresh strike, or a pull-off
+                    // onto a lower finger still holding
+                    val was = sounding[s]
+                    down[id] = cell
+                    val m = topFret(s)
+                    if (m != was) sound(s, m, if (m > was) Surf.SLIDE else if (m == cell % FRETS) Surf.STRIKE else Surf.PULL, 0.7f)
+                } else {
+                    down.remove(id); lifted(s)
+                    landed(id, cell, 0.7f)
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
                 val ids = if (e.actionMasked == MotionEvent.ACTION_CANCEL) down.keys.toList() else listOf(e.getPointerId(e.actionIndex))
-                ids.forEach { id -> if (down.remove(id) != null) Studio.noteOff(downOn.remove(id) ?: Studio.target, KEY + id) }
+                ids.forEach { id -> down.remove(id)?.let { lifted(it / FRETS) } }
             }
         }
         return true

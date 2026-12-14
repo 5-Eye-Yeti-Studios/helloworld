@@ -18,13 +18,15 @@ import kotlin.math.sin
  * Each note is a modelled string (a tuned delay loop, Karplus–Strong style) set ringing by a hammer tap: it rings
  * while held and dies away when let go.
  *
- * Two transients: the first strike is a hammer-on (the fingertip knocking the string onto the fret: a thump, a
- * click and the tap's burst into the string), and moving your finger to another note while still down is legato.
- * Along the same string it slides: the string keeps ringing, its pitch glides to the new fret, and every fret it
- * crosses on the way ticks under the finger with a squeak of string noise. Onto another string it's a soft
- * legato hammer-on, with no knock. The board says which with [slide].
+ * Each of the board's strings is its own voice, monophonic, like a real string under frets: the note it sounds
+ * is the highest fret held on it. A fresh strike is a hammer-on (the fingertip knocking the string onto the fret:
+ * a thump, a click and the tap's burst into the string). Going higher while the string still sounds is legato: a
+ * strike is a soft hammer-on, a slide glides up (every fret it crosses ticking under the finger, with a squeak
+ * of string noise); lifting the higher finger off a lower one pulls off to it. Going lower is a fresh strike.
+ * The board says which with [string].
  */
 class Surf : Engine("surf", "Surf") {
+    companion object { const val STRIKE = 0; const val SLIDE = 1; const val PULL = 2 }
     init { p.section("String") }
     val bright = p.num("bright", "Brightness", 0f, 1f, 0.55f, Fmt.PCT)
     val sustain = p.num("ring", "Ring (held)", 0.3f, 12f, 4f, Fmt.SEC, exp = true)
@@ -89,45 +91,53 @@ class Surf : Engine("surf", "Surf") {
     private var vibPh = 0f
     private val bufL = FloatArray(4096); private val bufR = FloatArray(4096)
 
-    /** A finger moving to another note while down: its noteOff and noteOn that follow are legato. */
-    private var slideKey = -1
-    private var slideSame = false
-    private var slideLeft = 0
-
-    /** Called (on the audio thread) just before a finger's move from one note to another: [sameString] slides. */
-    fun slide(key: Int, sameString: Boolean) { slideKey = key; slideSame = sameString; slideLeft = (SRF * 0.1f).toInt() }
+    /**
+     * How the next noteOn on a board string's key plays, like a real fret: a [STRIKE] higher than the note the
+     * string is sounding, while it still sounds (held, or ringing out), is a legato hammer-on; a [SLIDE] higher
+     * glides up to it; anything lower is a fresh strike. A [PULL] (the higher finger lifting off a lower one still
+     * down) drops to the lower note legato. The board arms one just before its noteOff / noteOn pair, and the
+     * noteOff of an armed key is skipped, so the string keeps sounding through the move.
+     */
+    fun string(key: Int, how: Int) { armKey = key; armHow = how; armLeft = (SRF * 0.1f).toInt() }
+    private var armKey = -1
+    private var armHow = STRIKE
+    private var armLeft = 0
 
     override fun noteOn(key: Int, note: Int, vel: Float) {
-        val legato = key == slideKey
-        if (legato) slideKey = -1
-        val old = if (legato && slideSame) pool.find(key)?.takeIf { it.on } else null
-        if (old != null) {
-            // a slide: the string rings on and glides to the new fret, ticking over the frets between
+        val how = if (key == armKey) armHow else -1
+        if (how >= 0) armKey = -1
+        val old = pool.find(key)?.takeIf { it.on }
+        val legato = old != null && when (how) { STRIKE, SLIDE -> note > old.note; PULL -> true; else -> false }
+        if (old != null && legato) {
             old.held = true; old.level = maxOf(old.level, 0.5f); old.played = 0
-            old.note = note; old.glide = 1f; old.squeak = 1f
-            old.tapVel = vel * v(lift) * 0.4f
+            old.note = note
+            if (how == SLIDE) {
+                // a slide: the string rings on and glides up to the new fret, ticking over the frets between
+                old.glide = 1f; old.squeak = 1f
+                old.tapVel = vel * v(lift) * 0.4f
+            } else {
+                // a hammer-on (or pull-off): the string jumps to the new fret, nudged by a soft tap, no knock
+                old.glide = 0f; old.cur = note.toFloat()
+                old.tapVel = vel * (0.15f + 0.85f * v(lift)) * (if (how == PULL) 0.6f else 1f)
+            }
             old.tap = (SRF / mtof(note.toFloat())).toInt().coerceIn(8, 2000)
             noted(note); return
         }
+        // a fresh strike: the hammer-on's knock, and the string starts over (one voice a string: it stops ringing)
         val v = pool.start(key, note, vel)
         v.buf.fill(0f); v.w = 0; v.lp = 0f; v.tapLp = 0f; v.sqLp = 0f; v.clickHp = 0f
         v.on = true; v.held = true; v.level = 1f; v.played = 0
         v.cur = note.toFloat(); v.glide = 0f; v.squeak = 0f; v.tick = 0
         v.tap = (SRF / mtof(note.toFloat())).toInt().coerceIn(8, 2000)
-        if (legato) {
-            // onto another string with the finger still down: a soft hammer-on, no knock
-            v.tapVel = vel * (0.15f + 0.85f * v(lift)); v.thumpEnv = 0f; v.clickN = 0
-        } else {
-            v.tapVel = vel; v.thumpEnv = vel; v.thumpPh = 0f; v.clickN = (SRF * 0.004f).toInt()
-        }
+        v.tapVel = vel; v.thumpEnv = vel; v.thumpPh = 0f; v.clickN = (SRF * 0.004f).toInt()
         v.pan = ((note % 12) / 11f - 0.5f) * 0.5f
         noted(note)
     }
     override fun noteOff(key: Int) {
-        // a slide along the string keeps it: the noteOn that comes next moves it
-        if (key == slideKey && slideSame) return
-        // let go, it rings out under its own key no more, so a new note on this finger takes a fresh voice
-        pool.find(key)?.let { it.held = false; it.key = -1 }
+        // a legato move on the string keeps it: the noteOn that comes next moves it
+        if (key == armKey) return
+        // let go, it rings out still under its key, so a higher strike while it rings is legato
+        pool.find(key)?.held = false
     }
     override fun expr(key: Int, kind: Int, v: Float) { pool.find(key)?.expr(kind, v) }
     override fun releaseAll() = pool.voices.forEach { if (it.active) it.held = false }
@@ -216,7 +226,7 @@ class Surf : Engine("surf", "Surf") {
             if (!sv.held && sv.tap <= 0 && lvl < 0.0002f) { sv.on = false; sv.key = -1 }
             else if (sv.held && sv.played > (ringS * 1.5f * SRF) && lvl < 0.0001f) { sv.on = false; sv.key = -1 }
         }
-        if (slideLeft > 0) { slideLeft -= n; if (slideLeft <= 0) slideKey = -1 }
+        if (armLeft > 0) { armLeft -= n; if (armLeft <= 0) armKey = -1 }
         if (count > 0) for (i in 0 until n) { l[i] += toneL.process(bl[i]); r[i] += toneR.process(brr[i]) }
         activeVoices = count
     }
