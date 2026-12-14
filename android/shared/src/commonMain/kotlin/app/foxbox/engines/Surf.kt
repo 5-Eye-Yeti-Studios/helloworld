@@ -39,7 +39,7 @@ class Surf : Engine("surf", "Surf") {
     val click = p.num("click", "Tap Click", 0f, 1f, 0.3f, Fmt.PCT)
     init { p.section("Slide (legato)") }
     val slideTime = p.num("slideTime", "Fret Glide", 0.005f, 0.25f, 0.025f, Fmt.SEC, exp = true)
-    val zip = p.num("zip", "Finger Squeak", 0f, 1f, 0.45f, Fmt.PCT)
+    val zip = p.num("zip", "Finger Squeak", 0f, 1f, 0.3f, Fmt.PCT)
     val lift = p.num("lift", "Legato Tap", 0f, 1f, 0.35f, Fmt.PCT)
     init { p.section("Tone") }
     val cutoff = p.num("cutoff", "Tone", 300f, 14000f, 7000f, Fmt.HZ, exp = true)
@@ -158,9 +158,10 @@ class Surf : Engine("surf", "Surf") {
      */
     fun rub(key: Int, fretsPerSec: Float) {
         val sv = pool.find(key)?.takeIf { it.on && it.held } ?: return
-        val sp = fretsPerSec.coerceIn(0f, 40f)
-        sv.rubT = kotlin.math.sqrt(sp / 12f).coerceAtMost(1.3f)
-        sv.rubHz = (250f + sp * 110f).coerceAtMost(5000f)
+        // a finger barely moving (or just resting with a tremble) makes no sound at all
+        val sp = (fretsPerSec - 2f).coerceIn(0f, 40f)
+        sv.rubT = kotlin.math.sqrt(sp / 15f).coerceAtMost(1.1f)
+        sv.rubHz = (180f + sp * 55f).coerceAtMost(2400f)
     }
 
     override fun noteOff(key: Int) {
@@ -190,7 +191,7 @@ class Surf : Engine("surf", "Surf") {
         // the glide smoothing each fret step of a slide (Fret Glide)
         val glideStep = n / (v(slideTime) * SRF)
         val rubFade = exp(-n / (0.05f * SRF))
-        val rubUp = 1f - exp(-1f / (0.006f * SRF)); val rubDown = 1f - exp(-1f / (0.06f * SRF))
+        val rubUp = 1f - exp(-1f / (0.02f * SRF)); val rubDown = 1f - exp(-1f / (0.08f * SRF))
         // the thump: a fingertip knocking the board, a low note that dies in ~40 ms
         val thumpW = TAU * 110f / SRF
         val bl = bufL; val brr = bufR
@@ -213,12 +214,13 @@ class Surf : Engine("surf", "Surf") {
             val dp = (period - p0) / n
             // the finger's rub: wound (low) strings squeak, plain (high) ones barely; it fades once the finger stops
             val wound = ((76f - sv.cur) / 28f).coerceIn(0.2f, 1f)
-            val rubAmt = zipAmt * 0.22f * wound
+            // quiet, and tied to the string: it rubs as loud as the string still rings, so it sits inside the note
+            val rubAmt = zipAmt * 0.05f * wound * (0.25f + 0.75f * (sv.level / 0.03f).coerceIn(0f, 1f))
             if (!sv.held) sv.rubT = 0f
             val rubT = sv.rubT
             sv.rubT *= rubFade
             val bpF = 2f * sin(kotlin.math.PI.toFloat() * sv.rubHz.coerceAtMost(SRF * 0.2f) / SRF)
-            val tickA = zipAmt * 0.35f * sv.tickAmp
+            val tickA = zipAmt * 0.1f * sv.tickAmp * (0.3f + 0.7f * (sv.level / 0.03f).coerceIn(0f, 1f))
             // loss per trip round the loop, so the string falls 60 dB in its ring (held) or release (let go) time
             val t60 = if (sv.held) ringS else relS
             val g = exp(ln(0.001f) * (period / SRF) / t60)
@@ -235,17 +237,18 @@ class Surf : Engine("surf", "Surf") {
                     sv.rub += (rubT - sv.rub) * (if (rubT > sv.rub) rubUp else rubDown)
                     val z = rng.bi() * sv.rub * rubAmt
                     sv.bpLow += bpF * sv.bpBand
-                    val hi = z - sv.bpLow - 0.35f * sv.bpBand
+                    // a broad, soft band (no whistle), mostly heard through the string itself
+                    val hi = z - sv.bpLow - 1.1f * sv.bpBand
                     sv.bpBand += bpF * hi
-                    direct += sv.bpBand * 0.9f; x += sv.bpBand * 0.15f
+                    direct += sv.bpBand * 0.35f; x += sv.bpBand * 0.25f
                 } else if (sv.rub != 0f) { sv.rub = 0f; sv.bpLow = 0f; sv.bpBand = 0f }
                 // a fret wire passing under the finger: a short, bright tick
                 if (sv.tick > 0) {
                     sv.tick--
                     val z = rng.bi() * tickA
-                    sv.sqLp += (z - sv.sqLp) * 0.25f
+                    sv.sqLp += (z - sv.sqLp) * 0.35f
                     val hp = z - sv.sqLp
-                    direct += hp; x += hp * 0.3f
+                    direct += hp * 0.5f; x += hp * 0.4f
                 }
                 // the hammer-on's knock: thump and click, under the string
                 if (th > 1e-4f) { direct += sin(sv.thumpPh) * th * thumpAmt; sv.thumpPh += thumpW; th *= thD }
