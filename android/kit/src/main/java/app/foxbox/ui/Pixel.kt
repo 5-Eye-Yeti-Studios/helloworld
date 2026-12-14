@@ -32,6 +32,18 @@ object Pal {
     const val DUSK = 0xFFE58A5A.toInt()
     const val ROSE = 0xFFD9786A.toInt()
     const val HONEY = 0xFFD9A03A.toInt()
+    /** Surf: sea blue. */
+    const val SURF = 0xFF3C8FC8.toInt()
+    /** The beach and Surf's board: sand, driftwood planks, fret wire and strings. */
+    const val SAND = 0xFFF0D9A0.toInt()
+    const val SAND_D = 0xFFC9A86A.toInt()
+    const val SEA = 0xFF2F7FB8.toInt()
+    const val SEA_L = 0xFF6EB8E0.toInt()
+    const val FOAM = 0xFFF4FBFF.toInt()
+    const val DRIFT = 0xFF7E5E40.toInt()
+    const val DRIFT_L = 0xFF8E6C4A.toInt()
+    const val FRET = 0xFFD9D4C8.toInt()
+    const val STRING = 0xFFE8E0C8.toInt()
 
     val KEYS = mapOf('O' to ORANGE, 'o' to ORANGE_L, 'r' to ORANGE_D, 'A' to AQUA, 'a' to AQUA_L, 'q' to AQUA_D,
         'W' to CREAM, 'w' to PAPER, 'b' to BROWN_L, 'B' to BROWN, 'D' to BROWN_D,
@@ -39,7 +51,7 @@ object Pal {
 
     /** Accent colour for each engine. */
     fun accent(id: String) = when (id) {
-        "gusts" -> AQUA; "reflections" -> AQUA_D; "leaves" -> ORANGE_D; "minds" -> ORANGE; "bumble" -> HONEY; "pickup" -> ROSE; "hollows" -> HOLLOWS; else -> BROWN
+        "gusts" -> AQUA; "reflections" -> AQUA_D; "leaves" -> ORANGE_D; "minds" -> ORANGE; "bumble" -> HONEY; "pickup" -> ROSE; "hollows" -> HOLLOWS; "surf" -> SURF; else -> BROWN
     }
 
     fun alpha(c: Int, a: Float) = (c and 0x00FFFFFF) or ((a.coerceIn(0f, 1f) * 255).toInt() shl 24)

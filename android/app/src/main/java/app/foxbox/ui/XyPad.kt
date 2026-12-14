@@ -21,7 +21,7 @@ import kotlin.random.Random
 @SuppressLint("ViewConstructor")
 class XyPad(c: Context, private val themeId: String, private val pickAxis: (XyState, Boolean) -> Unit) : PixelView(c) {
     private val theme: Theme = when (themeId) {
-        "gusts" -> Wind(); "reflections" -> Pond(); "leaves" -> Tree(); "bumble" -> Bee(); "pickup" -> Dashboard(); "minds" -> Wind(); "hollows" -> Swamp(); else -> Garden()
+        "gusts" -> Wind(); "reflections" -> Pond(); "leaves" -> Tree(); "bumble" -> Bee(); "pickup" -> Dashboard(); "minds" -> Wind(); "hollows" -> Swamp(); "surf" -> Beach(); else -> Garden()
     }
     private val label = Px.text(11f, Pal.CREAM, align = Paint.Align.LEFT)
     private var pointer = -1
@@ -212,6 +212,80 @@ class XyPad(c: Context, private val themeId: String, private val pickAxis: (XySt
     }
 
     // ------------------------------------------------------------------ Reflections: pond
+    /**
+     * Surf: a beach. Waves roll in up the sand and slide back out again (each note sends one surging further), and a
+     * surfboard stands stuck in the sand. The dot's height on the pad raises the swell; across, it quickens the tide.
+     */
+    private inner class Beach : Theme() {
+        var surge = 0f
+        var tidePh = 0f
+        var lastT = -1f
+        override fun draw(c: Canvas, w: Float, h: Float, t: Float, x: Float, y: Float) {
+            val g = Px.u
+            val dt = if (lastT < 0f) 0f else (t - lastT).coerceIn(0f, 0.1f); lastT = t
+            tidePh += dt * (0.35f + x * 0.6f)
+            if (pulse()) surge = 1f
+            surge = maxOf(0f, surge - dt * 0.6f)
+            val sky = h * 0.30f
+            c.bands(0f, 0f, w, sky, intArrayOf(0xFFBFE6F7.toInt(), 0xFFD6EEF7.toInt(), 0xFFF3E7CF.toInt()))
+            // the sun low over the sea
+            val sunX = w * 0.22f; val sunY = sky * 0.55f; val sr = g * 5
+            var yy = -sr
+            while (yy <= sr) { val half = kotlin.math.sqrt((sr * sr - yy * yy).coerceAtLeast(0f)); c.fill(sunX - half, sunY + yy, sunX + half, sunY + yy + g, Pal.SUN); yy += g }
+            // the sea, then the beach
+            val swell = 0.4f + y * 0.6f
+            c.bands(0f, sky, w, h * 0.55f, intArrayOf(Pal.SEA_L, 0xFF4E9FD0.toInt(), Pal.SEA))
+            c.fill(0f, h * 0.55f, w, h, Pal.SAND)
+            // where the water reaches: in and out with the tide, further on a surge
+            val reach = h * (0.58f + 0.12f * swell * (0.5f + 0.5f * sin(tidePh * 6.283f)) + 0.1f * surge)
+            // wet sand the water has just left
+            c.fill(0f, h * 0.55f, w, reach + g * 4, Pal.SAND_D)
+            // the water running up the beach, with a ragged foam edge
+            var px = 0f
+            while (px < w) {
+                val edge = reach + sin(px * 0.07f + tidePh * 9f) * g * 2 + sin(px * 0.023f - tidePh * 4f) * g * 2
+                c.fill(px, h * 0.55f, px + g, edge, 0xFF5AAAD8.toInt())
+                c.fill(px, edge - g, px + g, edge + g, Pal.FOAM)
+                px += g
+            }
+            // rollers coming in: white crests moving towards the shore
+            for (k in 0 until 4) {
+                val ph = ((tidePh * 0.8f + k * 0.25f) % 1f)
+                val wy = sky + (h * 0.55f - sky) * ph
+                val len = w * (0.25f + 0.35f * swell) * (0.5f + ph * 0.5f)
+                val wx = ((k * 0.37f) % 1f) * (w - len)
+                c.fill(wx, wy, wx + len, wy + g, Pal.FOAM)
+            }
+            // the surfboard stuck in the sand, leaning a little
+            val bx = w * 0.72f; val base = h * 0.92f; val top = h * 0.34f
+            val bh = base - top
+            var by = top
+            while (by < base) {
+                val f = (by - top) / bh
+                // a rounded nose, widest a third of the way down, a squarer tail in the sand
+                val half = g * 5 * (if (f < 0.3f) kotlin.math.sqrt(f / 0.3f) else 1f - (f - 0.3f) * 0.25f)
+                val lean = (1f - f) * g * 6
+                val cx = bx + lean
+                c.fill(cx - half, by, cx + half, by + g, Pal.CREAM)
+                // its stripe down the middle
+                c.fill(cx - g, by, cx + g, by + g, if (f in 0.15f..0.85f) Pal.ORANGE else Pal.CREAM)
+                c.fill(cx - half - g, by, cx - half, by + g, Pal.BROWN)
+                c.fill(cx + half, by, cx + half + g, by + g, Pal.BROWN)
+                by += g
+            }
+            // sand heaped round where it's stuck in
+            c.fill(bx - g * 9, base - g * 2, bx + g * 9, base + g, Pal.SAND_D)
+            c.fill(bx - g * 12, base, bx + g * 12, h, Pal.SAND)
+        }
+        override fun marker(c: Canvas, x: Float, y: Float, t: Float) {
+            // a little shell
+            val g = Px.u
+            c.fill(x - g * 2, y - g, x + g * 2, y + g * 2, Pal.ROSE)
+            c.fill(x - g, y - g * 2, x + g, y - g, Pal.ROSE)
+            c.fill(x - g / 2, y - g, x + g / 2, y + g * 2, Pal.CREAM)
+        }
+    }
+
     private inner class Pond : Theme() {
         val ripples = ArrayList<FloatArray>()
         var lastTouch = 0f

@@ -52,7 +52,9 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
     /** The arpeggiator key (melodic blocks): tap for on/off, hold for its settings. */
     private val arpBtn: Btn? = if (engine.seq != null) ArpUi.button(c, engine) else null
     /** Strum on/off (melodic blocks): on, holding a chord turns the note pad into its strings. */
-    private val strumBtn: Btn? = if (engine.seq != null) Btn(c, "Strum", Pal.SUN).apply {
+    /** Surf: its harpejji-style board takes the note pad's place (and it has no strum). */
+    private val board: SurfBoard? = if (id == "surf") SurfBoard(c) else null
+    private val strumBtn: Btn? = if (engine.seq != null && id != "surf") Btn(c, "Strum", Pal.SUN).apply {
         on = engine.strum
         onClick = {
             engine.strum = !engine.strum; on = engine.strum; Studio.save()
@@ -146,6 +148,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         val right = FrameLayout(c)
         strum = StrumPad(c, chords.chords).apply { this.accent = accent }
         right.addView(strum, FrameLayout.LayoutParams(MATCH, MATCH))
+        board?.let { right.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)); strum.visibility = GONE }
         steps = seq?.let { SeqPanel(c, it, accent).also { p -> right.addView(p, FrameLayout.LayoutParams(MATCH, MATCH)) } }
         addView(right, lp(0, MATCH, 1f).apply { leftMargin = Px.dp(6) })
         showSteps(seq?.enabled?.on == true)
@@ -162,8 +165,8 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         val w = MeasureSpec.getSize(wSpec); val h = MeasureSpec.getSize(hSpec)
         if (w > 0 && h > 0) {
             val dp = Px.density
-            val cols = Studio.scale.steps.size.coerceAtLeast(5)
-            val strumMin = cols * MIN_TILE * dp
+            val cols = if (board != null) SurfBoard.STRINGS else Studio.scale.steps.size.coerceAtLeast(5)
+            val strumMin = cols * (if (board != null) 40f else MIN_TILE) * dp
             val pad = paddingLeft + paddingRight + 18 * dp          // margins between the parts
             val wpx = resources.displayMetrics.widthPixels
             var xy = minOf(h - paddingTop - paddingBottom, (wpx * (if (wpx / dp < 760f) 0.36f else 0.42f)).toInt()).toFloat()
@@ -257,7 +260,8 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
     private fun showSteps(on: Boolean) {
         val s = steps ?: return
         s.visibility = if (on) VISIBLE else GONE
-        strum.visibility = if (on) GONE else VISIBLE
+        if (board != null) board.visibility = if (on) GONE else VISIBLE
+        else strum.visibility = if (on) GONE else VISIBLE
         requestLayout()
         dock()
         refresh()

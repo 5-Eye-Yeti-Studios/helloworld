@@ -23,6 +23,7 @@ object Audio {
     val leaves = Core.leaves
     val minds = Core.minds
     val hollows = Core.hollows
+    val surf = Core.surf
     val bumble = Core.bumble
     val pickup = Core.pickup
     /** Every engine FoxBox has (one per block type). */

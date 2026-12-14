@@ -7,6 +7,7 @@ import app.foxbox.engines.Leaves
 import app.foxbox.engines.Minds
 import app.foxbox.engines.Pickup
 import app.foxbox.engines.Reflections
+import app.foxbox.engines.Surf
 import app.foxbox.fx.FlowerRack
 import app.foxbox.seq.Transport
 
@@ -24,13 +25,14 @@ object Core {
     val bumble = Bumble()
     val pickup = Pickup()
     val hollows = Hollows()
+    val surf = Surf()
     /** Every engine the app has (one per block type). */
-    val engines: List<Engine> = listOf(gusts, reflections, leaves, minds, bumble, pickup, hollows)
+    val engines: List<Engine> = listOf(gusts, reflections, leaves, minds, bumble, pickup, hollows, surf)
     fun engine(id: String): Engine = engines.first { it.id == id }
     /** A fresh instrument of the same kind as block `id` (a twin for daisy-chained clips). */
     fun newEngine(id: String): Engine = when (id) {
         "gusts" -> Gusts(); "reflections" -> Reflections(); "leaves" -> Leaves(); "minds" -> Minds()
-        "bumble" -> Bumble(); "pickup" -> Pickup(); "hollows" -> Hollows()
+        "bumble" -> Bumble(); "pickup" -> Pickup(); "hollows" -> Hollows(); "surf" -> Surf()
         else -> error("no block $id")
     }
     val flowers = FlowerRack()
