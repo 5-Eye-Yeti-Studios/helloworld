@@ -15,8 +15,8 @@ import kotlin.math.sin
  * Surf's board, played like a harpejji: eight strings standing up the board (low on the left) and five frets
  * running across it. Each string is one voice, as on a real fretboard: it sounds the highest fret held on it, so
  * a lower fret struck under a higher one does nothing. Going higher while the string still sounds (held or ringing
- * out) is legato: tap a higher fret for a hammer-on, or slide up to glide. Going lower is a fresh strike, unless a
- * lower finger is still holding when the higher one lifts: that's a pull-off. Lift every finger and it rings out.
+ * out) is legato: tap a higher fret for a hammer-on. Sliding is legato both ways, gliding up or down. Striking
+ * lower is a fresh strike, unless a lower finger is still holding when the higher one lifts: that's a pull-off. Lift every finger and it rings out.
  * It is in key: each fret up is the next note of the scale, and each string starts two scale notes above the one
  * to its left (as a harpejji's strings are a whole step apart), so the same shape plays the same anywhere.
  */
@@ -230,12 +230,12 @@ class SurfBoard(c: Context) : PixelView(c) {
                 if (cell == old) continue
                 val s = old / FRETS
                 if (cell / FRETS == s) {
-                    // along the string: up past the top fret slides legato; down is a fresh strike, or a pull-off
-                    // onto a lower finger still holding
+                    // along the string: a slide, legato up or down; or, sliding down past a lower finger still
+                    // holding, a pull-off onto it
                     val was = sounding[s]
                     down[id] = cell
                     val m = topFret(s)
-                    if (m != was) sound(s, m, if (m > was) Surf.SLIDE else if (m == cell % FRETS) Surf.STRIKE else Surf.PULL, 0.7f)
+                    if (m != was) sound(s, m, if (m == cell % FRETS) Surf.SLIDE else Surf.PULL, 0.7f)
                 } else {
                     down.remove(id); lifted(s)
                     landed(id, cell, 0.7f)

@@ -21,8 +21,9 @@ import kotlin.math.sin
  * Each of the board's strings is its own voice, monophonic, like a real string under frets: the note it sounds
  * is the highest fret held on it. A fresh strike is a hammer-on (the fingertip knocking the string onto the fret:
  * a thump, a click and the tap's burst into the string). Going higher while the string still sounds is legato: a
- * strike is a soft hammer-on, a slide glides up (every fret it crosses ticking under the finger, with a squeak
- * of string noise); lifting the higher finger off a lower one pulls off to it. Going lower is a fresh strike.
+ * strike is a soft hammer-on; lifting the higher finger off a lower one pulls off to it; striking lower is a
+ * fresh strike. A slide is legato either way: it glides up or down (every fret it crosses ticking under the
+ * finger, with a squeak of string noise).
  * The board says which with [string].
  */
 class Surf : Engine("surf", "Surf") {
@@ -93,8 +94,8 @@ class Surf : Engine("surf", "Surf") {
 
     /**
      * How the next noteOn on a board string's key plays, like a real fret: a [STRIKE] higher than the note the
-     * string is sounding, while it still sounds (held, or ringing out), is a legato hammer-on; a [SLIDE] higher
-     * glides up to it; anything lower is a fresh strike. A [PULL] (the higher finger lifting off a lower one still
+     * string is sounding, while it still sounds (held, or ringing out), is a legato hammer-on, and a lower one is a
+     * fresh strike; a [SLIDE], up or down, glides there legato. A [PULL] (the higher finger lifting off a lower one still
      * down) drops to the lower note legato. The board arms one just before its noteOff / noteOn pair, and the
      * noteOff of an armed key is skipped, so the string keeps sounding through the move.
      */
@@ -107,12 +108,12 @@ class Surf : Engine("surf", "Surf") {
         val how = if (key == armKey) armHow else -1
         if (how >= 0) armKey = -1
         val old = pool.find(key)?.takeIf { it.on }
-        val legato = old != null && when (how) { STRIKE, SLIDE -> note > old.note; PULL -> true; else -> false }
+        val legato = old != null && when (how) { STRIKE -> note > old.note; SLIDE, PULL -> true; else -> false }
         if (old != null && legato) {
             old.held = true; old.level = maxOf(old.level, 0.5f); old.played = 0
             old.note = note
             if (how == SLIDE) {
-                // a slide: the string rings on and glides up to the new fret, ticking over the frets between
+                // a slide (up or down): the string rings on and glides to the new fret, ticking over the frets between
                 old.glide = 1f; old.squeak = 1f
                 old.tapVel = vel * v(lift) * 0.4f
             } else {
