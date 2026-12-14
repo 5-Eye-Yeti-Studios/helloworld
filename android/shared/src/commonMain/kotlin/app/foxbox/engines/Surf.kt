@@ -21,9 +21,10 @@ import kotlin.math.sin
  * Each of the board's strings is its own voice, monophonic, like a real string under frets: the note it sounds
  * is the highest fret held on it. A fresh strike is a hammer-on (the fingertip knocking the string onto the fret:
  * a thump, a click and the tap's burst into the string). Going higher while the string still sounds is legato: a
- * strike is a soft hammer-on; lifting the higher finger off a lower one pulls off to it; striking lower is a
- * fresh strike. A slide is legato either way: it glides up or down (every fret it crosses ticking under the
- * finger, with a squeak of string noise).
+ * strike is a soft hammer-on; lifting the higher finger off a lower one pulls off to it; striking lower while it
+ * still rings is legato too (a fuller tap the more it has rung out). A slide is legato either way: the pitch steps
+ * fret by fret as the finger crosses each wire (a tick under the finger), and the fingertip rubbing the string
+ * squeaks with the finger's own speed (louder and higher the faster it moves, mostly on the wound low strings).
  * The board says which with [string].
  */
 class Surf : Engine("surf", "Surf") {
@@ -37,8 +38,8 @@ class Surf : Engine("surf", "Surf") {
     val thump = p.num("thump", "Tap Thump", 0f, 1f, 0.35f, Fmt.PCT)
     val click = p.num("click", "Tap Click", 0f, 1f, 0.3f, Fmt.PCT)
     init { p.section("Slide (legato)") }
-    val slideTime = p.num("slideTime", "Slide Time", 0.01f, 0.5f, 0.09f, Fmt.SEC, exp = true)
-    val zip = p.num("zip", "Fret Squeak", 0f, 1f, 0.45f, Fmt.PCT)
+    val slideTime = p.num("slideTime", "Fret Glide", 0.005f, 0.25f, 0.025f, Fmt.SEC, exp = true)
+    val zip = p.num("zip", "Finger Squeak", 0f, 1f, 0.45f, Fmt.PCT)
     val lift = p.num("lift", "Legato Tap", 0f, 1f, 0.35f, Fmt.PCT)
     init { p.section("Tone") }
     val cutoff = p.num("cutoff", "Tone", 300f, 14000f, 7000f, Fmt.HZ, exp = true)
@@ -75,9 +76,15 @@ class Surf : Engine("surf", "Surf") {
         var thumpPh = 0f
         var clickN = 0
         var clickHp = 0f
-        /** A slide's string squeak (while it glides) and the tick of each fret crossed. */
-        var squeak = 0f
+        /** The fingertip rubbing the string as it slides: how hard (from the finger's speed), and its pitch. */
+        var rub = 0f
+        var rubT = 0f
+        var rubHz = 800f
+        var bpLow = 0f
+        var bpBand = 0f
+        /** The tick of a fret wire passing under the finger, and how loud. */
         var tick = 0
+        var tickAmp = 0f
         var sqLp = 0f
         override val active get() = on
         fun read(d: Float): Float {
@@ -98,8 +105,8 @@ class Surf : Engine("surf", "Surf") {
 
     /**
      * How the next noteOn on a board string's key plays, like a real fret: a [STRIKE] higher than the note the
-     * string is sounding, while it still sounds (held, or ringing out), is a legato hammer-on, and a lower one is a
-     * fresh strike; a [SLIDE], up or down, glides there legato. A [PULL] (the higher finger lifting off a lower one still
+     * string is sounding, while it still sounds (held, or ringing out), is a legato hammer-on, and a lower one (only
+     * sent when nothing higher is held) is legato too while it rings; a [SLIDE], up or down, steps there legato. A [PULL] (the higher finger lifting off a lower one still
      * down) drops to the lower note legato. The board arms one just before its noteOff / noteOn pair, and the
      * noteOff of an armed key is skipped, so the string keeps sounding through the move.
      */
@@ -112,18 +119,24 @@ class Surf : Engine("surf", "Surf") {
         val how = if (key == armKey) armHow else -1
         if (how >= 0) armKey = -1
         val old = pool.find(key)?.takeIf { it.on }
-        val legato = old != null && when (how) { STRIKE -> note > old.note; SLIDE, PULL -> true; else -> false }
+        // (striking lower is legato too while the string still rings with nothing held: a higher fret held is the board's)
+        val legato = old != null && when (how) { STRIKE -> note != old.note; SLIDE, PULL -> true; else -> false }   // the same fret again: a fresh strike
         if (old != null && legato) {
             old.held = true; old.level = maxOf(old.level, 0.5f); old.played = 0
             old.note = note
+            // how much the string still rings: a nearly rung-out string needs a fuller tap to speak again
+            val ringing = (old.level / 0.03f).coerceIn(0f, 1f)
             if (how == SLIDE) {
-                // a slide (up or down): the string rings on and glides to the new fret, ticking over the frets between
-                old.glide = 1f; old.squeak = 1f
-                old.tapVel = vel * v(lift) * 0.4f
+                // a slide (up or down): the string rings on and steps to the new fret as the finger crosses its wire
+                // (a quick glide smooths the step), the wire ticking under the finger as hard as it's moving
+                old.glide = 1f
+                old.tick = (SRF * 0.0025f).toInt(); old.tickAmp = 0.25f + 0.75f * old.rubT.coerceAtMost(1f)
+                old.tapVel = vel * v(lift) * 0.25f * (1f - ringing * 0.5f)
             } else {
-                // a hammer-on (or pull-off): the string jumps to the new fret, nudged by a soft tap, no knock
+                // a hammer-on (or pull-off, or a lower note while it rings): it jumps to the new fret with a soft tap
                 old.glide = 0f; old.cur = note.toFloat()
-                old.tapVel = vel * (0.15f + 0.85f * v(lift)) * (if (how == PULL) 0.6f else 1f)
+                val soft = (0.15f + 0.85f * v(lift)) * (if (how == PULL) 0.6f else 1f)
+                old.tapVel = vel * (soft + (1f - soft) * (1f - ringing))
             }
             old.tap = (SRF / mtof(note.toFloat())).toInt().coerceIn(8, 2000)
             noted(note); return
@@ -132,12 +145,24 @@ class Surf : Engine("surf", "Surf") {
         val v = pool.start(key, note, vel)
         v.buf.fill(0f); v.w = 0; v.lp = 0f; v.tapLp = 0f; v.sqLp = 0f; v.clickHp = 0f
         v.on = true; v.held = true; v.level = 1f; v.played = 0
-        v.cur = note.toFloat(); v.glide = 0f; v.squeak = 0f; v.tick = 0
+        v.cur = note.toFloat(); v.glide = 0f; v.tick = 0; v.rub = 0f; v.rubT = 0f; v.bpLow = 0f; v.bpBand = 0f
         v.tap = (SRF / mtof(note.toFloat())).toInt().coerceIn(8, 2000)
         v.tapVel = vel; v.thumpEnv = vel; v.thumpPh = 0f; v.clickN = (SRF * 0.004f).toInt()
         v.pan = ((note % 12) / 11f - 0.5f) * 0.5f
         noted(note)
     }
+    /**
+     * The finger holding a board string is moving along it at [fretsPerSec]: its tip rubs the string (the board sends
+     * this as the finger moves; it fades within ~50 ms once the finger stops). Faster is louder and higher, like a
+     * fingertip over a wound string's ridges; plain (high) strings barely squeak.
+     */
+    fun rub(key: Int, fretsPerSec: Float) {
+        val sv = pool.find(key)?.takeIf { it.on && it.held } ?: return
+        val sp = fretsPerSec.coerceIn(0f, 40f)
+        sv.rubT = kotlin.math.sqrt(sp / 12f).coerceAtMost(1.3f)
+        sv.rubHz = (250f + sp * 110f).coerceAtMost(5000f)
+    }
+
     override fun noteOff(key: Int) {
         // a legato move on the string keeps it: the noteOn that comes next moves it
         if (key == armKey) return
@@ -162,8 +187,10 @@ class Surf : Engine("surf", "Surf") {
         val vibMul = 1f + vib * sin(TAU * vibPh)
         val thumpAmt = v(thump) * 0.9f; val clickAmt = v(click) * 0.7f
         val zipAmt = v(zip)
-        // the glide: a slide takes Slide Time, however far it goes
+        // the glide smoothing each fret step of a slide (Fret Glide)
         val glideStep = n / (v(slideTime) * SRF)
+        val rubFade = exp(-n / (0.05f * SRF))
+        val rubUp = 1f - exp(-1f / (0.006f * SRF)); val rubDown = 1f - exp(-1f / (0.06f * SRF))
         // the thump: a fingertip knocking the board, a low note that dies in ~40 ms
         val thumpW = TAU * 110f / SRF
         val bl = bufL; val brr = bufR
@@ -180,14 +207,18 @@ class Surf : Engine("surf", "Surf") {
                 sv.cur = if (kotlin.math.abs(d) <= stepS) sv.note.toFloat() else sv.cur + kotlin.math.sign(d) * stepS
                 sv.glide = (sv.glide - glideStep).coerceAtLeast(0f)
                 if (sv.glide == 0f) sv.cur = sv.note.toFloat()
-                // each fret crossed on the way ticks under the finger
-                if (kotlin.math.floor(from) != kotlin.math.floor(sv.cur) || kotlin.math.ceil(from) != kotlin.math.ceil(sv.cur)) sv.tick = (SRF * 0.003f).toInt()
             } else sv.cur = sv.note.toFloat()
             val p0 = (SRF / (mtof(from + bend + sv.bend) * vibMul)).coerceIn(2f, 4000f)
             val period = (SRF / (mtof(sv.cur + bend + sv.bend) * vibMul)).coerceIn(2f, 4000f)
             val dp = (period - p0) / n
-            val squeakA = if (sv.glide > 0f) zipAmt * 0.18f * sv.vel else 0f
-            if (sv.glide <= 0f) sv.squeak = 0f
+            // the finger's rub: wound (low) strings squeak, plain (high) ones barely; it fades once the finger stops
+            val wound = ((76f - sv.cur) / 28f).coerceIn(0.2f, 1f)
+            val rubAmt = zipAmt * 0.22f * wound
+            if (!sv.held) sv.rubT = 0f
+            val rubT = sv.rubT
+            sv.rubT *= rubFade
+            val bpF = 2f * sin(kotlin.math.PI.toFloat() * sv.rubHz.coerceAtMost(SRF * 0.2f) / SRF)
+            val tickA = zipAmt * 0.35f * sv.tickAmp
             // loss per trip round the loop, so the string falls 60 dB in its ring (held) or release (let go) time
             val t60 = if (sv.held) ringS else relS
             val g = exp(ln(0.001f) * (period / SRF) / t60)
@@ -198,14 +229,23 @@ class Surf : Engine("surf", "Surf") {
             for (i in 0 until n) {
                 var x = 0f
                 if (sv.tap > 0) { sv.tap--; val z = rng.bi() * sv.tapVel; sv.tapLp = z + (sv.tapLp - z) * tapA; x = sv.tapLp }
-                // the slide's noise: string squeak while it moves, a sharper tick at each fret, high-passed
                 var direct = 0f
-                if (squeakA > 0f || sv.tick > 0) {
-                    var z = rng.bi() * squeakA
-                    if (sv.tick > 0) { sv.tick--; z += rng.bi() * zipAmt * 0.5f * sv.vel }
+                // the fingertip rubbing the windings: noise through a band that rises with the finger's speed
+                if (rubT > 0.002f || sv.rub > 0.002f) {
+                    sv.rub += (rubT - sv.rub) * (if (rubT > sv.rub) rubUp else rubDown)
+                    val z = rng.bi() * sv.rub * rubAmt
+                    sv.bpLow += bpF * sv.bpBand
+                    val hi = z - sv.bpLow - 0.35f * sv.bpBand
+                    sv.bpBand += bpF * hi
+                    direct += sv.bpBand * 0.9f; x += sv.bpBand * 0.15f
+                } else if (sv.rub != 0f) { sv.rub = 0f; sv.bpLow = 0f; sv.bpBand = 0f }
+                // a fret wire passing under the finger: a short, bright tick
+                if (sv.tick > 0) {
+                    sv.tick--
+                    val z = rng.bi() * tickA
                     sv.sqLp += (z - sv.sqLp) * 0.25f
                     val hp = z - sv.sqLp
-                    x += hp * 0.5f; direct += hp
+                    direct += hp; x += hp * 0.3f
                 }
                 // the hammer-on's knock: thump and click, under the string
                 if (th > 1e-4f) { direct += sin(sv.thumpPh) * th * thumpAmt; sv.thumpPh += thumpW; th *= thD }

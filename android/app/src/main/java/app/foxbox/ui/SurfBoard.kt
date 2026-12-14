@@ -46,6 +46,10 @@ class SurfBoard(c: Context) : PixelView(c) {
     private val small = Px.text(9f, Pal.SAND)
     /** Pointer → the string and fret it holds (string * FRETS + fret). */
     private val down = HashMap<Int, Int>()
+    /** Each finger's last height and time, and its smoothed speed along the string (frets a second). */
+    private val lastY = HashMap<Int, Float>()
+    private val lastT = HashMap<Int, Long>()
+    private val speed = HashMap<Int, Float>()
     /** Each string is one voice: the fret it sounds (-1: none held) and the engine it sounds on. */
     private val sounding = IntArray(STRINGS) { -1 }
     private val stringOn = arrayOfNulls<app.foxbox.audio.Engine>(STRINGS)
@@ -221,31 +225,46 @@ class SurfBoard(c: Context) : PixelView(c) {
                 // a firmer tap lower in the fret sounds a little louder
                 val fh = height / FRETS.toFloat()
                 val inFret = 1f - ((e.getY(i) % fh) / fh)
+                lastY[id] = e.getY(i); lastT[id] = e.eventTime; speed[id] = 0f
                 landed(id, cellAt(e.getX(i), e.getY(i)), 0.6f + 0.35f * inFret)
             }
             MotionEvent.ACTION_MOVE -> for (p in 0 until e.pointerCount) {
                 val id = e.getPointerId(p)
                 val old = down[id] ?: continue
-                val cell = cellAt(e.getX(p), e.getY(p))
-                if (cell == old) continue
-                val s = old / FRETS
-                if (cell / FRETS == s) {
-                    // along the string: a slide, legato up or down; or, sliding down past a lower finger still
-                    // holding, a pull-off onto it
-                    val was = sounding[s]
-                    down[id] = cell
-                    val m = topFret(s)
-                    if (m != was) sound(s, m, if (m == cell % FRETS) Surf.SLIDE else Surf.PULL, 0.7f)
-                } else {
-                    down.remove(id); lifted(s)
-                    landed(id, cell, 0.7f)
-                }
+                // how fast the finger moves along its string (up or down the board), smoothed a little
+                val y = e.getY(p)
+                val dt = ((e.eventTime - (lastT[id] ?: e.eventTime)) / 1000f).coerceAtLeast(0.004f)
+                val raw = kotlin.math.abs(y - (lastY[id] ?: y)) / (height / FRETS.toFloat()) / dt
+                val sp = (speed[id] ?: 0f) * 0.55f + raw * 0.45f
+                speed[id] = sp; lastY[id] = y; lastT[id] = e.eventTime
+                val cell = cellAt(e.getX(p), y)
+                if (cell != old) moved(id, old, cell)
+                // the finger sounding its string rubs it as it moves: Surf squeaks with its speed
+                val now = down[id] ?: continue
+                val st = now / FRETS
+                if (sounding[st] == now % FRETS) (stringOn[st] as? Surf)?.let { sf -> val k = keyOf(st); Audio.post { sf.rub(k, sp) } }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
                 val ids = if (e.actionMasked == MotionEvent.ACTION_CANCEL) down.keys.toList() else listOf(e.getPointerId(e.actionIndex))
-                ids.forEach { id -> down.remove(id)?.let { lifted(it / FRETS) } }
+                ids.forEach { id -> lastY.remove(id); lastT.remove(id); speed.remove(id); down.remove(id)?.let { lifted(it / FRETS) } }
             }
         }
         return true
+    }
+
+    /** A finger moved from one cell to another while down. */
+    private fun moved(id: Int, old: Int, cell: Int) {
+        val s = old / FRETS
+        if (cell / FRETS == s) {
+            // along the string: a slide, legato up or down; or, sliding down past a lower finger still
+            // holding, a pull-off onto it
+            val was = sounding[s]
+            down[id] = cell
+            val m = topFret(s)
+            if (m != was) sound(s, m, if (m == cell % FRETS) Surf.SLIDE else Surf.PULL, 0.7f)
+        } else {
+            down.remove(id); lifted(s)
+            landed(id, cell, 0.7f)
+        }
     }
 }
