@@ -30,7 +30,9 @@ abstract class PixelView(c: Context) : View(c) {
 @SuppressLint("ViewConstructor")
 class Btn(c: Context, var text: String, var accent: Int = Pal.ORANGE, private val minW: Int = 0) : PixelView(c) {
     var on = false; set(v) { if (field != v) { field = v; invalidate() } }
-    var blink = false; set(v) { field = v; animated = v; invalidate() }
+    var blink = false; set(v) { field = v; animated = v || exotic; invalidate() }
+    /** Flickers violet, teal and sky, like an exotic's name in Wildwood Hall (a Melt that's ready). */
+    var exotic = false; set(v) { if (field != v) { field = v; animated = v || blink; invalidate() } }
     var icon: Sprite? = null
     /** The face when it isn't lit (cream; Hollows uses white). */
     var face = Pal.CREAM
@@ -70,9 +72,10 @@ class Btn(c: Context, var text: String, var accent: Int = Pal.ORANGE, private va
 
     override fun paint(c: Canvas) {
         val lit = on && (!blink || (System.currentTimeMillis() / 300) % 2 == 0L)
-        val bg = when { pressed -> Pal.PAPER; lit -> accent; else -> face }
+        val flick = if (exotic && !pressed) when ((System.currentTimeMillis() / 250 % 3).toInt()) { 0 -> 0xFFB060F0.toInt(); 1 -> 0xFF20C0B0.toInt(); else -> 0xFF60E0F0.toInt() } else 0
+        val bg = when { pressed -> Pal.PAPER; flick != 0 -> flick; lit -> accent; else -> face }
         c.pixelBox(u, u, width - u, height - u, bg)
-        textP.color = if (lit && !pressed) textOn(accent) else Pal.BROWN_D
+        textP.color = if (flick != 0) Pal.CREAM else if (lit && !pressed) textOn(accent) else Pal.BROWN_D
         textP.textSize = Px.dp(14f)
         val pad = Px.dp(8f)
         val ic = icon

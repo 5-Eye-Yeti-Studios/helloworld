@@ -554,7 +554,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
     private var toldRing = false
 
     /** Another project (or an undo): nothing held or following carries over (■ silences the blocks). */
-    private fun forgetFollowers() { synchronized(rings) { holding.clear(); heldNotes.clear(); rings.clear(); linger.clear() } }
+    private fun forgetFollowers() { synchronized(rings) { holding.clear(); heldNotes.clear(); rings.clear(); linger.clear() }; meltPlans.clear(); meltBusy.clear() }
 
     /** Let every follower go (their tails ring out). */
     private fun dropFollowers(keep: Engine?) {
@@ -571,7 +571,6 @@ object Studio : Transport.Listener, MidiInput.Sink {
 
     /** Whether a Pick-up has instruments following now (its key lights). */
     fun pickedUp(m: Macro) = synchronized(rings) { rings.any { it.rule.id == m.id } }
-    fun meltRunning(m: Macro) = "mlt:" + m.id in t.waiting
 
     /**
      * A macro key pressed. Nothing sounds on a press: a Follow switches on (again: off), a Pick-up enrolls its roster
@@ -637,42 +636,93 @@ object Studio : Transport.Listener, MidiInput.Sink {
             else "Pick-up ${m.tag(project.macros)}: ${joined.joinToString { it.title }} follow from your next note or chord")
         changed()
     }
+    /** A worked-out melt: the scene it heard ([source] clip ids), a made-up clip per instrument, and the clips it lands on. */
+    private class MeltPlan(val source: Set<String>, val clips: List<Pair<Clip, Engine>>, val dest: List<Clip>, val bars: Int)
+    /** Ready melts (key flickering), melts being worked out, and running melts' made-up clips. */
+    private val meltPlans = HashMap<String, MeltPlan>()
+    private val meltBusy = HashSet<String>()
+    private val meltClips = HashMap<String, List<String>>()
+
+    /** 0 idle, 1 listening (working it out), 2 ready (flickers), 3 melting. */
+    fun meltState(m: Macro) = when {
+        "mlt:" + m.id in t.waiting -> 3
+        m.id in meltPlans -> 2
+        m.id in meltBusy -> 1
+        else -> 0
+    }
+    /** The MIDI clips playing now (the scene a melt hears). */
+    private fun playingScene() = project.clips.filter { it.id in t.playing_ids }
+
     /**
-     * A Melt (experimental): at the next bar, the clip playing on its clip's instrument stops and a made-up
-     * transition of [Macro.bars] bars plays instead, melting it into the chosen clip, which then takes over.
-     * Pressed again while it runs: it stops melting and the chosen clip comes in at the next bar.
+     * A Melt (experimental), one press at a time, so you stay in charge: the first press listens to the scene
+     * playing and works out the melt (off the main thread); when its key flickers it's ready, and the next press
+     * melts at the next bar: the scene's clips stop, each instrument plays its made-up bars, and the chosen clips
+     * take over. Pressed while melting: cut short, the chosen clips come in at the next bar. If the scene changed
+     * since it listened, a press listens again instead.
      */
-    /** Each running Melt's made-up clip (audio thread). */
-    private val meltClips = HashMap<String, String>()
     private fun melt(m: Macro) {
-        val dest = m.target?.let { id -> project.clips.firstOrNull { it.id == id } }
-            ?: run { message("Melt ${m.tag(project.macros)}: its clip is gone. Hold it to choose another"); return }
-        val e = engine(dest.engine)
-        val job = "mlt:" + m.id
-        val playing = t.playing_ids
-        val src = project.clips.firstOrNull { it.engine == dest.engine && it.id != dest.id && it.id in playing }
-            ?: dest.takeIf { it.id in playing }
-        val melodic = Blocks.get(dest.engine)?.melodic == true
-        val notes = Melt.build(src?.notes?.toList() ?: emptyList(), src?.lengthTicks ?: 0, dest.notes.toList(), dest.lengthTicks,
-            m.bars, melodic, Audio.scaleMask, HashMap(m.melt), System.nanoTime())
-        val temp = Clip(engine = dest.engine, name = "Melt", lengthTicks = m.bars * Ticks.BAR, notes = notes.toMutableList())
-        val skip = job in t.waiting
-        Audio.post {
-            if (skip) {   // a second press: cut the melt short, the new clip comes in at the next bar
-                val at = t.barAhead()
-                t.schedule(job, 0.0, null)
-                meltClips.remove(m.id)?.let { t.stopClip(it) }
-                if (src != null && src !== dest) t.schedule("mlt0:" + m.id, at, { t.stopClip(src.id) })
-                t.launch(dest, e, at); changed(); return@post
+        val tag = "Melt ${m.tag(project.macros)}"
+        val dest = m.targets.mapNotNull { id -> project.clips.firstOrNull { it.id == id } }
+        if (dest.isEmpty()) { message("$tag: its clips are gone. Hold it to choose others"); return }
+        when (meltState(m)) {
+            3 -> {
+                Audio.post {
+                    val at = t.barAhead()
+                    t.schedule("mlt:" + m.id, 0.0, null)
+                    meltClips.remove(m.id)?.forEach { t.stopClip(it) }
+                    for (c in dest) t.launch(c, engine(c.engine), at)
+                    changed()
+                }
+                message("$tag: cut short, its clips come in at the next bar")
             }
-            val at = if (t.playing) t.barAhead() else 0.0
-            if (src != null) t.schedule("mlt0:" + m.id, at, { t.stopClip(src.id) })
-            t.launch(temp, e, at); meltClips[m.id] = temp.id
-            val end = at + m.bars * Ticks.BAR
-            t.schedule(job, end, { t.stopClip(temp.id); meltClips.remove(m.id); t.launch(dest, e, end); changed() })
-            changed()
+            1 -> message("$tag: still listening…")
+            2 -> {
+                val plan = meltPlans.getValue(m.id)
+                if (playingScene().map { it.id }.toSet() != plan.source) { meltPlans.remove(m.id); listen(m, "the scene changed, listening again…"); return }
+                meltPlans.remove(m.id)
+                Audio.post {
+                    val at = if (t.playing) t.barAhead() else 0.0
+                    // the scene stops as the melt starts; the chosen clips come in as it ends
+                    if (plan.source.isNotEmpty()) t.schedule("mlt0:" + m.id, at, { plan.source.forEach { t.stopClip(it) } })
+                    for ((c, e) in plan.clips) t.launch(c, e, at)
+                    meltClips[m.id] = plan.clips.map { it.first.id }
+                    val end = at + plan.bars * Ticks.BAR
+                    t.schedule("mlt:" + m.id, end, {
+                        meltClips.remove(m.id)?.forEach { t.stopClip(it) }
+                        for (c in plan.dest) t.launch(c, engine(c.engine), end)
+                        changed()
+                    })
+                    changed()
+                }
+                message("$tag: melting" + if (t.playing) " from the next bar" else "")
+            }
+            else -> listen(m, "listening to the scene…")
         }
-        message("Melt ${m.tag(project.macros)}: " + if (skip) "cut short, \"${dest.name}\" comes in at the next bar" else (src?.let { "\"${it.name}\"" } ?: "silence") + " melts into \"${dest.name}\" over ${m.bars} bar${if (m.bars == 1) "" else "s"}" + if (t.playing) ", from the next bar" else "")
+    }
+
+    /** Work out a melt from the scene playing now into the macro's clips, off the main thread; its key flickers when done. */
+    private fun listen(m: Macro, say: String) {
+        val tag = "Melt ${m.tag(project.macros)}"
+        val scene = playingScene()
+        val dest = m.targets.mapNotNull { id -> project.clips.firstOrNull { it.id == id } }
+        fun group(l: List<Clip>) = l.groupBy { it.engine }.mapValues { (_, cs) -> cs.map { Melt.Src(it.notes.toList(), it.lengthTicks) } }
+        val src = group(scene); val dst = group(dest)
+        val mask = Audio.scaleMask; val amt = HashMap(m.melt); val bars = m.bars; val seed = System.nanoTime()
+        val melodic = (src.keys + dst.keys).associateWith { Blocks.get(it)?.melodic == true }
+        meltBusy += m.id; changed(); message("$tag: $say")
+        Thread {
+            val made = runCatching { Melt.scene(src, dst, { melodic[it] == true }, bars, mask, amt, seed) }.getOrNull()
+            main.post {
+                meltBusy.remove(m.id)
+                if (made == null || macro(m.id) == null) { changed(); return@post }
+                val clips = made.filter { it.value.isNotEmpty() }.map { (id, notes) ->
+                    Clip(engine = id, name = "Melt", lengthTicks = bars * Ticks.BAR, notes = notes.toMutableList()) to engine(id)
+                }
+                meltPlans[m.id] = MeltPlan(scene.map { it.id }.toSet(), clips, dest, bars)
+                message("$tag: ready. Press it to melt at the next bar")
+                changed()
+            }
+        }.apply { isDaemon = true; name = "melt" }.start()
     }
 
     /** A Pick-up's followers let go (their tails ring out). */
@@ -756,6 +806,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
     }
     fun updateMacro(m: Macro) {
         synchronized(rings) { rings.forEach { r -> if (r.rule.id == m.id) r.rule = m } }
+        meltPlans.remove(m.id)   // (a Melt set up again listens afresh)
         // a Follow on, now covering other instruments: it may take over from (or give way to) other Follows
         if (m.kind == Macro.Kind.FOLLOW && m.id in project.follows) setFollow(m, true)
         save(); changed()

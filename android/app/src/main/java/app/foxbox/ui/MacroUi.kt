@@ -177,13 +177,15 @@ object MacroUi {
 
     // ------------------------------------------------------------------ Melt
 
-    /** Melt: which clip the playing one becomes, over how many bars, and how it comes apart on the way. */
+    /** Melt: the scene it melts into (any clips), over how many bars, and how it comes apart on the way. */
     private fun melt(a: Activity, m: Macro, new: Boolean) {
         val clips = Studio.project.clips.filter { !it.jam && !it.arr }
-        if (clips.isEmpty()) { Studio.message("Melt needs a clip to melt into: record one first"); return }
-        SnesDialog.choose(a, "Melt: into which clip?", clips.map { "${it.name} (${Audio.engine(it.engine).title})" }, clips.indexOfFirst { it.id == m.target }) { i ->
-            m.target = clips[i].id
-            val opts = listOf(1, 2, 4, 8, 16)
+        if (clips.isEmpty()) { Studio.message("Melt needs clips to melt into: record some first"); return }
+        pickMany(a, "Melt: into which scene?", "Tick the clips the music becomes (any instruments). Whatever is playing when you press Melt is what melts into them; an instrument with nothing to become ghosts out, one with nothing playing grows in.",
+            clips.map { "${it.name} (${Audio.engine(it.engine).title})" }, clips.indices.filter { clips[it].id in m.targets }.toSet()) { set ->
+            if (set.isEmpty()) { Studio.message("Tick at least one clip to melt into"); melt(a, m, new); return@pickMany }
+            m.targets.clear(); m.targets += set.sorted().map { clips[it].id }
+            val opts = (1..8).toList()
             SnesDialog.choose(a, "Melt: over how many bars?", opts.map { "$it bar${if (it == 1) "" else "s"}" }, opts.indexOf(m.bars)) { j ->
                 m.bars = opts[j]; meltKnobs(a, m, new)
             }
@@ -194,7 +196,7 @@ object MacroUi {
         val ps = app.foxbox.audio.Params()
         val knobs = app.foxbox.seq.Melt.CONTROLS.map { c -> ps.num(c.id, c.name, 0f, 1f, m.melt[c.id] ?: c.def, app.foxbox.audio.Fmt.PCT) }
         val d = SnesDialog(a, "Melt: how it comes apart")
-        d.message("At the next bar, the clip playing on that instrument melts into the one you chose, through ${m.bars} bar${if (m.bars == 1) "" else "s"} of made-up notes: it starts like the old clip, comes apart in the middle and settles into the new one, kept in key. Each knob is a way of coming apart: " +
+        d.message("Press Melt and it listens to the scene playing and works out the melt; its key flickers when it's ready. Press again and, at the next bar, the scene melts into yours through ${m.bars} bar${if (m.bars == 1) "" else "s"} of made-up notes: it starts like the old scene, comes apart in the middle and lands on the new one, kept in key and on the beat. Each knob is a way of coming apart: " +
             app.foxbox.seq.Melt.CONTROLS.joinToString("; ") { "${it.name}: ${it.about}" } + ".")
         val grid = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
         knobs.chunked(4).forEachIndexed { row, ks ->

@@ -7,10 +7,14 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Melt (experimental): the notes that carry one clip into another over some bars. Each bar is a blend
+ * Melt (experimental): the notes that carry one scene into another over some bars, one made-up clip
+ * per instrument. Each bar of an instrument is a blend of what it played and what it will play
+ * (notes paired by where they fall, sliding in time, pitch and loudness), Each bar is a blend
  * of the two (notes paired by where they fall, sliding in time, pitch and loudness from the old clip's
  * towards the new one's), and in the middle of the melt the blend comes apart by twelve MIDI effects
- * named for what they feel like. It starts like the old clip and lands on the new one, always in key
+ * named for what they feel like, with set pieces at the peak: a bar that flickers between old and new,
+ * one flipped upside down, one that explodes, ghost echoes, a bar squeezed into three beats, notes
+ * hopping to other instruments. It starts like the old scene and lands on the new one, always in key
  * (melodic) and on a 1/64 grid; a drum clip keeps its own pads, so only time and loudness move.
  */
 object Melt {
@@ -36,13 +40,53 @@ object Melt {
     private const val MAX_PER_BAR = 48
 
     private class N(var tick: Int, var dur: Int, var note: Int, var vel: Float)
+    /** A clip's notes and loop length. */
+    class Src(val notes: List<Clip.Note>, val len: Int)
+
+    /**
+     * A whole scene: what each instrument plays now ([src], by block id; several clips each) into what it will
+     * ([dst]). Instruments only in [src] ghost out; only in [dst], grow in. Returns each instrument's melt.
+     */
+    fun scene(src: Map<String, List<Src>>, dst: Map<String, List<Src>>, melodic: (String) -> Boolean, bars: Int, mask: Int,
+              amt: Map<String, Float>, seed: Long): Map<String, List<Clip.Note>> {
+        val ids = (src.keys + dst.keys).toList()
+        val res = LinkedHashMap<String, MutableList<Clip.Note>>()
+        ids.forEachIndexed { i, id -> res[id] = buildAll(src[id].orEmpty(), dst[id].orEmpty(), bars, melodic(id), mask, amt, seed + i * 7919L).toMutableList() }
+        // notes hop to other instruments in the middle: the parts trade places, like ghosts
+        val mel = ids.filter(melodic)
+        val hop = ((amt["fracture"] ?: 0f) + (amt["multiply"] ?: 0f) + (amt["evaporate"] ?: 0f)) / 3f
+        if (mel.size > 1 && hop > 0f) {
+            val rnd = Random(seed xor 0x5EED)
+            val n = bars.coerceIn(1, 64)
+            val mid = mel.associateWith { id -> res[id]!!.map { it.note }.sorted().let { if (it.isEmpty()) 60 else it[it.size / 2] } }
+            for (id in mel) {
+                val moved = ArrayList<Clip.Note>()
+                res[id]!!.removeAll { x ->
+                    val m = sin(PI * (x.tick / BAR + 1f) / (n + 1f)).toFloat()
+                    (m > 0.5f && rnd.nextFloat() < hop * m * 0.25f).also { if (it) moved += x }
+                }
+                for (x in moved) {
+                    val to = mel[rnd.nextInt(mel.size)]
+                    // into the other instrument's register, an octave at a time, in key
+                    var note = x.note; val c = mid[to]!!
+                    while (note < c - 9) note += 12; while (note > c + 9) note -= 12
+                    res[to]!! += Clip.Note(x.tick, x.dur, snap(note, mask), x.vel * 0.8f)
+                }
+            }
+        }
+        return res.mapValues { (_, l) -> l.sortedBy { it.tick } }
+    }
 
     /**
      * The melt's notes, [bars] bars long, from [a] (looping every [aLen] ticks; empty: from silence) into [b]
      * (every [bLen]). [mask]: the key's pitch classes (bit per pitch class from C). [amt]: control id → 0..1.
      */
     fun build(a: List<Clip.Note>, aLen: Int, b: List<Clip.Note>, bLen: Int, bars: Int, melodic: Boolean, mask: Int,
-              amt: Map<String, Float>, seed: Long): List<Clip.Note> {
+              amt: Map<String, Float>, seed: Long): List<Clip.Note> =
+        buildAll(listOf(Src(a, aLen)), listOf(Src(b, bLen)), bars, melodic, mask, amt, seed)
+
+    /** One instrument's melt from its clips [a] (they play together) into [b]. */
+    fun buildAll(a: List<Src>, b: List<Src>, bars: Int, melodic: Boolean, mask: Int, amt: Map<String, Float>, seed: Long): List<Clip.Note> {
         val rnd = Random(seed)
         val out = ArrayList<Clip.Note>()
         val n = bars.coerceIn(1, 64)
@@ -51,10 +95,13 @@ object Melt {
             val p = (bar + 0.5f) / n                                   // how far through
             val e = p * p * (3 - 2 * p)                                 // old → new, eased
             val m = sin(PI * (bar + 1f) / (n + 1f)).toFloat()          // how melted: most in the middle
-            val src = window(a, aLen, bar)
-            val dst = window(b, bLen, bar)
-            var notes = blend(src, dst, e, melodic, mask, rnd)
+            val src = a.flatMap { window(it.notes, it.len, bar) }.sortedBy { it.tick }
+            val dst = b.flatMap { window(it.notes, it.len, bar) }.sortedBy { it.tick }
+            // Glitch's set piece: a bar that flickers between the old and the new every sixteenth
+            var notes = if (rnd.nextFloat() < k("glitch") * m * 0.8f && src.isNotEmpty() && dst.isNotEmpty()) flicker(src, dst, e, rnd)
+                else blend(src, dst, e, melodic, mask, rnd)
             notes = shape(notes, m, p, melodic, mask, rnd, ::k)
+            notes = setPieces(notes, m, melodic, mask, rnd, ::k)
             // tidy: on the grid, in the bar, in key, no doubles, not too many
             val seen = HashSet<Long>()
             notes.map { x ->
@@ -80,6 +127,48 @@ object Melt {
             loop++
         }
         return res.sortedBy { it.tick }
+    }
+
+    /** Every sixteenth comes from the old bar or the new one, more often the new as it goes. */
+    private fun flicker(src: List<N>, dst: List<N>, e: Float, rnd: Random): MutableList<N> {
+        val res = ArrayList<N>()
+        for (i in 0 until 16) {
+            val from = if (rnd.nextFloat() < 0.25f + 0.5f * e) dst else src
+            from.filter { it.tick / Ticks.STEP == i }.forEach { res += N(it.tick, minOf(it.dur, Ticks.STEP), it.note, it.vel) }
+        }
+        return res
+    }
+
+    /**
+     * The big moments, most likely at the melt's peak: flipped upside down (Fracture), exploded (Balloon), squeezed
+     * into three beats (Leak and Glitch), ghost echoes (Evaporate and Whimper).
+     */
+    private fun setPieces(input: MutableList<N>, m: Float, melodic: Boolean, mask: Int, rnd: Random, k: (String) -> Float): MutableList<N> {
+        var ns = input
+        if (ns.isEmpty()) return ns
+        val centre = ns.map { it.note }.sorted()[ns.size / 2]
+        // upside down: every note mirrored about the middle of the bar's range
+        if (melodic && rnd.nextFloat() < k("fracture") * m * 0.7f) ns.forEach { it.note = snap(2 * centre - it.note, mask) }
+        // exploded: a burst across octaves on a beat, then a beat of shocked silence
+        if (rnd.nextFloat() < k("balloon") * m * 0.8f) {
+            val beat = 1 + rnd.nextInt(2); val at = beat * Ticks.PPQ
+            val pool = ns.filter { it.tick < at }.ifEmpty { ns }.take(4)
+            ns = ns.filter { it.tick < at || it.tick >= at + Ticks.PPQ * 2 }.toMutableList()
+            pool.forEachIndexed { i, x -> for (o in (if (melodic) listOf(-12, 0, 12, 24) else listOf(0))) ns += N(at + i * GRID, GRID * 3, x.note + o, (x.vel + 0.2f).coerceAtMost(1f)) }
+        }
+        // squeezed: the bar played in three beats, its first beat again to fill the fourth
+        if (rnd.nextFloat() < (k("leak") + k("glitch")) / 2f * m * 0.6f) {
+            ns.forEach { it.tick = it.tick * 3 / 4; it.dur = it.dur * 3 / 4 }
+            ns.filter { it.tick < Ticks.PPQ }.map { N(it.tick + 3 * Ticks.PPQ, it.dur, it.note, it.vel * 0.8f) }.let { ns.addAll(it) }
+        }
+        // ghosts: quiet echoes an octave up, fading, trailing the notes that are going
+        val ghost = (k("evaporate") + k("whimper")) / 2f * m
+        if (ghost > 0f) {
+            val echoes = ArrayList<N>()
+            ns.forEach { x -> if (rnd.nextFloat() < ghost * 0.5f) for (i in 1..3) echoes += N(x.tick + i * Ticks.PPQ / 2, GRID * 4, if (melodic) x.note + 12 else x.note, x.vel * (0.35f - i * 0.08f)) }
+            ns.addAll(echoes)
+        }
+        return ns.filter { it.tick < BAR }.toMutableList()
     }
 
     /** The old bar slid [e] of the way into the new one: notes paired by time and pitch move; the rest fade out or in. */
@@ -115,7 +204,7 @@ object Melt {
         s("fall").takeIf { it > 0f }?.let { f -> ns.forEach { x -> x.note = step(x.note, -(f * 7 * (0.3f + p)).roundToInt()); x.tick += (f * Ticks.STEP * x.tick / BAR).toInt() } }
         // Shrivel: shorter, quieter, huddled to the middle, some gone
         s("shrivel").takeIf { it > 0f }?.let { f ->
-            ns = ns.filter { rnd.nextFloat() > f * 0.35f }.toMutableList()
+            ns = ns.filter { strong(it) || rnd.nextFloat() > f * 0.35f }.toMutableList()
             ns.forEach { x -> x.dur = (x.dur * (1 - 0.8f * f)).toInt(); x.vel *= 1 - 0.5f * f; if (melodic) x.note = centre + ((x.note - centre) * (1 - 0.7f * f)).roundToInt() }
         }
         // Balloon: intervals swell outward, louder through the bar, then a pop
@@ -162,13 +251,13 @@ object Melt {
         // Fizzle: a note breaks into tiny crackling bits that thin out
         s("fizzle").takeIf { it > 0f }?.let { f ->
             val extra = ArrayList<N>(); val gone = HashSet<N>()
-            ns.forEach { x -> if (rnd.nextFloat() < f * 0.5f) { gone += x
+            ns.forEach { x -> if (!strong(x) && rnd.nextFloat() < f * 0.5f) { gone += x
                 for (i in 0 until 3 + rnd.nextInt(6)) if (rnd.nextFloat() > i * 0.1f) extra += N(x.tick + rnd.nextInt(maxOf(GRID, x.dur)), 3 + rnd.nextInt(4), if (melodic) step(x.note, rnd.nextInt(7) - 3) else x.note, x.vel * (0.25f + 0.4f * rnd.nextFloat())) } }
             ns = (ns.filter { it !in gone } + extra).toMutableList()
         }
         // Evaporate: notes vanish; what's left drifts up, quieter and shorter
         s("evaporate").takeIf { it > 0f }?.let { f ->
-            ns = ns.filter { rnd.nextFloat() > f * 0.6f }.toMutableList()
+            ns = ns.filter { strong(it) || rnd.nextFloat() > f * 0.6f }.toMutableList()
             ns.forEach { x -> if (melodic && rnd.nextFloat() < f * 0.4f) x.note += 12; x.vel *= 1 - 0.4f * f; x.dur = (x.dur * (1 - 0.5f * f)).toInt() }
         }
         // Whimper: quieter, a little sob a step below after the note
@@ -181,6 +270,9 @@ object Melt {
         }
         return ns.filter { it.tick < BAR }.toMutableList()
     }
+
+    /** A note on beat 1 or 3: the pulse that keeps a melt feeling like music (never deleted outright). */
+    private fun strong(x: N) = x.tick % (BAR / 2) < GRID
 
     private fun lerp(a: Int, b: Int, e: Float) = (a + (b - a) * e).roundToInt()
 

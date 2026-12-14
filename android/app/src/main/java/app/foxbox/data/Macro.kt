@@ -11,7 +11,8 @@ import org.json.JSONObject
  *  - **Pick-up** is a Follow whose roster all start following at once when it's pressed (none sound till you play);
  *  - **Queue** waits for the next bar, or for the longest clip to come round, then launches clips, starts
  *    sequencers, fires Follows, Pick-ups and Drops and changes a flower (a scheduled event). Timing lives only here;
- *  - **Melt** (experimental) melts the clip playing on an instrument into another over some bars.
+ *  - **Melt** (experimental) listens to the scene playing, works out a melt into a scene of chosen clips, flickers
+ *    when it's ready, and melts when pressed.
  */
 class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name: String = "") {
     enum class Kind(val label: String) { FOLLOW("Follow"), PICKUP("Pick-up"), DROP("Drop"), QUEUE("Queue"), MELT("Melt") }
@@ -64,8 +65,8 @@ class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name:
     /** Two Follows that would both decide how some instrument follows. */
     fun overlaps(o: Macro) = players.isEmpty() || o.players.isEmpty() || players.any { it in o.players }
 
-    // Melt: the clip the playing one melts into, over how many bars, and its twelve controls (0..1)
-    var target: String? = null
+    // Melt: the scene (clips) the playing one melts into, over how many bars (1..8), and its twelve controls (0..1)
+    val targets = mutableListOf<String>()
     var bars = 2
     val melt = HashMap<String, Float>()
 
@@ -100,7 +101,7 @@ class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name:
             else append(", for any instrument")
         }
         Kind.PICKUP -> "Picks up ${players.size} instrument${if (players.size == 1) "" else "s"}: " + what.label.lowercase() + ", ${motion.label.lowercase()}"
-        Kind.MELT -> "Melts into a clip over $bars bar${if (bars == 1) "" else "s"}" + (melt.filter { it.value > 0.05f }.keys.take(3).joinToString(", ").let { if (it.isEmpty()) "" else ": $it" })
+        Kind.MELT -> "Melts the scene into ${targets.size} clip${if (targets.size == 1) "" else "s"} over $bars bar${if (bars == 1) "" else "s"}" + (melt.filter { it.value > 0.05f }.keys.take(3).joinToString(", ").let { if (it.isEmpty()) "" else ": $it" })
         Kind.DROP -> "Stops all but the open instrument" + if (keepClips.size + keepSeqs.size > 0) " and ${keepClips.size + keepSeqs.size} kept" else ""
         Kind.QUEUE -> listOfNotNull(
             "${clips.size} clip${if (clips.size == 1) "" else "s"}".takeIf { clips.isNotEmpty() },
@@ -120,7 +121,7 @@ class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name:
                 put("styles", JSONObject().apply { styles.forEach { (k, v) -> put(k, v.toJson()) } })
             }
             Kind.MELT -> {
-                target?.let { put("target", it) }; put("bars", bars)
+                put("targets", JSONArray(targets)); put("bars", bars)
                 put("melt", JSONObject().apply { melt.forEach { (k, v) -> put(k, v.toDouble()) } })
             }
             Kind.DROP -> { put("keepClips", JSONArray(keepClips)); put("keepSeqs", JSONArray(keepSeqs)) }
@@ -145,7 +146,7 @@ class Macro(val id: String = app.foxbox.audio.newId(), var kind: Kind, var name:
                 motion = enumOf(o.optString("motion"), Motion.HARMONY)
                 o.optJSONObject("styles")?.let { st -> st.keys().forEach { k -> st.optJSONObject(k)?.let { j ->
                     styles[k] = Style(enumOf(j.optString("note"), NoteStyle.MIRROR), enumOf(j.optString("chord"), ChordStyle.FIRST), j.optBoolean("strumOff")) } } }
-                target = o.optString("target").ifEmpty { null }; bars = o.optInt("bars", 2).coerceIn(1, 16)
+                strings(o, "targets", targets); bars = o.optInt("bars", 2).coerceIn(1, 8)
                 o.optJSONObject("melt")?.let { mo -> mo.keys().forEach { k -> melt[k] = mo.optDouble(k, 0.0).toFloat().coerceIn(0f, 1f) } }
                 strings(o, "players", players); strings(o, "keepClips", keepClips); strings(o, "keepSeqs", keepSeqs)
                 strings(o, "clips", clips); strings(o, "seqs", seqs); strings(o, "follows", follows); strings(o, "drops", drops)
