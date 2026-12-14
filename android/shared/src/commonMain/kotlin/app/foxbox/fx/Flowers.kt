@@ -430,6 +430,7 @@ class FlowerRack {
     private var auditionAmt = 1f
     private var restX = 0.5f; private var restY = 0.5f
     private var t = 0.0
+    private var played = false
     private var letGo = 0f; private var letGoFrames = 1f
     private val air = Flower("air", "Air").apply { slots.forEach { it.third.set(0f) } }
     private val airDsp = FlowerDsp(air)
@@ -438,7 +439,7 @@ class FlowerRack {
     /** Start a melt's sound (audio thread). Its flower takes over the audition. */
     fun startMelt(m: MeltRun) {
         endPads()
-        run = m; t = 0.0
+        run = m; t = 0.0; played = false
         val f = m.flower
         if (f != null) { audition = f; auditionAmt = 0f; restX = f.xy.restX(); restY = f.xy.restY() }
         else if (meltPhase >= 2) { audition = null; auditionAmt = 1f }
@@ -467,7 +468,8 @@ class FlowerRack {
         when (meltPhase) {
             1 -> {
                 val f = m.flower
-                if (!tr.playing || tr.tick >= m.end) {
+                if (tr.playing) played = true
+                if ((played && !tr.playing) || tr.tick >= m.end) {
                     // landed: the flower stays put (held); a melt with no flower is simply over
                     endPads(); airAmt = 0f
                     if (f != null && audition === f) { meltPhase = 2; auditionAmt = 1f; hold(f, m.landX, m.landY) }
