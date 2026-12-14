@@ -31,6 +31,7 @@ import app.foxbox.seq.NoteSeq
 import app.foxbox.seq.Chords
 import app.foxbox.seq.Harmony
 import app.foxbox.seq.Theory
+import app.foxbox.seq.NoteNames
 import app.foxbox.seq.Ticks
 import app.foxbox.seq.Transport
 import org.json.JSONObject
@@ -90,7 +91,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
     fun unlisten(fn: () -> Unit) = listeners.remove(fn)
     fun changed() { main.post { respell(); listeners.forEach { it() } } }
     /** One name per note on screen for the key and palette now in use (C♯ or D♭, never both). */
-    fun respell() = app.foxbox.seq.NoteNames.update(keyRoot, Theory.SCALES[keyScale], project.palette, project.seventh)
+    fun respell() = NoteNames.update(keyRoot, Theory.SCALES[keyScale], project.palette, project.seventh)
     /** Messages are held back until then (stopping everything from the eye says nothing). */
     @Volatile private var quietUntil = 0L
     override fun message(text: String) { if (System.currentTimeMillis() < quietUntil) return; main.post { if (System.currentTimeMillis() >= quietUntil) onMessage?.invoke(text) } }
@@ -613,7 +614,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         val rest: () -> Unit = {
             main.post {
                 if (isOpen) {
-                    m.follows.mapNotNull { macro(it) }.forEach { if (it.queued) follow(it) else setFollow(it) }
+                    m.follows.mapNotNull { macro(it) }.forEach { if (it.queued) follow(it) else setFollow(it, true) }
                     if (flower != null) setFlowerTo(flower, m.flowerTo)
                     changed()
                 }

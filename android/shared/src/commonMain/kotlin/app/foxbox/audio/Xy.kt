@@ -119,7 +119,7 @@ class XyState(private val params: Params, defaultX: String, defaultY: String, al
 
     /** Whether this pad can play a preset (it has a setting for each axis). */
     fun canUse(pr: XyPreset) = find(pr.x) >= 0 && find(pr.y) >= 0
-    internal fun find(ids: List<String>) = ids.firstNotNullOfOrNull { id -> targets.indexOfFirst { it.id == id }.takeIf { it >= 0 } } ?: -1
+    fun find(ids: List<String>) = ids.firstNotNullOfOrNull { id -> targets.indexOfFirst { it.id == id }.takeIf { it >= 0 } } ?: -1
 
     /** Set both axes, their amounts and how the dot behaves from a preset. False if this pad lacks a setting it needs. */
     fun apply(pr: XyPreset): Boolean {
