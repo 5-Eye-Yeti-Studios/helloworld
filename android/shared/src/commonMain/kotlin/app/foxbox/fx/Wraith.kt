@@ -169,9 +169,11 @@ class Wraith {
     private val shiftA = PitchShifter(); private val shiftB = PitchShifter()
     private val toneLp = Zdf(); private val toneHp = Zdf(); private var holdV = 0f; private var holdN = 0
     private val wah = Zdf()
-    private val dlL = FloatArray(SR * 4 + 4); private val dlR = FloatArray(SR * 4 + 4); private var dw = 0
+    // Its delay, reverb and grain buffers (about 2 MB) are made the first time it's switched on, not when the app
+    // starts: every lane has a Wraith, and most are never used.
+    private var dlL = NONE; private var dlR = NONE; private var dw = 0
     private val tapeLp = Zdf(); private var tapeWow = 0.0
-    private val fdn = Array(8) { FloatArray((SR * 0.24f).toInt() + 8) }
+    private var fdn = Array(8) { NONE }
     private val fdnPos = IntArray(8); private val fdnLp = FloatArray(8)
     private val fdnLen = IntArray(8)
     private val fdnOut = FloatArray(8)
@@ -229,7 +231,7 @@ class Wraith {
     private val driftPh = FloatArray(MAX_BANDS) { it * 0.618f }
     private var drifted = false
     private var makeUp = 1f
-    private val grainBuf = FloatArray(SR + 4); private var gw = 0
+    private var grainBuf = NONE; private var gw = 0
     private val gPos = DoubleArray(4); private val gLen = IntArray(4) { 1 }; private val gAge = IntArray(4) { it * 1000 }; private val gRate = FloatArray(4) { 1f }
 
     /** One step of the pattern: where the spotlight goes, and whether it plucks. */
@@ -282,7 +284,15 @@ class Wraith {
     private var wetLevel = 0f
     private var guard = 1f
 
+    private fun buffers() {
+        if (dlL.isNotEmpty()) return
+        dlL = FloatArray(SR * 4 + 4); dlR = FloatArray(SR * 4 + 4); dw = 0
+        fdn = Array(8) { FloatArray((SR * 0.24f).toInt() + 8) }; fdnPos.fill(0); fdnSig = -1f
+        grainBuf = FloatArray(SR + 4); gw = 0
+    }
+
     fun process(l: FloatArray, r: FloatArray, n: Int, bpm: Float, tick: Double, scaleMask: Int) {
+        buffers()
         layout(scaleMask)
         setupVerb()
         val nb = bands
@@ -517,6 +527,7 @@ class Wraith {
     }
 
     companion object {
+        private val NONE = FloatArray(0)
         const val MAX_BANDS = 32
         /** Rhythm and delay divisions, in beats. */
         val RATE_NAMES = listOf("1/32", "1/16", "1/8", "1/8 dot", "1/8 trip", "1/4", "1/4 dot", "1/2", "1 bar")
