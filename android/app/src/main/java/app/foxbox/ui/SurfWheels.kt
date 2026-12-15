@@ -1,7 +1,6 @@
 package app.foxbox.ui
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -57,21 +56,20 @@ object Rosewood {
 }
 
 /**
- * Surf's two wheels, set into the rosewood beside the XY pad like a keyboard's: the bend wheel (left) bends every
- * string up or down by Bend Wheel Range and springs back to the middle when let go; the mod wheel (right) stays
- * where it's left and pushes the setting it's given (tap its name below it to choose) from where its knob is
- * towards its far end. Each wheel sits in a cut in the wood, its knurled rubber turning as you drag it.
+ * Surf's bend wheel, set into the rosewood beside the XY pad like a keyboard's: drag it up or down to bend every
+ * string by Bend Wheel Range, and let go for it to spring back to the middle. It sits in a cut in the wood, its
+ * knurled rubber turning as you drag it.
  */
 @SuppressLint("ViewConstructor")
 class SurfWheels(c: Context, private val surf: Surf) : PixelView(c) {
     private val label = Px.text(10f, Pal.CREAM, headFont = true)
     private val small = Px.text(9f, Pal.SAND)
-    /** What the bend wheel shows (-1..1): it follows your finger, and glides back to the middle once let go. */
+    /** What the wheel shows (-1..1): it follows your finger, and glides back to the middle once let go. */
     private var bendShown = 0f
-    /** Pointer → wheel (0 bend, 1 mod), with where it went down and the wheel's value then. */
-    private val grab = HashMap<Int, Int>()
-    private val grabY = HashMap<Int, Float>()
-    private val grabV = HashMap<Int, Float>()
+    /** The finger turning it, where it went down and the wheel's value then. */
+    private var grabId = -1
+    private var grabY = 0f
+    private var grabV = 0f
     private var wood: Bitmap? = null
 
     init { animated = true }
@@ -83,10 +81,9 @@ class SurfWheels(c: Context, private val surf: Surf) : PixelView(c) {
     }
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); wood?.recycle(); wood = null }
 
-    // the layout: two slots side by side, the names under them
     private val labelH get() = Px.dp(30f)
-    private fun slotL(i: Int): Float { val cw = width / 2f; return snap(i * cw + cw * 0.22f) }
-    private fun slotR(i: Int): Float { val cw = width / 2f; return snap((i + 1) * cw - cw * 0.22f) }
+    private val slotL get() = snap(width * 0.24f)
+    private val slotR get() = snap(width * 0.76f)
     private val slotT get() = snap(u * 5)
     private val slotB get() = snap(height - labelH - u * 3)
     private fun snap(v: Float) = floor(v / u) * u
@@ -94,27 +91,20 @@ class SurfWheels(c: Context, private val surf: Surf) : PixelView(c) {
     override fun paint(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         wood?.let { c.drawBitmap(it, 0f, 0f, null) } ?: c.fill(0f, 0f, w, h, Rosewood.WOOD)
-        // the bend wheel springs back to the middle once let go
-        if (0 !in grab.values) {
+        // it springs back to the middle once let go
+        if (grabId < 0) {
             bendShown *= 0.62f
             if (abs(bendShown) < 0.002f) bendShown = 0f
             surf.bendWheel = bendShown
         }
-        wheel(c, 0, -bendShown * 0.8f)
-        wheel(c, 1, (0.5f - surf.modWheel.value) * 1.6f)
-        val cw = w / 2f
-        c.textCentered("BEND", cw * 0.5f, h - labelH * 0.68f, label)
-        c.textCentered("MOD", cw * 1.5f, h - labelH * 0.68f, label)
-        c.textCentered("±${surf.bendRange.value.toInt()} st", cw * 0.5f, h - labelH * 0.26f, small)
-        // the mod wheel's setting, shortened to fit (tap it to choose another)
-        var name = surf.modParam.name
-        while (name.length > 3 && small.measureText(name + "▾") > cw - u * 2) name = name.dropLast(1)
-        c.textCentered("$name▾", cw * 1.5f, h - labelH * 0.26f, small)
+        wheel(c, -bendShown * 0.8f)
+        c.textCentered("BEND", w / 2, h - labelH * 0.68f, label)
+        c.textCentered("±${surf.bendRange.value.toInt()} st", w / 2, h - labelH * 0.26f, small)
     }
 
-    /** One wheel in its cut: [rot] turns it (radians; its white line sits at the middle at 0). */
-    private fun wheel(c: Canvas, i: Int, rot: Float) {
-        val x0 = slotL(i); val x1 = slotR(i); val y0 = slotT; val y1 = slotB
+    /** The wheel in its cut: [rot] turns it (radians; its white line sits at the middle at 0). */
+    private fun wheel(c: Canvas, rot: Float) {
+        val x0 = slotL; val x1 = slotR; val y0 = slotT; val y1 = slotB
         if (x1 - x0 < u * 6 || y1 - y0 < u * 10) return
         // the cut in the wood: its edge, the lit lip below and right, the dark well, the shadow under the top lip
         c.fill(x0 - u * 2, y0 - u * 2, x1 + u * 2, y1 + u * 2, Rosewood.WOOD_DD)
@@ -151,42 +141,28 @@ class SurfWheels(c: Context, private val surf: Surf) : PixelView(c) {
         }
     }
 
-    private fun wheelAt(x: Float) = if (x < width / 2f) 0 else 1
-    private fun valueOf(i: Int) = if (i == 0) bendShown else surf.modWheel.value
-
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                val k = e.actionIndex; val id = e.getPointerId(k)
-                val i = wheelAt(e.getX(k))
-                // a tap on the mod wheel's name chooses what it moves
-                if (i == 1 && e.getY(k) > height - labelH) { chooseTarget(); return true }
-                grab[id] = i; grabY[id] = e.getY(k); grabV[id] = valueOf(i)
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> if (grabId < 0) {
+                val k = e.actionIndex
+                grabId = e.getPointerId(k); grabY = e.getY(k); grabV = bendShown
                 parent?.requestDisallowInterceptTouchEvent(true)
             }
-            MotionEvent.ACTION_MOVE -> for (k in 0 until e.pointerCount) {
-                val id = e.getPointerId(k)
-                val i = grab[id] ?: continue
-                // drag up to turn it up: the whole slot's height is the wheel's whole throw
-                val span = (slotB - slotT).coerceAtLeast(1f)
-                val d = (grabY[id]!! - e.getY(k)) / span
-                if (i == 0) { bendShown = (grabV[id]!! + d * 2f).coerceIn(-1f, 1f); surf.bendWheel = bendShown }
-                else surf.modWheel.set((grabV[id]!! + d).coerceIn(0f, 1f))
+            MotionEvent.ACTION_MOVE -> {
+                val k = e.findPointerIndex(grabId)
+                if (k >= 0) {
+                    // drag up to bend up: the slot's whole height is the wheel's whole throw
+                    val span = (slotB - slotT).coerceAtLeast(1f)
+                    bendShown = (grabV + (grabY - e.getY(k)) / span * 2f).coerceIn(-1f, 1f)
+                    surf.bendWheel = bendShown
+                }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
-                val ids = if (e.actionMasked == MotionEvent.ACTION_CANCEL) grab.keys.toList() else listOf(e.getPointerId(e.actionIndex))
-                ids.forEach { id -> if (grab.remove(id) == 1) Studio.save(); grabY.remove(id); grabV.remove(id) }
+                if (e.actionMasked == MotionEvent.ACTION_CANCEL || e.getPointerId(e.actionIndex) == grabId) grabId = -1
             }
         }
         return true
-    }
-
-    private fun chooseTarget() {
-        val a = context as? Activity ?: return
-        SnesDialog.choose(a, "Mod wheel moves", surf.modTargets.map { it.name }, surf.modTarget.index) { i ->
-            surf.modTarget.set(i.toFloat()); Studio.save(); Studio.message("Mod wheel: ${surf.modTargets[i].name}")
-        }
     }
 
     private companion object {

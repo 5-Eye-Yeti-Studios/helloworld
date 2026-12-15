@@ -5,7 +5,6 @@ import app.foxbox.audio.Engine
 import app.foxbox.audio.Fmt
 import app.foxbox.audio.OnePole
 import app.foxbox.audio.Osc
-import app.foxbox.audio.Param
 import app.foxbox.audio.Rng
 import app.foxbox.audio.SRF
 import app.foxbox.audio.TAU
@@ -81,29 +80,12 @@ class Surf : Engine("surf", "Surf") {
         xy.apply(app.foxbox.audio.XyPreset.STANDARD)
     }
 
-    // The wheels beside the XY pad. The bend wheel springs back to the middle; the mod wheel stays where it's left
-    // and pushes any one setting you choose from where its knob is towards its far end.
-    /** What the mod wheel can move: what the XY pad can. */
-    val modTargets: List<Param> = xy.targets.filter { xy.offers(it) }
+    // The bend wheel beside the XY pad: it springs back to the middle when let go.
     init { p.section("Wheels") }
     val bendRange = p.num("bendRange", "Bend Wheel Range", 1f, 12f, 2f, Fmt.ST, step = 1f)
-    val modTarget = p.choice("modTarget", "Mod Wheel Moves", modTargets.map { it.name }, modTargets.indexOfFirst { it.id == "vibrato" }.coerceAtLeast(0))
-    val modDepth = p.num("modDepth", "Mod Wheel Depth", 0.05f, 1f, 1f, Fmt.PCT)
-    init { p.section("Wheel State") }
-    /** Where the mod wheel was left (0..1): it stays there. */
-    val modWheel = p.num("modWheel", "Mod Wheel", 0f, 1f, 0f, Fmt.PCT)
     /** The bend wheel, -1..1 (the page sets it; it springs back to 0 when let go). Not saved. */
     @kotlin.concurrent.Volatile var bendWheel = 0f
     private var bendSm = 0f
-    private var modSm = 0f
-    val modParam: Param get() = modTargets[modTarget.index.coerceIn(0, modTargets.size - 1)]
-
-    override fun v(param: Param): Float {
-        val base = xy.v(param)
-        if (modSm <= 0.0005f || param !== modParam) return base
-        val n = param.normOf(base)
-        return param.valueAt((n + (1f - n) * modSm * modDepth.value).coerceIn(0f, 1f))
-    }
 
     override val outLevel: Float get() = 1.6f
 
@@ -242,9 +224,8 @@ class Surf : Engine("surf", "Surf") {
 
     override fun render(l: FloatArray, r: FloatArray, n: Int) {
         xy.begin()
-        // the wheels, smoothed a little so a flick doesn't step
+        // the bend wheel, smoothed a little so a flick doesn't step
         bendSm += (bendWheel - bendSm) * 0.35f
-        modSm += (modWheel.value - modSm) * 0.35f
         val br = v(bright); val hard = v(hammer)
         val ringS = v(sustain); val relS = v(release)
         val bend = v(expr.first) + bendSm * bendRange.value; val vib = v(expr.second) * 0.02f

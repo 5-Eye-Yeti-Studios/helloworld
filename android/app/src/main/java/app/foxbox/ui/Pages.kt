@@ -44,26 +44,22 @@ class SquareBox(c: Context, child: View, private val scale: Float = 1f) : FrameL
 class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
     val chords = ChordPanel(c)
     private val engine = Audio.engine(id)
-    private val seq: NoteSeq? = engine.seq
+    /** Surf plays only by hand: no step sequencer, Latch or Arp on its page. */
+    private val seq: NoteSeq? = if (id == "surf") null else engine.seq
     private val strum: StrumPad
     private val steps: SeqPanel?
     private val seqBtn = Btn(c, "Seq", Pal.accent(id))
     private val latchBtn = Btn(c, "Latch", Pal.SUN)
     /** The arpeggiator key (melodic blocks): tap for on/off, hold for its settings. */
-    private val arpBtn: Btn? = if (engine.seq != null) ArpUi.button(c, engine) else null
+    private val arpBtn: Btn? = if (seq != null) ArpUi.button(c, engine) else null
     /** Strum on/off (melodic blocks): on, holding a chord turns the note pad into its strings. */
     /** Surf: its harpejji-style board takes the note pad's place (and it has no strum). */
     private val board: SurfBoard? = if (id == "surf") SurfBoard(c) else null
     /**
-     * Surf has no chord buttons: its key, octave and scale, and its Arp / Seq / Latch keys, sit on a slim strip over
-     * the board (one row when there's room, two when not), and the board takes the chord column's width.
+     * Surf has no chord buttons: its Key and Octave sit over its XY pad and its Scale under it, a bend wheel set
+     * into rosewood beside the pad, and the fretboard takes all the rest of the page.
      */
-    private val surfBar: LinearLayout? = if (board != null) LinearLayout(c).apply { orientation = VERTICAL } else null
-    /** Surf: a bend wheel and a mod wheel, set into rosewood beside its (smaller) XY pad. */
     private val wheels: SurfWheels? = (engine as? app.foxbox.engines.Surf)?.let { SurfWheels(c, it) }
-    private val surfRow1 = LinearLayout(c).apply { orientation = HORIZONTAL }
-    private val surfRow2 = LinearLayout(c).apply { orientation = HORIZONTAL }
-    private var surfOneRow = true
     private val strumBtn: Btn? = if (engine.seq != null && id != "surf") Btn(c, "Strum", Pal.SUN).apply {
         on = engine.strum
         onClick = {
@@ -131,11 +127,23 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         chords.chords.accent = accent
         chords.side(strumBtn)
         if (wheels != null) {
-            // the XY pad gives about half its room to the wheels
+            // Surf: Key and Octave over the pad, Scale under it, and the bend wheel beside it
+            val key = Stepper(c, "Key", 60, { Studio.keyName() }) { Studio.setKey(root = Studio.keyRoot + it) }
+            val oct = Stepper(c, "Octave", 74, { Theory.noteNameOct(Studio.baseOf(engine) + Studio.project.root) }) { Studio.setOctave(engine, engine.playOctave + it) }
+            val scale = Stepper(c, "Scale", 100, { Theory.SCALES[Studio.keyScale].name }) { Studio.setKey(scale = Studio.keyScale + it) }
+            val top = LinearLayout(c).apply { orientation = HORIZONTAL }
+            top.addView(key, lp(0, MATCH, 1f))
+            top.addView(oct, lp(0, MATCH, 1.25f).apply { leftMargin = Px.dp(4) })
+            leftCol.addView(top, lp(MATCH, Px.dp(ChordPanel.ROW)))
             val row = LinearLayout(c).apply { orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
             row.addView(xyBox, lp(WRAP, WRAP))
             row.addView(wheels, lp(0, MATCH, 1f).apply { leftMargin = Px.dp(4) })
-            leftCol.addView(row, lp(MATCH, MATCH))
+            leftCol.addView(row, lp(MATCH, 0, 1f).apply { topMargin = Px.dp(3); bottomMargin = Px.dp(3) })
+            leftCol.addView(scale, lp(MATCH, Px.dp(ChordPanel.ROW)))
+            onStudio { key.invalidate(); oct.invalidate(); scale.invalidate() }
+            // it has no Seq, Latch or Arp: make sure none is left running from before
+            engine.seq?.let { if (it.enabled.on) it.enabled.set(0f); if (it.latch.on) it.latch.set(0f) }
+            if (engine.arp.on) engine.arp.on = false
         } else leftCol.addView(xyBox, lp(MATCH, WRAP))
         fxRow?.let { leftCol.addView(it, lp(MATCH, Px.dp(UNDER_ROW)).apply { topMargin = Px.dp(3) }) }
         leftCol.addView(under, lp(MATCH, WRAP))
@@ -166,24 +174,8 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         right.addView(strum, FrameLayout.LayoutParams(MATCH, MATCH))
         board?.let { right.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)); strum.visibility = GONE }
         steps = seq?.let { SeqPanel(c, it, accent).also { p -> right.addView(p, FrameLayout.LayoutParams(MATCH, MATCH)) } }
-        val rightHost: View = surfBar?.let { bar ->
-            val key = Stepper(c, "Key", 60, { Studio.keyName() }) { Studio.setKey(root = Studio.keyRoot + it) }
-            val oct = Stepper(c, "Octave", 74, { Theory.noteNameOct(Studio.baseOf(engine) + Studio.project.root) }) { Studio.setOctave(engine, engine.playOctave + it) }
-            val scale = Stepper(c, "Scale", 100, { Theory.SCALES[Studio.keyScale].name }) { Studio.setKey(scale = Studio.keyScale + it) }
-            surfRow1.addView(key, lp(0, Px.dp(ChordPanel.ROW), 1f))
-            surfRow1.addView(oct, lp(0, Px.dp(ChordPanel.ROW), 1.25f).apply { leftMargin = Px.dp(4) })
-            surfRow1.addView(scale, lp(0, Px.dp(ChordPanel.ROW), 1.9f).apply { leftMargin = Px.dp(4) })
-            bar.addView(surfRow1, lp(MATCH, WRAP))
-            bar.addView(surfRow2, lp(MATCH, WRAP).apply { topMargin = Px.dp(3) })
-            onStudio { key.invalidate(); oct.invalidate(); scale.invalidate() }
-            col.visibility = GONE
-            LinearLayout(c).apply {
-                orientation = VERTICAL
-                addView(bar, lp(MATCH, WRAP))
-                addView(right, lp(MATCH, 0, 1f).apply { topMargin = Px.dp(4) })
-            }
-        } ?: right
-        addView(rightHost, lp(0, MATCH, 1f).apply { leftMargin = Px.dp(6) })
+        if (board != null) col.visibility = GONE
+        addView(right, lp(0, MATCH, 1f).apply { leftMargin = Px.dp(6) })
         showSteps(seq?.enabled?.on == true)
         onStudio { refresh() }
     }
@@ -201,6 +193,8 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             val cols = if (board != null) SurfBoard.STRINGS else Studio.scale.steps.size.coerceAtLeast(5)
             val strumMin = cols * (if (board != null) 40f else MIN_TILE) * dp
             val pad = paddingLeft + paddingRight + 18 * dp          // margins between the parts
+            // Surf's left column: its XY pad (a little over half the usual square) and the bend wheel beside it
+            fun leftW(x: Float) = if (wheels != null) maxOf(x * SURF_PAD + maxOf(56 * dp, x * 0.24f) + 4 * dp, SURF_LEFT_MIN * dp) else x
             val wpx = resources.displayMetrics.widthPixels
             // Surf gives its fretboard more of the width: a smaller XY pad, but never too small to play easily
             val xyShare = if (board != null) (if (wpx / dp < 760f) 0.28f else 0.30f) else (if (wpx / dp < 760f) 0.36f else 0.42f)
@@ -209,7 +203,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             var chord = (w / dp * 0.25f).coerceIn(190f, 226f) * dp
             var meter = 30 * dp
             val chordsShown = chordCol?.visibility == VISIBLE
-            fun spare() = w - pad - xy - meter - (if (chordsShown) chord else 0f) - strumMin
+            fun spare() = w - pad - leftW(xy) - meter - (if (chordsShown) chord else 0f) - strumMin
             if (spare() < 0) xy = maxOf(XY_MIN * dp, xy + spare())
             if (spare() < 0 && chordsShown) chord = maxOf(CHORD_MIN * dp, chord + spare())
             if (spare() < 0) meter = 0f
@@ -241,16 +235,13 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
                 if (fit >= XY_MIN * dp) { xy = minOf(xy, fit); want = true }
             }
             if (want != compact) { compact = want; dock() }
-            // Surf: the pad takes a little over half the room, the wheels the rest
-            xyBox.maxSize = if (wheels != null) (xy * 0.54f).toInt() else xy.toInt()
-            leftCol.layoutParams?.let { if (it.width != xy.toInt()) it.width = xy.toInt() }
+            // Surf: the pad keeps a little over half the square, and the key rows over and under it take height
+            if (wheels != null) xy = minOf(xy, (hIn - 2 * (ChordPanel.ROW + 3f) - strips) * dp / SURF_PAD)
+            xyBox.maxSize = if (wheels != null) (xy * SURF_PAD).toInt() else xy.toInt()
+            val lw = leftW(xy).toInt()
+            leftCol.layoutParams?.let { if (it.width != lw) it.width = lw }
             vu.visibility = if (meter > 0f) VISIBLE else GONE
             chordCol?.layoutParams?.let { if (it.width != chord.toInt()) it.width = chord.toInt() }
-            // Surf's strip: Arp / Seq / Latch join the key row when the board is wide enough for all six
-            if (surfBar != null) {
-                val one = (w - pad - xy - meter) / dp >= 470f
-                if (one != surfOneRow) { surfOneRow = one; dock() }
-            }
         }
         super.onMeasure(wSpec, hSpec)
     }
@@ -261,6 +252,10 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         const val XY_MIN = 120f
         /** Surf's XY pad stays at least this big (dp) when it makes room for the fretboard, so it's easy to use. */
         const val SURF_XY_MIN = 170f
+        /** Surf's XY pad is this much of the square the page would give it (the bend wheel has the rest). */
+        const val SURF_PAD = 0.54f
+        /** Surf's left column is never narrower than this (dp), so Key and Octave fit over the pad. */
+        const val SURF_LEFT_MIN = 150f
         const val CHORD_MIN = 156f
         /** Chord buttons shorter than this (dp) are fiddly to hit, so the page makes them more room. */
         const val COMFY_CHORD = 34f
@@ -295,11 +290,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             fillMicBar()
         }
         if (trio.isEmpty()) return
-        if (surfBar != null) {
-            val row = if (surfOneRow) surfRow1 else surfRow2
-            trio.forEachIndexed { k, b -> row.addView(b, lp(0, Px.dp(ChordPanel.ROW), 0.9f).apply { if (k > 0 || row === surfRow1) leftMargin = Px.dp(4) }) }
-            surfRow2.visibility = if (surfOneRow) GONE else VISIBLE
-        } else chords.footer(*trio.toTypedArray())
+        chords.footer(*trio.toTypedArray())
     }
 
     /**

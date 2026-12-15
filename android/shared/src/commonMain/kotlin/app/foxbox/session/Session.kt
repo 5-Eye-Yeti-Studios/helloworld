@@ -761,7 +761,7 @@ class Session(internal val host: SessionHost) : Transport.Listener {
     fun applyPreset(blockId: String, i: Int) {
         val pr = FactoryPresets.forBlock(blockId).getOrNull(i) ?: return
         val e = Core.engine(blockId)
-        e.p.all.values.filter { !it.id.startsWith("xy") && !it.id.startsWith("seq") && it.id != "padSeq" && it.id != "on" && it.id != "latch" && it.id != "padLatch" && it.id != "steps" && it.id != "padSteps" && it.id != "modWheel" }.forEach { it.set(it.def) }   // (a wheel stays where it was left)
+        e.p.all.values.filter { !it.id.startsWith("xy") && !it.id.startsWith("seq") && it.id != "padSeq" && it.id != "on" && it.id != "latch" && it.id != "padLatch" && it.id != "steps" && it.id != "padSteps" }.forEach { it.set(it.def) }
         app.foxbox.audio.XyPreset.STANDARD.let { if (e.xy.canUse(it)) e.xy.apply(it) }   // melodic sounds: bend + filter pad
         pr.values.forEach { (k, v) -> e.p.all[k]?.set(v.toFloat()) }
         if (e is app.foxbox.audio.Patchable) e.routes = Array(e.routes.size) { k -> pr.cords[k]?.takeIf { e.canPlug(it) } }   // the sound's own patch cords
