@@ -61,6 +61,12 @@ object Pal {
     }
 
     fun alpha(c: Int, a: Float) = (c and 0x00FFFFFF) or ((a.coerceIn(0f, 1f) * 255).toInt() shl 24)
+    /** Between two opaque colours: [t] 0 is [a], 1 is [b]. */
+    fun mix(a: Int, b: Int, t: Float): Int {
+        val k = t.coerceIn(0f, 1f)
+        fun ch(sh: Int) = (((a shr sh) and 0xFF) + (((b shr sh) and 0xFF) - ((a shr sh) and 0xFF)) * k).toInt().coerceIn(0, 255) shl sh
+        return (0xFF shl 24) or ch(16) or ch(8) or ch(0)
+    }
 }
 
 /**

@@ -59,6 +59,8 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
      * the board (one row when there's room, two when not), and the board takes the chord column's width.
      */
     private val surfBar: LinearLayout? = if (board != null) LinearLayout(c).apply { orientation = VERTICAL } else null
+    /** Surf: a bend wheel and a mod wheel, set into rosewood beside its (smaller) XY pad. */
+    private val wheels: SurfWheels? = (engine as? app.foxbox.engines.Surf)?.let { SurfWheels(c, it) }
     private val surfRow1 = LinearLayout(c).apply { orientation = HORIZONTAL }
     private val surfRow2 = LinearLayout(c).apply { orientation = HORIZONTAL }
     private var surfOneRow = true
@@ -128,7 +130,13 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         val accent = Pal.accent(id)
         chords.chords.accent = accent
         chords.side(strumBtn)
-        leftCol.addView(xyBox, lp(MATCH, WRAP))
+        if (wheels != null) {
+            // the XY pad gives about half its room to the wheels
+            val row = LinearLayout(c).apply { orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+            row.addView(xyBox, lp(WRAP, WRAP))
+            row.addView(wheels, lp(0, MATCH, 1f).apply { leftMargin = Px.dp(4) })
+            leftCol.addView(row, lp(MATCH, MATCH))
+        } else leftCol.addView(xyBox, lp(MATCH, WRAP))
         fxRow?.let { leftCol.addView(it, lp(MATCH, Px.dp(UNDER_ROW)).apply { topMargin = Px.dp(3) }) }
         leftCol.addView(under, lp(MATCH, WRAP))
         addView(leftCol, lp(WRAP, MATCH))
@@ -233,7 +241,8 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
                 if (fit >= XY_MIN * dp) { xy = minOf(xy, fit); want = true }
             }
             if (want != compact) { compact = want; dock() }
-            xyBox.maxSize = xy.toInt()
+            // Surf: the pad takes a little over half the room, the wheels the rest
+            xyBox.maxSize = if (wheels != null) (xy * 0.54f).toInt() else xy.toInt()
             leftCol.layoutParams?.let { if (it.width != xy.toInt()) it.width = xy.toInt() }
             vu.visibility = if (meter > 0f) VISIBLE else GONE
             chordCol?.layoutParams?.let { if (it.width != chord.toInt()) it.width = chord.toInt() }

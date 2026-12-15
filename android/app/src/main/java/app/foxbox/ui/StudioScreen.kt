@@ -394,10 +394,16 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
             // the drum blocks show only the whole kit's settings and effects here; each drum or instrument
             // has its own Sound design window on the page
             // the step sequencer lives on the instrument page, not here; Leaves plays its expression from the XY pad
-            if (name == "XY Pad" || name.endsWith("Sequencer") || (e.id == "leaves" && name == "Expression") || name.startsWith("Pad ") || (e === Audio.minds && name in app.foxbox.engines.Minds.DRUMS) ||
+            if (name == "XY Pad" || name == "Wheel State" || name.endsWith("Sequencer") || (e.id == "leaves" && name == "Expression") || name.startsWith("Pad ") || (e === Audio.minds && name in app.foxbox.engines.Minds.DRUMS) ||
                 (e.id == "hollows" && name.startsWith("Instrument "))) return@forEach
             val col = Snes.accent(k++)
             val panel = Panel(context, name, accent = col)
+            // Surf: which strings its oscillator plays on, a string at a time
+            if (name == "Osc Strings" && e is app.foxbox.engines.Surf) {
+                panel.addView(OscStringPicker(context, e, col), lp(Px.dp(240), Px.dp(64)))
+                strip.addView(panel, lp(WRAP, WRAP).apply { rightMargin = Px.dp(6) })
+                return@forEach
+            }
             val flow = Flow(context)
             params.forEach { flow.addView(Knob(context, it, col)) }
             panel.addView(flow, lp(Px.dp(74) * ((params.size + 1) / 2), WRAP))

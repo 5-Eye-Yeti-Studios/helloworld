@@ -27,7 +27,6 @@ class SurfBoard(c: Context) : PixelView(c) {
         const val FRETS = 5
         /** Scale notes between neighbouring strings. */
         const val STRING_STEP = 2
-        private const val KEY = 0x12000000
         private const val WOOD = 0xFF4A2A1B.toInt()
         private const val WOOD_D = 0xFF3B2015.toInt()
         private const val WOOD_DD = 0xFF2A160E.toInt()
@@ -67,39 +66,10 @@ class SurfBoard(c: Context) : PixelView(c) {
     }
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); wood?.recycle(); wood = null }
 
-    /** A steady pseudo-random 0..1 for (i, k), so the grain is the same every time. */
-    private fun hh(i: Int, k: Int): Float {
-        var x = i * -0x61c88647 + k * -0x7a143595
-        x = x xor (x ushr 15); x *= 0x2C1B3C6D; x = x xor (x ushr 12); x *= 0x297A2D39; x = x xor (x ushr 15)
-        return (x and 0xFFFFFF) / 16777215f
-    }
-
     /** Rosewood running up the board with its grain, cream binding down the sides, pearl dots, nickel fret wires. */
     private fun paintWood(c: Canvas, w: Float, h: Float) {
         val fh = h / FRETS
-        c.fill(0f, 0f, w, h, WOOD)
-        // the grain: long streaks up the board, some darker, some lighter, wandering a pixel side to side
-        var col = 0; var x = 0f
-        while (x < w) {
-            val r = hh(col, 1)
-            if (r < 0.5f) {
-                val tone = if (r < 0.3f) WOOD_D else WOOD_L
-                var y = hh(col, 2) * h * 0.3f - h * 0.1f
-                var seg = 0
-                while (y < h) {
-                    val len = u * (6 + (hh(col * 31 + seg, 3) * 30).toInt())
-                    val dx = if (hh(col * 17 + seg, 4) < 0.25f) u else 0f
-                    if (hh(col * 13 + seg, 5) < 0.8f) c.fill(x + dx, y, x + dx + u, y + len, tone)
-                    y += len + u * (hh(col * 7 + seg, 6) * 8).toInt(); seg++
-                }
-            }
-            x += u; col++
-        }
-        // a few darker figure flecks
-        for (i in 0 until (w * h / (u * u * 220)).toInt()) {
-            val fx = kotlin.math.floor(hh(i, 7) * w / u) * u; val fy = kotlin.math.floor(hh(i, 8) * h / u) * u
-            c.fill(fx, fy, fx + u, fy + u * (2 + (hh(i, 9) * 4).toInt()), WOOD_DD)
-        }
+        Rosewood.paint(c, w, h, u)
         // pearl dots between the middle strings, in the middle fret and (a pair) the top one
         fun dot(cx: Float, cy: Float) {
             val r = u * 3
@@ -182,7 +152,7 @@ class SurfBoard(c: Context) : PixelView(c) {
         }
     }
 
-    private fun keyOf(string: Int) = KEY + 0x40 + string
+    private fun keyOf(string: Int) = Surf.BOARD_KEY + string
     /** The highest fret a finger holds on a string (-1: none). */
     private fun topFret(string: Int): Int { var m = -1; for (c in down.values) if (c / FRETS == string && c % FRETS > m) m = c % FRETS; return m }
 

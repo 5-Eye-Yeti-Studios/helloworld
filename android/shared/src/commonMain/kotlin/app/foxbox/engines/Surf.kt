@@ -1,8 +1,11 @@
 package app.foxbox.engines
 
+import app.foxbox.audio.Adsr
 import app.foxbox.audio.Engine
 import app.foxbox.audio.Fmt
 import app.foxbox.audio.OnePole
+import app.foxbox.audio.Osc
+import app.foxbox.audio.Param
 import app.foxbox.audio.Rng
 import app.foxbox.audio.SRF
 import app.foxbox.audio.TAU
@@ -28,7 +31,13 @@ import kotlin.math.sin
  * The board says which with [string].
  */
 class Surf : Engine("surf", "Surf") {
-    companion object { const val STRIKE = 0; const val SLIDE = 1; const val PULL = 2 }
+    companion object {
+        const val STRIKE = 0; const val SLIDE = 1; const val PULL = 2
+        /** The board's string keys: string 0 (low, left) to 7. */
+        const val BOARD_KEY = 0x12000040
+        const val STRINGS = 8
+        val OSC_WAVES = listOf("Saw", "Square", "Triangle", "Sine")
+    }
     init { p.section("String") }
     val bright = p.num("bright", "Brightness", 0f, 1f, 0.55f, Fmt.PCT)
     val sustain = p.num("ring", "Ring (held)", 0.3f, 12f, 4f, Fmt.SEC, exp = true)
@@ -43,12 +52,57 @@ class Surf : Engine("surf", "Surf") {
     val lift = p.num("lift", "Legato Tap", 0f, 1f, 0.35f, Fmt.PCT)
     init { p.section("Tone") }
     val cutoff = p.num("cutoff", "Tone", 300f, 14000f, 7000f, Fmt.HZ, exp = true)
+    // An oscillator under the strings (like one of Gusts'), with its own envelope: it follows each string's pitch,
+    // legato and all, on the strings you choose. Level 0 (the default): off.
+    init { p.section("Oscillator") }
+    val oscLevel = p.num("oscLevel", "Osc Level", 0f, 1f, 0f, Fmt.PCT)
+    val oscWave = p.choice("oscWave", "Osc Wave", OSC_WAVES, 0)
+    val oscSemi = p.num("oscSemi", "Osc Semitones", -24f, 24f, 0f, Fmt.ST, step = 1f)
+    val oscFine = p.num("oscFine", "Osc Detune", -50f, 50f, 6f, Fmt.NUM)
+    val oscCut = p.num("oscCut", "Osc Filter", 150f, 14000f, 2800f, Fmt.HZ, exp = true)
+    init { p.section("Osc Envelope") }
+    val oscA = p.num("oscA", "Osc Attack", 0.001f, 4f, 0.01f, Fmt.SEC, exp = true)
+    val oscD = p.num("oscD", "Osc Decay", 0.01f, 4f, 0.5f, Fmt.SEC, exp = true)
+    val oscS = p.num("oscS", "Osc Sustain", 0f, 1f, 0.6f, Fmt.PCT)
+    val oscR = p.num("oscR", "Osc Release", 0.01f, 6f, 0.5f, Fmt.SEC, exp = true)
+    /** Which strings the oscillator plays on: one bit a string (bit 0: the low string on the left). All by default. */
+    init { p.section("Osc Strings") }
+    val oscStrings = p.num("oscStrings", "Osc Strings", 0f, 255f, 255f, Fmt.NUM, step = 1f)
+    fun oscOnString(s: Int) = (oscStrings.value.toInt() shr s) and 1 == 1
+    fun setOscString(s: Int, on: Boolean) {
+        val m = oscStrings.value.toInt()
+        oscStrings.set((if (on) m or (1 shl s) else m and (1 shl s).inv()).toFloat())
+    }
     private val expr = expressionParams()
     override val seq = app.foxbox.seq.NoteSeq(this, p)
     init {
-        finishParams("bend", "cutoff", 0.8f, 0.25f)
+        finishParams("bend", "cutoff", 0.8f, 0.25f) { it.id != "oscStrings" }
         // its XY pad starts as Pitch Bend across, Tone up (the standard melodic pad)
         xy.apply(app.foxbox.audio.XyPreset.STANDARD)
+    }
+
+    // The wheels beside the XY pad. The bend wheel springs back to the middle; the mod wheel stays where it's left
+    // and pushes any one setting you choose from where its knob is towards its far end.
+    /** What the mod wheel can move: what the XY pad can. */
+    val modTargets: List<Param> = xy.targets.filter { xy.offers(it) }
+    init { p.section("Wheels") }
+    val bendRange = p.num("bendRange", "Bend Wheel Range", 1f, 12f, 2f, Fmt.ST, step = 1f)
+    val modTarget = p.choice("modTarget", "Mod Wheel Moves", modTargets.map { it.name }, modTargets.indexOfFirst { it.id == "vibrato" }.coerceAtLeast(0))
+    val modDepth = p.num("modDepth", "Mod Wheel Depth", 0.05f, 1f, 1f, Fmt.PCT)
+    init { p.section("Wheel State") }
+    /** Where the mod wheel was left (0..1): it stays there. */
+    val modWheel = p.num("modWheel", "Mod Wheel", 0f, 1f, 0f, Fmt.PCT)
+    /** The bend wheel, -1..1 (the page sets it; it springs back to 0 when let go). Not saved. */
+    @kotlin.concurrent.Volatile var bendWheel = 0f
+    private var bendSm = 0f
+    private var modSm = 0f
+    val modParam: Param get() = modTargets[modTarget.index.coerceIn(0, modTargets.size - 1)]
+
+    override fun v(param: Param): Float {
+        val base = xy.v(param)
+        if (modSm <= 0.0005f || param !== modParam) return base
+        val n = param.normOf(base)
+        return param.valueAt((n + (1f - n) * modSm * modDepth.value).coerceIn(0f, 1f))
     }
 
     override val outLevel: Float get() = 1.6f
@@ -82,6 +136,11 @@ class Surf : Engine("surf", "Surf") {
         var rubHz = 800f
         var bpLow = 0f
         var bpBand = 0f
+        /** The oscillator under the string: on for this note's string or not, its envelope and its filter. */
+        val osc = Osc()
+        val env = Adsr()
+        var oscOn = false
+        var oscLp = 0f
         /** The tick of a fret wire passing under the finger, and how loud. */
         var tick = 0
         var tickAmp = 0f
@@ -139,6 +198,8 @@ class Surf : Engine("surf", "Surf") {
                 old.tapVel = vel * (soft + (1f - soft) * (1f - ringing))
             }
             old.tap = (SRF / mtof(note.toFloat())).toInt().coerceIn(8, 2000)
+            // the oscillator glides with it, legato: its envelope only opens again if it had been let go
+            if (old.oscOn && old.env.releasing) { setEnv(old.env); old.env.gateOn() }
             noted(note); return
         }
         // a fresh strike: the hammer-on's knock, and the string starts over (one voice a string: it stops ringing)
@@ -148,6 +209,10 @@ class Surf : Engine("surf", "Surf") {
         v.cur = note.toFloat(); v.glide = 0f; v.tick = 0; v.rub = 0f; v.rubT = 0f; v.bpLow = 0f; v.bpBand = 0f
         v.tap = (SRF / mtof(note.toFloat())).toInt().coerceIn(8, 2000)
         v.tapVel = vel; v.thumpEnv = vel; v.thumpPh = 0f; v.clickN = (SRF * 0.004f).toInt()
+        // the oscillator: on the strings chosen for it (notes from the sequencer, clips or MIDI: when any is)
+        val s = key - BOARD_KEY
+        v.oscOn = if (s in 0 until STRINGS) oscOnString(s) else oscStrings.value.toInt() != 0
+        if (v.oscOn) { setEnv(v.env); v.env.gateOn() } else v.env.kill()
         v.pan = ((note % 12) / 11f - 0.5f) * 0.5f
         noted(note)
     }
@@ -168,17 +233,24 @@ class Surf : Engine("surf", "Surf") {
         // a legato move on the string keeps it: the noteOn that comes next moves it
         if (key == armKey) return
         // let go, it rings out still under its key, so a higher strike while it rings is legato
-        pool.find(key)?.held = false
+        pool.find(key)?.let { it.held = false; it.env.gateOff() }
     }
     override fun expr(key: Int, kind: Int, v: Float) { pool.find(key)?.expr(kind, v) }
-    override fun releaseAll() = pool.voices.forEach { if (it.active) it.held = false }
-    override fun allOff() = pool.voices.forEach { it.on = false; it.key = -1 }
+    override fun releaseAll() = pool.voices.forEach { if (it.active) { it.held = false; it.env.gateOff() } }
+    private fun setEnv(e: Adsr) { e.attack = oscA.value; e.decay = oscD.value; e.sustain = oscS.value; e.release = oscR.value }
+    override fun allOff() = pool.voices.forEach { it.on = false; it.key = -1; it.env.kill() }
 
     override fun render(l: FloatArray, r: FloatArray, n: Int) {
         xy.begin()
+        // the wheels, smoothed a little so a flick doesn't step
+        bendSm += (bendWheel - bendSm) * 0.35f
+        modSm += (modWheel.value - modSm) * 0.35f
         val br = v(bright); val hard = v(hammer)
         val ringS = v(sustain); val relS = v(release)
-        val bend = v(expr.first); val vib = v(expr.second) * 0.02f
+        val bend = v(expr.first) + bendSm * bendRange.value; val vib = v(expr.second) * 0.02f
+        val oscLvl = v(oscLevel); val oscShape = oscWave.index
+        val oscOff = v(oscSemi) + v(oscFine) / 100f
+        val oscK = 1f - exp(-TAU * v(oscCut) / SRF)
         toneL.set(v(cutoff)); toneR.set(v(cutoff))
         // the loop's damping: brighter strings lose their highs more slowly
         val damp = 0.05f + (1f - br) * 0.55f
@@ -220,6 +292,9 @@ class Surf : Engine("surf", "Surf") {
             val rubT = sv.rubT
             sv.rubT *= rubFade
             val bpF = 2f * sin(kotlin.math.PI.toFloat() * sv.rubHz.coerceAtMost(SRF * 0.2f) / SRF)
+            // the oscillator under it, following the string's pitch (slides and all)
+            val oscGain = if (sv.oscOn && oscLvl > 0f) oscLvl * 0.28f * sv.vel else 0f
+            val oscInc = if (oscGain > 0f) mtof(sv.cur + bend + sv.bend + oscOff) * vibMul / SRF else 0f
             val tickA = zipAmt * 0.1f * sv.tickAmp * (0.3f + 0.7f * (sv.level / 0.03f).coerceIn(0f, 1f))
             // loss per trip round the loop, so the string falls 60 dB in its ring (held) or release (let go) time
             val t60 = if (sv.held) ringS else relS
@@ -250,6 +325,11 @@ class Surf : Engine("surf", "Surf") {
                     val hp = z - sv.sqLp
                     direct += hp * 0.5f; x += hp * 0.4f
                 }
+                if (oscGain > 0f && sv.env.active) {
+                    val o = sv.osc.next(oscShape, oscInc)
+                    sv.oscLp += (o - sv.oscLp) * oscK
+                    direct += sv.oscLp * sv.env.next() * oscGain
+                }
                 // the hammer-on's knock: thump and click, under the string
                 if (th > 1e-4f) { direct += sin(sv.thumpPh) * th * thumpAmt; sv.thumpPh += thumpW; th *= thD }
                 if (sv.clickN > 0) {
@@ -271,8 +351,9 @@ class Surf : Engine("surf", "Surf") {
             sv.thumpEnv = if (th > 1e-4f) th else 0f
             if (sv.thumpPh > TAU) sv.thumpPh %= TAU
             sv.level = lvl; sv.played += n
-            if (!sv.held && sv.tap <= 0 && lvl < 0.0002f) { sv.on = false; sv.key = -1 }
-            else if (sv.held && sv.played > (ringS * 1.5f * SRF) && lvl < 0.0001f) { sv.on = false; sv.key = -1 }
+            val oscLive = oscGain > 0f && sv.env.active
+            if (!sv.held && sv.tap <= 0 && lvl < 0.0002f && !oscLive) { sv.on = false; sv.key = -1; sv.env.kill() }
+            else if (sv.held && sv.played > (ringS * 1.5f * SRF) && lvl < 0.0001f && !oscLive) { sv.on = false; sv.key = -1; sv.env.kill() }
         }
         if (armLeft > 0) { armLeft -= n; if (armLeft <= 0) armKey = -1 }
         if (count > 0) for (i in 0 until n) { l[i] += toneL.process(bl[i]); r[i] += toneR.process(brr[i]) }

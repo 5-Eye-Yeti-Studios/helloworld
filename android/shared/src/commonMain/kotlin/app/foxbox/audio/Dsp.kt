@@ -72,6 +72,8 @@ class Adsr {
     private var stage = 0 // 0 idle, 1 attack, 2 decay/sustain, 3 release
     private var aInc = 0f; private var dCoef = 0f; private var rCoef = 0f
     val active get() = stage != 0
+    /** Let go and fading (or idle): a legato note on it should open it again. */
+    val releasing get() = stage == 3 || stage == 0
 
     fun gateOn() {
         aInc = 1f / max(1f, attack * SRF)

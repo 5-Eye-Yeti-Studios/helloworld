@@ -240,6 +240,8 @@ object FactoryPresets {
         Preset("surf", "Sandbar", mapOf("bright" to 0.55, "ring" to 4.0, "release" to 0.35, "hammer" to 0.5, "cutoff" to 7000.0, "thump" to 0.35, "click" to 0.3, "slideTime" to 0.025, "zip" to 0.3, "lift" to 0.35)),
         Preset("surf", "Glass Wave", mapOf("bright" to 0.85, "ring" to 7.0, "release" to 0.8, "hammer" to 0.75, "cutoff" to 12000.0, "thump" to 0.2, "click" to 0.5, "slideTime" to 0.04, "zip" to 0.2, "lift" to 0.5)),
         Preset("surf", "Driftwood", mapOf("bright" to 0.25, "ring" to 2.0, "release" to 0.2, "hammer" to 0.25, "cutoff" to 2500.0, "thump" to 0.65, "click" to 0.15, "slideTime" to 0.015, "zip" to 0.4, "lift" to 0.2)),
+        Preset("surf", "Offshore", mapOf("bright" to 0.5, "ring" to 5.0, "release" to 0.5, "hammer" to 0.45, "cutoff" to 6500.0, "thump" to 0.3, "click" to 0.25, "slideTime" to 0.03, "zip" to 0.25, "lift" to 0.4,
+            "oscLevel" to 0.5, "oscWave" to 2.0, "oscSemi" to 0.0, "oscFine" to 7.0, "oscCut" to 2200.0, "oscA" to 0.25, "oscD" to 1.0, "oscS" to 0.75, "oscR" to 1.2, "oscStrings" to 15.0)),
         Preset("pickup", "Crunchy", mapOf("quality" to 1.0, "rate" to 12000.0, "bits" to 8.0, "warmth" to 0.5)),
     )
     /** Hollows' factory sounds are its kits (all eight instruments each). */
