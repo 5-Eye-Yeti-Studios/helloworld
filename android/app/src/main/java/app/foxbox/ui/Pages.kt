@@ -127,19 +127,15 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         chords.chords.accent = accent
         chords.side(strumBtn)
         if (wheels != null) {
-            // Surf: Key and Octave over the pad, Scale under it, and the bend wheel beside it
+            // Surf has no XY pad: a slim column of Key, Octave and Scale with the bend wheel under them, and the
+            // fretboard takes the rest of the page
             val key = Stepper(c, "Key", 60, { Studio.keyName() }) { Studio.setKey(root = Studio.keyRoot + it) }
             val oct = Stepper(c, "Octave", 74, { Theory.noteNameOct(Studio.baseOf(engine) + Studio.project.root) }) { Studio.setOctave(engine, engine.playOctave + it) }
             val scale = Stepper(c, "Scale", 100, { Theory.SCALES[Studio.keyScale].name }) { Studio.setKey(scale = Studio.keyScale + it) }
-            val top = LinearLayout(c).apply { orientation = HORIZONTAL }
-            top.addView(key, lp(0, MATCH, 1f))
-            top.addView(oct, lp(0, MATCH, 1.25f).apply { leftMargin = Px.dp(4) })
-            leftCol.addView(top, lp(MATCH, Px.dp(ChordPanel.ROW)))
-            val row = LinearLayout(c).apply { orientation = HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
-            row.addView(xyBox, lp(WRAP, WRAP))
-            row.addView(wheels, lp(0, MATCH, 1f).apply { leftMargin = Px.dp(4) })
-            leftCol.addView(row, lp(MATCH, 0, 1f).apply { topMargin = Px.dp(3); bottomMargin = Px.dp(3) })
-            leftCol.addView(scale, lp(MATCH, Px.dp(ChordPanel.ROW)))
+            leftCol.addView(key, lp(MATCH, Px.dp(ChordPanel.ROW)))
+            leftCol.addView(oct, lp(MATCH, Px.dp(ChordPanel.ROW)).apply { topMargin = Px.dp(3) })
+            leftCol.addView(scale, lp(MATCH, Px.dp(ChordPanel.ROW)).apply { topMargin = Px.dp(3) })
+            leftCol.addView(wheels, lp(MATCH, 0, 1f).apply { topMargin = Px.dp(4) })
             onStudio { key.invalidate(); oct.invalidate(); scale.invalidate() }
             // it has no Seq, Latch or Arp: make sure none is left running from before
             engine.seq?.let { if (it.enabled.on) it.enabled.set(0f); if (it.latch.on) it.latch.set(0f) }
@@ -193,12 +189,11 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             val cols = if (board != null) SurfBoard.STRINGS else Studio.scale.steps.size.coerceAtLeast(5)
             val strumMin = cols * (if (board != null) 40f else MIN_TILE) * dp
             val pad = paddingLeft + paddingRight + 18 * dp          // margins between the parts
-            // Surf's left column: its XY pad (a little over half the usual square) and the bend wheel beside it
-            fun leftW(x: Float) = if (wheels != null) maxOf(x * SURF_PAD + maxOf(56 * dp, x * 0.24f) + 4 * dp, SURF_LEFT_MIN * dp) else x
+            // Surf's left column: just its key steppers and the bend wheel (it has no XY pad)
+            fun leftW(x: Float) = if (wheels != null) SURF_LEFT * dp else x
             val wpx = resources.displayMetrics.widthPixels
-            // Surf gives its fretboard more of the width: a smaller XY pad, but never too small to play easily
-            val xyShare = if (board != null) (if (wpx / dp < 760f) 0.28f else 0.30f) else (if (wpx / dp < 760f) 0.36f else 0.42f)
-            val xyWant = if (board != null) maxOf(wpx * xyShare, SURF_XY_MIN * dp) else wpx * xyShare
+            val xyShare = if (wpx / dp < 760f) 0.36f else 0.42f
+            val xyWant = wpx * xyShare
             var xy = minOf(h - paddingTop - paddingBottom, xyWant.toInt()).toFloat()
             var chord = (w / dp * 0.25f).coerceIn(190f, 226f) * dp
             var meter = 30 * dp
@@ -235,9 +230,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
                 if (fit >= XY_MIN * dp) { xy = minOf(xy, fit); want = true }
             }
             if (want != compact) { compact = want; dock() }
-            // Surf: the pad keeps a little over half the square, and the key rows over and under it take height
-            if (wheels != null) xy = minOf(xy, (hIn - 2 * (ChordPanel.ROW + 3f) - strips) * dp / SURF_PAD)
-            xyBox.maxSize = if (wheels != null) (xy * SURF_PAD).toInt() else xy.toInt()
+            xyBox.maxSize = xy.toInt()
             val lw = leftW(xy).toInt()
             leftCol.layoutParams?.let { if (it.width != lw) it.width = lw }
             vu.visibility = if (meter > 0f) VISIBLE else GONE
@@ -250,12 +243,8 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         /** The narrowest a note on the strum pad gets (dp) before the rest of the page makes room. */
         const val MIN_TILE = 48f
         const val XY_MIN = 120f
-        /** Surf's XY pad stays at least this big (dp) when it makes room for the fretboard, so it's easy to use. */
-        const val SURF_XY_MIN = 170f
-        /** Surf's XY pad is this much of the square the page would give it (the bend wheel has the rest). */
-        const val SURF_PAD = 0.54f
-        /** Surf's left column is never narrower than this (dp), so Key and Octave fit over the pad. */
-        const val SURF_LEFT_MIN = 150f
+        /** Surf's left column (dp): Key, Octave and Scale stacked, the bend wheel under them. */
+        const val SURF_LEFT = 116f
         const val CHORD_MIN = 156f
         /** Chord buttons shorter than this (dp) are fiddly to hit, so the page makes them more room. */
         const val COMFY_CHORD = 34f
