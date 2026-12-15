@@ -213,192 +213,201 @@ class XyPad(c: Context, private val themeId: String, private val pickAxis: (XySt
 
     // ------------------------------------------------------------------ Reflections: pond
     /**
-     * Surf: a beach. Waves roll in up the sand and slide back out again (each note sends one surging further), and a
-     * surfboard stands stuck in the sand. The dot's height on the pad raises the swell; across, it quickens the tide.
+     * Surf: a beach, drawn like a 16-bit game's: chunky pixels, a small palette, flat bands joined by checkerboard
+     * dithering and dark outlines. Waves roll in up the sand and slide back out again (each note sends one surging
+     * further), and a yellow surfboard stands stuck in the sand. The dot's height on the pad raises the swell; across,
+     * it quickens the tide.
      */
     private inner class Beach : Theme() {
         var surge = 0f
         var tidePh = 0f
         var lastT = -1f
+        val gullUp = Sprite(listOf("o...o", ".o.o.", "..o.."), mapOf('o' to GULL), outline = null)
+        val gullDown = Sprite(listOf(".....", ".ooo.", "o.o.o"), mapOf('o' to GULL), outline = null)
         override fun draw(c: Canvas, w: Float, h: Float, t: Float, x: Float, y: Float) {
-            val g = Px.u
+            // one art pixel: two of the app's pixels, the size the other pads' sprites are drawn at
+            val p = Px.u * 2
+            fun sn(v: Float) = kotlin.math.floor(v / p) * p
             val dt = if (lastT < 0f) 0f else (t - lastT).coerceIn(0f, 0.1f); lastT = t
             tidePh += dt * (0.35f + x * 0.6f)
             if (pulse()) surge = 1f
             surge = maxOf(0f, surge - dt * 0.6f)
-            val sky = h * 0.30f
-            val skyCols = intArrayOf(0xFFBFE6F7.toInt(), 0xFFD6EEF7.toInt(), 0xFFF3E7CF.toInt())
-            c.bands(0f, 0f, w, sky, skyCols)
-            fun snap(v: Float) = kotlin.math.floor(v / g) * g
-            // the sky's bands melt into each other in scattered pixels
-            for (i in 1 until 3) {
-                val yb = snap(sky * i / 3f)
-                var xx = 0f; var col = 0
-                while (xx < w) {
-                    val r = hh(col, 50 + i)
-                    if (r < 0.45f) c.fill(xx, yb - g, xx + g, yb, skyCols[i]) else if (r < 0.8f) c.fill(xx, yb, xx + g, yb + g, skyCols[i - 1])
-                    if (r < 0.12f) c.fill(xx, yb - g * 2, xx + g, yb - g, skyCols[i]) else if (r > 0.92f) c.fill(xx, yb + g, xx + g, yb + g * 2, skyCols[i - 1])
-                    xx += g; col++
-                }
-            }
-            // wisps of haze drifting along
-            for (i in 0 until 10) {
-                val yy = snap(sky * (0.15f + 0.8f * hh(i, 30))); val ln = g * (4 + (hh(i, 31) * 10).toInt())
-                val xx = snap(((hh(i, 32) * w + t * 4f * g / 3f * (1f + hh(i, 33))) % (w + ln)) - ln)
-                c.fill(xx, yy, xx + ln, yy + g, if (yy < sky * 0.6f) 0xFFE6F5FB.toInt() else 0xFFF8EFD9.toInt())
-            }
-            // the sun low over the sea
-            val sunX = w * 0.22f; val sunY = sky * 0.55f; val sr = g * 5
-            var yy = -sr
-            while (yy <= sr) { val half = kotlin.math.sqrt((sr * sr - yy * yy).coerceAtLeast(0f)); c.fill(sunX - half, sunY + yy, sunX + half, sunY + yy + g, Pal.SUN); yy += g }
-            // pixel clouds drifting over, and two gulls
+            val sky = sn(h * 0.30f); val sea1 = sn(h * 0.55f)
+            // the sky, and the sun low over the sea with a ring of glow
+            dither(c, 0f, 0f, w, sky, SKY, p)
+            val sunX = sn(w * 0.22f); val sunY = sn(sky * 0.55f)
+            disc(c, sunX, sunY, p * 6, SUN_GLOW, p)
+            disc(c, sunX, sunY, p * 5, Pal.SUN, p)
+            disc(c, sunX - p, sunY - p, p * 2, SUN_HI, p)
+            // clouds drifting over (the same puffs as Gusts' sky), and two gulls flapping
             for (k in 0 until 3) {
-                val cx = ((hh(k, 40) * w + t * (6f + 4f * k) * g / 3f) % (w + g * 30)) - g * 15
-                cloud(c, cx, snap(sky * (0.18f + 0.22f * k)), if (k == 0) 1.4f else 1f, g)
+                val span = w + Sprites.cloud.w * p * 2
+                val cx = sn(((hh(k, 40) * w + t * (2f + 1.5f * k) * p) % span) - Sprites.cloud.w * p)
+                c.sprite(Sprites.cloud, cx, sn(sky * (0.08f + 0.25f * k)), p)
             }
             for (k in 0 until 2) {
-                val gx = snap(w * (0.35f + 0.2f * k) + sin(t * 0.7f + k) * g * 6); val gy = snap(sky * (0.3f + 0.15f * k))
-                val fl = if (sin(t * 6f + k * 2f) > 0f) g else 0f
-                c.fill(gx - g * 2, gy - fl, gx - g, gy - fl + g, 0xFF4A5560.toInt())
-                c.fill(gx - g, gy, gx, gy + g, 0xFF4A5560.toInt())
-                c.fill(gx, gy - fl, gx + g, gy - fl + g, 0xFF4A5560.toInt())
+                val gx = sn(w * (0.38f + 0.2f * k) + sin(t * 0.7f + k) * p * 3); val gy = sn(sky * (0.3f + 0.18f * k))
+                c.sprite(if (sin(t * 5f + k * 2f) > 0f) gullUp else gullDown, gx, gy, p)
             }
-            // the sea, then the beach
+            // the sea: flat bands of blue, a dark line at the horizon
             val swell = 0.4f + y * 0.6f
-            val sea1 = h * 0.55f
-            c.bands(0f, sky, w, sea1, intArrayOf(Pal.SEA_L, 0xFF4E9FD0.toInt(), Pal.SEA))
-            // the sea's chop: darker troughs drifting both ways, glints that twinkle, the sun's glitter
-            for (i in 0 until 70) {
-                val fy = hh(i, 1); val yy = snap(sky + g + (sea1 - sky - 2 * g) * fy)
-                val ln = g * (2 + (hh(i, 2) * 4 * (0.5f + fy)).toInt())
-                val xx = snap(((hh(i, 3) * w + tidePh * (20f + 40f * hh(i, 4)) * g / 3f * (if (i % 2 == 1) 1f else -1f)) % (w + ln) + (w + ln)) % (w + ln) - ln)
-                c.fill(xx, yy, xx + ln, yy + g, if (fy > 0.35f) 0xFF3A88BE.toInt() else 0xFF5BA8D8.toInt())
+            dither(c, 0f, sky, w, sea1, SEA, p)
+            c.fill(0f, sky, w, sky + p, SEA_LINE)
+            // its chop: light dashes drifting along alternate rows each way, and the sun's glitter twinkling under it
+            val rows = ((sea1 - sky) / p).toInt()
+            for (i in 0 until 34) {
+                val r = 2 + (hh(i, 1) * (rows - 3)).toInt(); if (r >= rows - 1) continue
+                val ln = p * (1 + (hh(i, 2) * (1 + 4f * r / rows)).toInt())
+                val dir = if (r % 2 == 0) 1f else -1f
+                val xx = sn((((hh(i, 3) * w + tidePh * (6f + 10f * hh(i, 4)) * p * dir) % (w + ln)) + (w + ln)) % (w + ln) - ln)
+                c.fill(xx, sky + r * p, xx + ln, sky + (r + 1) * p, if (r < rows / 2) SEA_HI else SEA_MID)
             }
-            for (i in 0 until 40) if (sin(t * (2f + hh(i, 6) * 3f) + i) > 0.5f) {
-                val yy = snap(sky + g + (sea1 - sky - 2 * g) * hh(i, 7)); val xx = snap(hh(i, 8) * w)
-                c.fill(xx, yy, xx + g, yy + g, 0xFFDDF2FB.toInt())
+            for (r in 2 until rows - 1 step 2) if (sin(t * 4f + r * 1.9f) > -0.1f) {
+                val o = sn((hh(r, 9) - 0.5f) * p * (2 + r))
+                c.fill(sunX + o, sky + r * p, sunX + o + p * (1 + (hh(r, 10) * 2).toInt()), sky + (r + 1) * p, GLITTER)
             }
-            for (k in 0 until ((sea1 - sky) / g).toInt() / 2) if (sin(t * 5f + k * 1.7f) > -0.2f) {
-                val yy = sky + g + k * 2 * g; val spread = g * (3 + k * 1.2f)
-                val o = snap((hh(k, 9) - 0.5f) * spread * 2); val ln = g * (1 + (hh(k, 10) * 3).toInt())
-                c.fill(sunX + o, yy, sunX + o + ln, yy + g, 0xFFFFF3C8.toInt())
+            // rollers coming in: a white crest with its shadow under it, and caps stepping up at each end
+            for (k in 0 until 3) {
+                val ph = ((tidePh * 0.8f + k / 3f) % 1f)
+                val wy = sn(sky + p * 2 + (sea1 - sky - p * 4) * ph)
+                val len = sn(w * (0.22f + 0.3f * swell) * (0.5f + ph * 0.5f))
+                val wx = sn(((k * 0.37f) % 1f) * (w - len))
+                c.fill(wx, wy + p, wx + len, wy + p * 2, SEA_LINE)
+                c.fill(wx, wy, wx + len, wy + p, Pal.FOAM)
+                if (len > p * 4) c.fill(wx + p, wy - p, wx + len - p, wy, Pal.FOAM)
             }
+            // the beach: dry sand, and the wet sand the water has just left
             c.fill(0f, sea1, w, h, Pal.SAND)
-            // where the water reaches: in and out with the tide, further on a surge
-            val reach = h * (0.58f + 0.12f * swell * (0.5f + 0.5f * sin(tidePh * 6.283f)) + 0.1f * surge)
-            // wet sand the water has just left
-            c.fill(0f, h * 0.55f, w, reach + g * 4, Pal.SAND_D)
-            // sand grains: dark and light specks (darker where it's wet), a few pebbles, wind ripples
-            for (i in 0 until 260) {
-                val xx = snap(hh(i, 11) * w); val yy = snap(sea1 + hh(i, 12) * (h - sea1)); val r = hh(i, 13)
-                val col = if (yy < reach + g * 4) (if (r < 0.6f) 0xFFB0904F.toInt() else 0xFFD9BE85.toInt())
-                    else if (r < 0.45f) Pal.SAND_D else if (r < 0.85f) 0xFFFAEBC4.toInt() else 0xFFA88A5A.toInt()
-                c.fill(xx, yy, xx + g, yy + g, col)
+            val reach = sn(h * (0.58f + 0.12f * swell * (0.5f + 0.5f * sin(tidePh * 6.283f)) + 0.1f * surge))
+            c.fill(0f, sea1, w, reach + p * 3, Pal.SAND_D)
+            // grains on a loose grid (so it reads as texture, not noise), darker where the sand's wet
+            var gy = sea1 + p; var row = 0
+            while (gy < h) {
+                var gx = if (row % 2 == 0) 0f else p * 2; var col = 0
+                while (gx < w) {
+                    val r = hh(col + row * 97, 11)
+                    if (r < 0.4f) {
+                        val wet = gy < reach + p * 3
+                        c.fill(gx, gy, gx + p, gy + p, if (wet) WET_GRAIN else if (r < 0.2f) Pal.SAND_D else SAND_HI)
+                    }
+                    gx += p * 4; col++
+                }
+                gy += p * 3; row++
             }
-            for (i in 0 until 14) {
-                val yy = snap(reach + g * 8 + hh(i, 14) * (h - reach - g * 10)); val x0 = hh(i, 15) * w
-                for (sx in 0 until 4 + (hh(i, 16) * 6).toInt()) {
-                    val xx = snap(x0 + sx * g); val dy = if ((sx / 2) % 2 == 1) g else 0f
-                    c.fill(xx, yy + dy, xx + g, yy + g + dy, 0xFFDCC08A.toInt())
+            // wind ripples in the dry sand: little stepped lines
+            for (i in 0 until 8) {
+                val yy = sn(reach + p * 6 + hh(i, 14) * (h - reach - p * 8).coerceAtLeast(0f)); val x0 = sn(hh(i, 15) * w)
+                for (sx in 0 until 3 + (hh(i, 16) * 3).toInt()) {
+                    val dy = if (sx % 2 == 1) p else 0f
+                    c.fill(x0 + sx * p, yy + dy, x0 + (sx + 1) * p, yy + dy + p, RIPPLE)
                 }
             }
-            // the water running up the beach, with a ragged foam edge
+            // the water running up the beach: shallows, a light band, and a foam edge
             var px = 0f
             while (px < w) {
-                val edge = reach + sin(px * 0.07f + tidePh * 9f) * g * 2 + sin(px * 0.023f - tidePh * 4f) * g * 2
-                c.fill(px, h * 0.55f, px + g, edge, 0xFF5AAAD8.toInt())
-                c.fill(px, edge - g, px + g, edge + g, Pal.FOAM)
-                px += g
+                val edge = sn(reach + sin(px * 0.035f + tidePh * 9f) * p + sin(px * 0.012f - tidePh * 4f) * p)
+                c.fill(px, sea1, px + p, edge - p * 2, SHALLOW)
+                c.fill(px, edge - p * 2, px + p, edge - p, SEA_HI)
+                c.fill(px, edge - p, px + p, edge, Pal.FOAM)
+                px += p
             }
-            // ripples in the shallows, washing to and fro
-            for (i in 0 until 18) {
-                val yy = snap(sea1 + g + hh(i, 17) * (reach - sea1 - 3 * g).coerceAtLeast(0f))
-                val xx = snap((((hh(i, 18) * w + tidePh * 30f * g / 3f * (if (i % 2 == 1) 1f else -1f)) % w) + w) % w)
-                val ln = g * (2 + (hh(i, 19) * 3).toInt())
-                c.fill(xx, yy, xx + ln, yy + g, 0xFF8CCAEA.toInt())
+            for (i in 0 until 10) {
+                val span = (reach - sea1 - p * 4).coerceAtLeast(0f)
+                if (span < p) break
+                val yy = sn(sea1 + p + hh(i, 17) * span)
+                val xx = sn((((hh(i, 18) * w + tidePh * 12f * p * (if (i % 2 == 1) 1f else -1f)) % w) + w) % w)
+                c.fill(xx, yy, xx + p * (1 + (hh(i, 19) * 2).toInt()), yy + p, SEA_HI)
             }
-            // rollers coming in: white crests moving towards the shore
-            for (k in 0 until 4) {
-                val ph = ((tidePh * 0.8f + k * 0.25f) % 1f)
-                val wy = sky + (h * 0.55f - sky) * ph
-                val len = w * (0.25f + 0.35f * swell) * (0.5f + ph * 0.5f)
-                val wx = ((k * 0.37f) % 1f) * (w - len)
-                c.fill(wx, wy, wx + len, wy + g, Pal.FOAM)
-            }
-            // the yellow surfboard stuck nose-down in the sand, leaning a little, turned three-quarters away so
-            // we see its bottom: the tail up in the air with its three fins, the deck's rail showing down one side
-            val bx = w * 0.72f; val base = h * 0.92f; val top = h * 0.32f
+            board(c, w, h, p)
+        }
+
+        /**
+         * The yellow surfboard stuck nose-down in the sand, leaning a little, turned three-quarters away so we see its
+         * bottom: the squash tail up in the air with its three fins, a sliver of rail down one side, all outlined.
+         */
+        private fun board(c: Canvas, w: Float, h: Float, p: Float) {
+            fun sn(v: Float) = kotlin.math.floor(v / p) * p
+            val bx = sn(w * 0.72f); val base = sn(h * 0.92f); val top = sn(h * 0.32f)
             val bh = base - top
-            val sideX = FloatArray(((bh / g).toInt() + 2))
-            var row = 0
-            var by = top
-            while (by < base) {
-                val f = (by - top) / bh
-                // a squash tail at the top, widest just past the middle, narrowing to the nose in the sand
+            val rows = (bh / p).toInt()
+            val mids = FloatArray(rows + 1)
+            for (r in 0 until rows) {
+                val by = top + r * p; val f = r.toFloat() / rows
                 val shape = if (f < 0.06f) 0.72f + 0.28f * (f / 0.06f) else if (f < 0.5f) 1f else 1f - (f - 0.5f) * 0.6f
-                // turned away, the board looks narrower: its bottom, and a sliver of rail on the left
-                val half = g * 7.5f * shape
-                val cx = bx + (1f - f) * g * 6
+                val half = maxOf(p, sn(p * 4f * shape + p / 2))
+                val cx = sn(bx + (1f - f) * p * 3)
                 val l0 = cx - half; val r0 = cx + half
-                val rail = l0 + maxOf(g, half * 0.22f)
-                c.fill(l0, by, rail, by + g, Pal.BOARD_YD)
-                c.fill(rail, by, r0, by + g, Pal.BOARD_Y)
-                // light on its curve, and the stringer down the middle of the bottom
-                c.fill(r0 - g * 2, by, r0 - g, by + g, Pal.BOARD_YL)
-                val mid = (rail + r0) / 2
-                c.fill(mid, by, mid + g / 2, by + g, Pal.BOARD_YD)
-                c.fill(l0 - g, by, l0, by + g, Pal.BROWN)
-                c.fill(r0, by, r0 + g, by + g, Pal.BROWN)
-                if (row < sideX.size) sideX[row] = mid
-                row++
-                by += g
+                c.fill(l0 - p, by, r0 + p, by + p, OUTLINE)
+                c.fill(l0, by, l0 + p, by + p, Pal.BOARD_YD)
+                c.fill(l0 + p, by, r0, by + p, Pal.BOARD_Y)
+                if (r0 - l0 >= p * 4) c.fill(r0 - p * 2, by, r0 - p, by + p, Pal.BOARD_YL)
+                val mid = sn((l0 + p + r0) / 2)
+                c.fill(mid, by, mid + p / 2, by + p, Pal.BOARD_YD)
+                mids[r] = mid
             }
             // the tail's edge
-            run { val cx = bx + g * 6; c.fill(cx - g * 5.5f, top - g, cx + g * 5.5f, top, Pal.BROWN) }
-            // three fins near the tail standing off the bottom (towards us and out to the right): raked back, the
-            // middle one biggest
-            fun fin(at: Float, len: Float, off: Float, tall: Float) {
-                val r0 = ((bh * at) / g).toInt(); val r1 = r0 + (tall / g).toInt()
-                for (k in r0 until r1) {
-                    if (k !in sideX.indices) continue
-                    val yk = top + k * g
-                    // longest at its tail end (the top), sloping to nothing towards the nose
-                    val ext = len * (1f - (k - r0).toFloat() / (r1 - r0))
-                    val x0 = sideX[k] + off
-                    c.fill(x0, yk, x0 + ext, yk + g, Pal.FIN)
-                    c.fill(x0 + ext - g, yk, x0 + ext, yk + g, Pal.FIN_L)
+            run { val cx = sn(bx + p * 3); val half = sn(p * 4f * 0.72f + p / 2); c.fill(cx - half, top - p, cx + half, top, OUTLINE) }
+            // three fins standing off the bottom near the tail, raked back, the middle one biggest
+            fun fin(at: Float, len: Int, off: Int, tall: Int) {
+                val r0 = (rows * at).toInt()
+                for (k in 0 until tall) {
+                    val r = r0 + k; if (r !in 0 until rows) continue
+                    val ext = maxOf(1, (len * (1f - k.toFloat() / tall) + 0.5f).toInt()) * p
+                    val x0 = mids[r] + off * p; val yk = top + r * p
+                    c.fill(x0 - p, yk, x0 + ext + p, yk + p, OUTLINE)
+                    c.fill(x0, yk, x0 + ext, yk + p, Pal.FIN)
+                    c.fill(x0 + ext - p, yk, x0 + ext, yk + p, Pal.FIN_L)
                 }
+                c.fill(mids.getOrElse(r0) { 0f } + off * p - p, top + (r0 - 1) * p, mids.getOrElse(r0) { 0f } + off * p + len * p + p, top + r0 * p, OUTLINE)
             }
-            fin(0.09f, g * 4.5f, -g * 4.5f, g * 6)
-            fin(0.03f, g * 8, 0f, g * 11)
-            fin(0.09f, g * 4.5f, g * 4.5f, g * 6)
-            // sand heaped round where it's stuck in
-            c.fill(bx - g * 11, base - g * 2, bx + g * 11, base + g, Pal.SAND_D)
-            c.fill(bx - g * 14, base, bx + g * 14, h, Pal.SAND)
-            for (i in 0 until 30) {
-                val xx = snap(bx - g * 14 + hh(i, 20) * g * 28); val yy = snap(base + hh(i, 21) * (h - base))
-                c.fill(xx, yy, xx + g, yy + g, if (hh(i, 22) < 0.5f) Pal.SAND_D else 0xFFFAEBC4.toInt())
+            fin(0.09f, 2, -2, 3)
+            fin(0.03f, 4, 0, 6)
+            fin(0.09f, 2, 2, 3)
+            // sand heaped round where it's stuck in, stepping out wider towards the bottom
+            c.fill(bx - p * 6, base - p * 2, bx + p * 6, base - p, OUTLINE)
+            c.fill(bx - p * 6, base - p, bx + p * 6, base, Pal.SAND_D)
+            c.fill(bx - p * 8, base, bx + p * 8, h, Pal.SAND)
+            c.fill(bx - p * 8, base, bx + p * 8, base + p, SAND_HI)
+            for (i in 0 until 10) {
+                val xx = sn(bx - p * 7 + hh(i, 20) * p * 14); val yy = sn(base + p + hh(i, 21) * (h - base - p))
+                c.fill(xx, yy, xx + p, yy + p, if (hh(i, 22) < 0.5f) Pal.SAND_D else SAND_HI)
             }
         }
+
+        /** Flat bands snapped to the art pixels, each meeting the next in a row of checkerboard dithering. */
+        private fun dither(c: Canvas, l: Float, t: Float, r: Float, b: Float, cols: IntArray, p: Float) {
+            val n = cols.size
+            val ys = FloatArray(n + 1) { if (it == n) b else kotlin.math.floor((t + (b - t) * it / n) / p) * p }
+            for (i in 0 until n) c.fill(l, ys[i], r, ys[i + 1], cols[i])
+            for (i in 1 until n) {
+                var xx = l; var k = 0
+                while (xx < r) {
+                    if (k % 2 == 0) c.fill(xx, ys[i] - p, xx + p, ys[i], cols[i]) else c.fill(xx, ys[i], xx + p, ys[i] + p, cols[i - 1])
+                    xx += p; k++
+                }
+            }
+        }
+
+        /** A pixel disc of radius [r] round (cx, cy), one art-pixel row at a time. */
+        private fun disc(c: Canvas, cx: Float, cy: Float, r: Float, col: Int, p: Float) {
+            var yy = -r
+            while (yy < r) {
+                val m = yy + p / 2
+                val half = kotlin.math.floor((kotlin.math.sqrt((r * r - m * m).coerceAtLeast(0f)) + p / 2) / p) * p
+                if (half > 0f) c.fill(cx - half, cy + yy, cx + half, cy + yy + p, col)
+                yy += p
+            }
+        }
+
         /** A steady pseudo-random 0..1 for (i, k): the same speck lands in the same place every frame. */
         private fun hh(i: Int, k: Int): Float {
             var x = i * -0x61c88647 + k * -0x7a143595
             x = x xor (x ushr 15); x *= 0x2C1B3C6D; x = x xor (x ushr 12); x *= 0x297A2D39; x = x xor (x ushr 15)
             return (x and 0xFFFFFF) / 16777215f
         }
-        private fun cloud(c: Canvas, cx: Float, cy: Float, sc: Float, g: Float) {
-            fun sn(v: Float) = kotlin.math.floor(v / g) * g
-            for (p in arrayOf(floatArrayOf(0f, 0f, 7f), floatArrayOf(-3f, -1f, 4f), floatArrayOf(2f, -2f, 4f), floatArrayOf(-1f, -3f, 2f)))
-                c.fill(sn(cx + (p[0] - p[2] / 2) * g * sc), cy + p[1] * g * sc, sn(cx + (p[0] + p[2] / 2) * g * sc), cy + (p[1] + 1) * g * sc, 0xFFFFFFFF.toInt())
-            c.fill(sn(cx - 3.5f * g * sc), cy + g * sc, sn(cx + 3.5f * g * sc), cy + g * sc + g, 0xFFD8E8F0.toInt())
-        }
-        override fun marker(c: Canvas, x: Float, y: Float, t: Float) {
-            // a little shell
-            val g = Px.u
-            c.fill(x - g * 2, y - g, x + g * 2, y + g * 2, Pal.ROSE)
-            c.fill(x - g, y - g * 2, x + g, y - g, Pal.ROSE)
-            c.fill(x - g / 2, y - g, x + g / 2, y + g * 2, Pal.CREAM)
-        }
+
+        override fun marker(c: Canvas, x: Float, y: Float, t: Float) = c.spriteCentered(shell, x, y, Px.u * 1.5f)
+        val shell = Sprite(listOf(".rrr.", "rcrcr", "rcrcr", ".rcr.", "..r.."), mapOf('r' to Pal.ROSE, 'c' to Pal.CREAM))
     }
 
     private inner class Pond : Theme() {
@@ -759,5 +768,21 @@ class XyPad(c: Context, private val themeId: String, private val pickAxis: (XySt
     companion object {
         /** Height of each settings strip, above and below the pad (dp). */
         const val STRIP_DP = 26f
+
+        // Surf's beach: a small 16-bit palette
+        private val SKY = intArrayOf(0xFF8CCFEF.toInt(), 0xFFAADDF3.toInt(), 0xFFCBEAF3.toInt(), 0xFFF3E4C2.toInt())
+        private val SEA = intArrayOf(Pal.SEA_L, 0xFF4E9FD0.toInt(), 0xFF3C8DC4.toInt(), Pal.SEA)
+        private val SEA_LINE = 0xFF266A9C.toInt()
+        private val SEA_HI = 0xFF9AD4EE.toInt()
+        private val SEA_MID = 0xFF6EB8E0.toInt()
+        private val SHALLOW = 0xFF5AAAD8.toInt()
+        private val GLITTER = 0xFFFFF3C8.toInt()
+        private val SUN_GLOW = 0xFFFFE9A8.toInt()
+        private val SUN_HI = 0xFFFFF6D6.toInt()
+        private val GULL = 0xFF3E4A56.toInt()
+        private val SAND_HI = 0xFFFAEBC4.toInt()
+        private val WET_GRAIN = 0xFFB0904F.toInt()
+        private val RIPPLE = 0xFFDCC08A.toInt()
+        private val OUTLINE = Pal.BROWN_D
     }
 }
