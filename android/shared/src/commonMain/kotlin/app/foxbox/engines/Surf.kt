@@ -10,9 +10,12 @@ import app.foxbox.audio.SRF
 import app.foxbox.audio.TAU
 import app.foxbox.audio.Voice
 import app.foxbox.audio.VoicePool
+import app.foxbox.audio.fastTanh
 import app.foxbox.audio.mtof
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.sin
 
 /**
@@ -36,21 +39,37 @@ class Surf : Engine("surf", "Surf") {
         const val BOARD_KEY = 0x12000040
         const val STRINGS = 8
         val OSC_WAVES = listOf("Saw", "Square", "Triangle", "Sine")
+        private val POW_K = 1f - exp(-1f / (0.03f * SRF))
     }
     init { p.section("String") }
-    val bright = p.num("bright", "Brightness", 0f, 1f, 0.55f, Fmt.PCT)
+    val bright = p.num("bright", "Brightness", 0f, 1f, 0.3f, Fmt.PCT)
     val sustain = p.num("ring", "Ring (held)", 0.3f, 12f, 4f, Fmt.SEC, exp = true)
     val release = p.num("release", "Release", 0.03f, 3f, 0.35f, Fmt.SEC, exp = true)
     init { p.section("Tap (hammer-on)") }
-    val hammer = p.num("hammer", "Tap Hardness", 0f, 1f, 0.5f, Fmt.PCT)
-    val thump = p.num("thump", "Tap Thump", 0f, 1f, 0.35f, Fmt.PCT)
-    val click = p.num("click", "Tap Click", 0f, 1f, 0.3f, Fmt.PCT)
+    val hammer = p.num("hammer", "Tap Hardness", 0f, 1f, 0.3f, Fmt.PCT)
+    val thump = p.num("thump", "Tap Thump", 0f, 1f, 0.4f, Fmt.PCT)
+    val click = p.num("click", "Tap Click", 0f, 1f, 0.12f, Fmt.PCT)
     init { p.section("Slide (legato)") }
     val slideTime = p.num("slideTime", "Fret Glide", 0.005f, 0.25f, 0.025f, Fmt.SEC, exp = true)
     val zip = p.num("zip", "Finger Squeak", 0f, 1f, 0.3f, Fmt.PCT)
     val lift = p.num("lift", "Legato Tap", 0f, 1f, 0.35f, Fmt.PCT)
     init { p.section("Tone") }
-    val cutoff = p.num("cutoff", "Tone", 300f, 14000f, 7000f, Fmt.HZ, exp = true)
+    val cutoff = p.num("cutoff", "Tone", 300f, 14000f, 3200f, Fmt.HZ, exp = true)
+    /**
+     * Drive: Bumble's Harmonics as an overdrive on each string. A sine locked to the string's pitch grows exact
+     * overtones (2nd to 8th, weighted by Even, Odd and Height), the string and they are pushed into a clipper by Drive
+     * Gain (a warm glow low, a full octave fuzz high), levelled back to the string's loudness and mixed in by Drive.
+     * Everything it adds is a whole-number multiple of the note, so it stays sweet as the string slides. 0: off.
+     */
+    init { p.section("Drive") }
+    val drive = p.num("drive", "Drive", 0f, 1f, 0f, Fmt.PCT)
+    val driveGain = p.num("driveGain", "Drive Gain", 0f, 1f, 0.35f, Fmt.PCT)
+    val driveEven = p.num("driveEven", "Even", 0f, 1f, 0.6f, Fmt.PCT)
+    val driveOdd = p.num("driveOdd", "Odd", 0f, 1f, 0.4f, Fmt.PCT)
+    /** Which overtones lead: negative the low ones (warm), positive the high ones (buzzing). */
+    val driveHeight = p.num("driveHeight", "Height", -1f, 1f, -0.35f)
+    /** Grown from the string's fundamental alone (0, clean) or from the whole string (1, dense and gritty). */
+    val driveFocus = p.num("driveFocus", "Focus", 0f, 1f, 0.25f, Fmt.PCT)
     // An oscillator under the strings (like one of Gusts'), with its own envelope: it follows each string's pitch,
     // legato and all, on the strings you choose. Level 0 (the default): off.
     init { p.section("Oscillator") }
@@ -127,6 +146,10 @@ class Surf : Engine("surf", "Surf") {
         var tick = 0
         var tickAmp = 0f
         var sqLp = 0f
+        /** The drive's running state: its locked phase, level followers, tone and DC blocker, and the focus filter. */
+        var phH = 0f; var envIn = 0f; var envOut = 0f; var fzLp = 0f; var hx = 0f; var hy = 0f; var focusZ = 0f
+        /** Slow power followers before and after the drive, so it changes the tone, not the loudness. */
+        var pIn = 0f; var pOut = 0f
         override val active get() = on
         fun read(d: Float): Float {
             var p = w - 1 - d
@@ -140,7 +163,36 @@ class Surf : Engine("surf", "Surf") {
 
     private val pool = VoicePool(10) { SV() }
     private val rng = Rng(23)
+    // the Tone filter: two poles, so it rounds the top off gently and warmly
     private val toneL = OnePole(); private val toneR = OnePole()
+    private val toneL2 = OnePole(); private val toneR2 = OnePole()
+    // the drive's overtone weights and tone, worked out once a block
+    private val hw = FloatArray(9)
+    private var hEven = 0.6f; private var hOdd = 0.4f; private var hTone = 0.5f
+
+    /** Bumble's Harmonics on one string's sample [x] at [dt] cycles a sample (see [drive]). */
+    private fun harmonics(sv: SV, x: Float, h: Float, gain: Float, focus: Float, dt: Float): Float {
+        val ax = abs(x); sv.envIn += (if (ax > sv.envIn) 0.05f else 0.0015f) * (ax - sv.envIn)
+        val e = sv.envIn * 1.4f
+        sv.phH += dt; if (sv.phH >= 1f) sv.phH -= 1f
+        val c1 = sin(TAU * sv.phH)
+        var t0 = 1f; var t1 = c1; var ov = 0f
+        for (k in 2..8) { val t2 = 2f * c1 * t1 - t0; ov += hw[k] * t2; t0 = t1; t1 = t2 }
+        val oct = 2f * c1 * c1 - 1f
+        val note = sv.focusZ + (x - sv.focusZ) * focus
+        val grow = 0.15f + 0.85f * gain
+        val pre = note + e * grow * (ov * 0.8f + oct * hEven * 0.7f)
+        val hot = 0.6f + gain * gain * 40f
+        val us = pre * (0.6f + gain * gain * 40f * (0.1f + 0.9f * hOdd))
+        val soft = fastTanh(us)
+        val sym = soft + (us.coerceIn(-1f, 1f) - soft) * hOdd * 0.6f
+        var f = sym + abs(fastTanh(pre * hot)) * hEven * 1.2f
+        sv.fzLp += hTone * (f - sv.fzLp); f = sv.fzLp
+        sv.hy = f - sv.hx + 0.995f * sv.hy; sv.hx = f; f = sv.hy
+        val af = abs(f); if (af > sv.envOut) sv.envOut = af else sv.envOut += 0.0015f * (af - sv.envOut)
+        val fuzz = f * (sv.envIn / maxOf(sv.envOut, 1e-4f)).coerceAtMost(8f) * (1f - 0.35f * gain)
+        return x + (fuzz - x) * h
+    }
     private var vibPh = 0f
     private val bufL = FloatArray(4096); private val bufR = FloatArray(4096)
 
@@ -187,6 +239,7 @@ class Surf : Engine("surf", "Surf") {
         // a fresh strike: the hammer-on's knock, and the string starts over (one voice a string: it stops ringing)
         val v = pool.start(key, note, vel)
         v.buf.fill(0f); v.w = 0; v.lp = 0f; v.tapLp = 0f; v.sqLp = 0f; v.clickHp = 0f
+        v.envIn = 0f; v.envOut = 0f; v.fzLp = 0f; v.hx = 0f; v.hy = 0f; v.focusZ = 0f; v.pIn = 0f; v.pOut = 0f
         v.on = true; v.held = true; v.level = 1f; v.played = 0
         v.cur = note.toFloat(); v.glide = 0f; v.tick = 0; v.rub = 0f; v.rubT = 0f; v.bpLow = 0f; v.bpBand = 0f
         v.tap = (SRF / mtof(note.toFloat())).toInt().coerceIn(8, 2000)
@@ -232,11 +285,25 @@ class Surf : Engine("surf", "Surf") {
         val oscLvl = v(oscLevel); val oscShape = oscWave.index
         val oscOff = v(oscSemi) + v(oscFine) / 100f
         val oscK = 1f - exp(-TAU * v(oscCut) / SRF)
-        toneL.set(v(cutoff)); toneR.set(v(cutoff))
+        val tone = v(cutoff)
+        toneL.set(tone); toneR.set(tone); toneL2.set(tone); toneR2.set(tone)
+        // the drive's overtone weights (as Bumble's Harmonics), and Height darkening or opening its tone
+        val dMix = v(drive); val dGain = v(driveGain); val dFocus = v(driveFocus)
+        if (dMix > 0.001f) {
+            val ev = v(driveEven); val od = v(driveOdd); val ht = v(driveHeight)
+            var sum = 0f
+            for (k in 2..8) { val w = (k / 2f).pow(ht * 2f) / (k - 1) * (if (k % 2 == 0) ev else od); hw[k] = w; sum += w }
+            val norm = 1f / maxOf(0.5f, sum)
+            for (k in 2..8) hw[k] *= norm
+            hEven = ev; hOdd = od
+            // (opener than Bumble's: a string is already round, and Tone shapes it after)
+            hTone = 1f - exp(-TAU * (6000f * 2f.pow(ht * 2.3f)).coerceAtMost(SRF * 0.45f) / SRF)
+        }
         // the loop's damping: brighter strings lose their highs more slowly
         val damp = 0.05f + (1f - br) * 0.55f
         // the tap: a short burst, harder taps brighter
-        val tapA = exp(-TAU * (400f + hard * hard * 9000f) / SRF)
+        // (a fingertip is soft: even a hard tap stays well short of a pick's bite)
+        val tapA = exp(-TAU * (250f + hard * hard * 4500f) / SRF)
         vibPh = (vibPh + 5.2f * n / SRF) % 1f
         val vibMul = 1f + vib * sin(TAU * vibPh)
         val thumpAmt = v(thump) * 0.9f; val clickAmt = v(click) * 0.7f
@@ -284,6 +351,7 @@ class Surf : Engine("surf", "Surf") {
             var lvl = sv.level
             var per = p0
             var th = sv.thumpEnv; val thD = exp(-1f / (0.04f * SRF))
+            val focusA = 1f - exp(-TAU * minOf(mtof(sv.cur + bend + sv.bend) * 1.6f, SRF * 0.4f) / SRF)
             for (i in 0 until n) {
                 var x = 0f
                 if (sv.tap > 0) { sv.tap--; val z = rng.bi() * sv.tapVel; sv.tapLp = z + (sv.tapLp - z) * tapA; x = sv.tapLp }
@@ -325,7 +393,15 @@ class Surf : Engine("surf", "Surf") {
                 val out = sv.lp * g
                 sv.buf[sv.w] = x + out
                 sv.w++; if (sv.w >= sv.buf.size) sv.w = 0
-                val o = out + direct
+                var o = out + direct
+                if (dMix > 0.001f) {
+                    sv.focusZ += focusA * (o - sv.focusZ)
+                    val dry = o
+                    o = harmonics(sv, o, dMix, dGain, dFocus, 1f / per)
+                    // level it to the clean string's loudness (its power over ~30 ms)
+                    sv.pIn += (dry * dry - sv.pIn) * POW_K; sv.pOut += (o * o - sv.pOut) * POW_K
+                    if (sv.pOut > 1e-10f) o *= kotlin.math.sqrt(sv.pIn / sv.pOut).coerceIn(0.5f, 3f)
+                }
                 bl[i] += o * gl; brr[i] += o * gr
                 lvl += (kotlin.math.abs(out) - lvl) * 0.0005f
             }
@@ -337,7 +413,7 @@ class Surf : Engine("surf", "Surf") {
             else if (sv.held && sv.played > (ringS * 1.5f * SRF) && lvl < 0.0001f && !oscLive) { sv.on = false; sv.key = -1; sv.env.kill() }
         }
         if (armLeft > 0) { armLeft -= n; if (armLeft <= 0) armKey = -1 }
-        if (count > 0) for (i in 0 until n) { l[i] += toneL.process(bl[i]); r[i] += toneR.process(brr[i]) }
+        if (count > 0) for (i in 0 until n) { l[i] += toneL2.process(toneL.process(bl[i])); r[i] += toneR2.process(toneR.process(brr[i])) }
         activeVoices = count
     }
 }
