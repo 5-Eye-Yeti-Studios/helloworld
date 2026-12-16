@@ -135,8 +135,27 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
             leftCol.addView(key, lp(MATCH, Px.dp(ChordPanel.ROW)))
             leftCol.addView(oct, lp(MATCH, Px.dp(ChordPanel.ROW)).apply { topMargin = Px.dp(3) })
             leftCol.addView(scale, lp(MATCH, Px.dp(ChordPanel.ROW)).apply { topMargin = Px.dp(3) })
+            // in key or chromatic, and (chromatic) the chord chart
+            val sf = engine as app.foxbox.engines.Surf
+            board?.surf = sf
+            val chroma = Btn(c, "Chromatic", Pal.SURF).apply {
+                on = sf.chromatic.on
+                onClick = {
+                    sf.chromatic.set(if (sf.chromatic.on) 0f else 1f); on = sf.chromatic.on
+                    board?.letGo(); board?.ghost = IntArray(0); Studio.save()
+                    Studio.message(if (sf.chromatic.on) "Chromatic: each fret a semitone, each string a fourth up. Chords shows the shapes." else "In key: each fret the next note of the scale")
+                }
+            }
+            val chart = Btn(c, "Chords", Pal.SUN).apply {
+                onClick = {
+                    if (!sf.chromatic.on) Studio.message("Switch on Chromatic to see the chord shapes")
+                    else board?.let { SurfChordChart.show(c as android.app.Activity, it) }
+                }
+            }
+            leftCol.addView(chroma, lp(MATCH, Px.dp(ChordPanel.ROW)).apply { topMargin = Px.dp(6) })
+            leftCol.addView(chart, lp(MATCH, Px.dp(ChordPanel.ROW)).apply { topMargin = Px.dp(3) })
             leftCol.addView(wheels, lp(MATCH, 0, 1f).apply { topMargin = Px.dp(4) })
-            onStudio { key.invalidate(); oct.invalidate(); scale.invalidate() }
+            onStudio { key.invalidate(); oct.invalidate(); scale.invalidate(); if (chroma.on != sf.chromatic.on) chroma.on = sf.chromatic.on }
             // it has no Seq, Latch or Arp: make sure none is left running from before
             engine.seq?.let { if (it.enabled.on) it.enabled.set(0f); if (it.latch.on) it.latch.set(0f) }
             if (engine.arp.on) engine.arp.on = false

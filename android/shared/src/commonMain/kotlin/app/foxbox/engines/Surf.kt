@@ -40,6 +40,48 @@ class Surf : Engine("surf", "Surf") {
         const val STRINGS = 8
         val OSC_WAVES = listOf("Saw", "Square", "Triangle", "Sine")
         private val POW_K = 1f - exp(-1f / (0.03f * SRF))
+
+        // ---------------------------------------------------------------- the chromatic board
+        /** The board's frets. */
+        const val FRETS = 5
+        /**
+         * Chromatic, every fret is a semitone and every string a perfect fourth (5 semitones) above the one to its left:
+         * "all fourths", a regular tuning, so one chord shape plays the same chord anywhere. With five frets each string
+         * starts exactly where the last one ends: the board is one unbroken run of 40 notes, nothing repeated.
+         */
+        const val FOURTH = 5
+        /** The low string at octave 0: E2, a bass's low E (up to G5 at the top: bass and guitar's range). */
+        const val CHROMA_LOW = 40
+        fun chromaNote(octave: Int, string: Int, fret: Int) = CHROMA_LOW + octave * 12 + string * FOURTH + fret
+
+        /**
+         * Ways to tap a chord on the chromatic board, best first: each is its cells (string * FRETS + fret) on a run
+         * of neighbouring strings, one fret a string, every chord tone there, the chord's root lowest, and no more
+         * than [span] frets apart (one hand's fingers). [pcs] are its pitch classes, root first. Best: a tight shape
+         * with few doubled notes, in the middle of the board.
+         */
+        fun fingerings(pcs: IntArray, octave: Int = 0, span: Int = 3): List<IntArray> {
+            if (pcs.isEmpty()) return emptyList()
+            val set = pcs.map { Math.floorMod(it, 12) }.toSet(); val root = Math.floorMod(pcs[0], 12)
+            val found = ArrayList<Pair<Float, IntArray>>()
+            for (k in set.size..minOf(set.size + 1, STRINGS)) for (a in 0..STRINGS - k) {
+                val frets = IntArray(k)
+                fun walk(i: Int) {
+                    if (i == k) {
+                        if (Math.floorMod(chromaNote(octave, a, frets[0]), 12) != root) return
+                        val got = HashSet<Int>(); for (j in 0 until k) got += Math.floorMod(chromaNote(octave, a + j, frets[j]), 12)
+                        if (got.size != set.size) return
+                        val lo = frets.min(); val hi = frets.max(); if (hi - lo > span) return
+                        val score = (hi - lo) * 1f + (k - set.size) * 0.8f + kotlin.math.abs(a + (k - 1) / 2f - 3.5f) * 0.6f + frets.average().toFloat() * 0.15f
+                        found += score to IntArray(k) { (a + it) * FRETS + frets[it] }
+                        return
+                    }
+                    for (f in 0 until FRETS) if (Math.floorMod(chromaNote(octave, a + i, f), 12) in set) { frets[i] = f; walk(i + 1) }
+                }
+                walk(0)
+            }
+            return found.sortedBy { it.first }.map { it.second }
+        }
     }
     init { p.section("String") }
     val bright = p.num("bright", "Brightness", 0f, 1f, 0.3f, Fmt.PCT)
@@ -53,6 +95,9 @@ class Surf : Engine("surf", "Surf") {
     val slideTime = p.num("slideTime", "Fret Glide", 0.005f, 0.25f, 0.025f, Fmt.SEC, exp = true)
     val zip = p.num("zip", "Finger Squeak", 0f, 1f, 0.3f, Fmt.PCT)
     val lift = p.num("lift", "Legato Tap", 0f, 1f, 0.35f, Fmt.PCT)
+    init { p.section("Board") }
+    /** In key (off: each fret the next note of the scale) or chromatic (on: semitone frets, strings a fourth apart). */
+    val chromatic = p.toggle("chromatic", "Chromatic", false)
     init { p.section("Tone") }
     val cutoff = p.num("cutoff", "Tone", 300f, 14000f, 3200f, Fmt.HZ, exp = true)
     /**

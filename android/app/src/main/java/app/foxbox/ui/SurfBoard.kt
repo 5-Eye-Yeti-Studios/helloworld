@@ -17,8 +17,10 @@ import kotlin.math.sin
  * a lower fret struck under a higher one does nothing. Going higher while the string still sounds (held or ringing
  * out) is legato: tap a higher fret for a hammer-on. Sliding is legato both ways, gliding up or down. Striking
  * lower is a fresh strike, unless a lower finger is still holding when the higher one lifts: that's a pull-off. Lift every finger and it rings out.
- * It is in key: each fret up is the next note of the scale, and each string starts two scale notes above the one
- * to its left (as a harpejji's strings are a whole step apart), so the same shape plays the same anywhere.
+ * In key (the default), each fret up is the next note of the scale, and each string starts two scale notes above the
+ * one to its left (as a harpejji's strings are a whole step apart), so the same shape plays the same anywhere.
+ * Chromatic, each fret is a semitone and each string a fourth above the last (see [Surf.chromaNote]): the key's notes
+ * stay bright and the others dim, and a chord picked in the chord chart shows its shape as rings to tap.
  */
 @SuppressLint("ViewConstructor")
 class SurfBoard(c: Context) : PixelView(c) {
@@ -41,6 +43,13 @@ class SurfBoard(c: Context) : PixelView(c) {
         private const val STRING_D = 0xFFB8AE95.toInt()
     }
     var accent = Pal.SURF
+    /** Surf, for its Chromatic switch and octave (the page sets it). */
+    var surf: Surf? = null
+    private val chromatic get() = surf?.chromatic?.on == true
+    /** A chord shape to tap, from the chord chart: its cells (string * FRETS + fret), drawn as rings. Empty: none. */
+    var ghost = IntArray(0); set(v) { field = v; invalidate() }
+    /** Whether a note is in the key's scale (chromatic: the others are dimmed). */
+    private fun inScale(note: Int) = Math.floorMod(note - Studio.project.root, 12) in Studio.scale.steps
     private val name = Px.text(14f, Pal.CREAM)
     private val small = Px.text(9f, Pal.SAND)
     /** Pointer → the string and fret it holds (string * FRETS + fret). */
@@ -93,7 +102,16 @@ class SurfBoard(c: Context) : PixelView(c) {
         }
     }
 
-    fun noteOf(string: Int, fret: Int) = Studio.scaleNote(string * STRING_STEP + fret)
+    fun noteOf(string: Int, fret: Int): Int {
+        val sf = surf
+        return if (sf != null && sf.chromatic.on) Surf.chromaNote(sf.playOctave, string, fret) else Studio.scaleNote(string * STRING_STEP + fret)
+    }
+
+    /** Lets go of every string (the board's layout is changing under the fingers). */
+    fun letGo() {
+        for (s in 0 until STRINGS) if (sounding[s] >= 0) { stringOn[s]?.let { Studio.noteOff(it, keyOf(s)) }; sounding[s] = -1; stringOn[s] = null }
+        down.clear(); lastY.clear(); lastT.clear(); speed.clear(); invalidate()
+    }
 
     private fun cellAt(x: Float, y: Float): Int {
         val s = (x / width * STRINGS).toInt().coerceIn(0, STRINGS - 1)
@@ -109,6 +127,7 @@ class SurfBoard(c: Context) : PixelView(c) {
         // the board: rosewood and fret wires (drawn once)
         wood?.let { c.drawBitmap(it, 0f, 0f, null) } ?: c.fill(0f, 0f, w, h, WOOD)
         val held = down.values.toSet()
+        val chroma = chromatic
         for (s in 0 until STRINGS) for (f in 0 until FRETS) {
             val cell = s * FRETS + f
             val note = noteOf(s, f)
@@ -123,11 +142,19 @@ class SurfBoard(c: Context) : PixelView(c) {
             val size0 = name.textSize
             val fit = sw * 0.7f / maxOf(1f, name.measureText(label))
             if (fit < 1f) name.textSize = size0 * maxOf(fit, 0.55f)
-            name.color = if (on) Pal.CREAM else if (Studio.isRoot(note)) Pal.SUN else Pal.CREAM
+            val dim = chroma && !on && !inScale(note)
+            name.color = if (on) Pal.CREAM else if (Studio.isRoot(note)) Pal.SUN else if (dim) Pal.alpha(Pal.CREAM, 0.38f) else Pal.CREAM
             c.textCentered(label, l + sw / 2 + sw * 0.18f, t + fh / 2 - Px.dp(3f), name)
             name.textSize = size0
             val oct = (note / 12 - 1).toString()
-            if (small.measureText(oct) < sw * 0.3f) c.textCentered(oct, l + sw / 2 + sw * 0.18f, t + fh / 2 + Px.dp(11f), small)
+            if (!dim && small.measureText(oct) < sw * 0.3f) c.textCentered(oct, l + sw / 2 + sw * 0.18f, t + fh / 2 + Px.dp(11f), small)
+            // the chord chart's shape: a ring round each fret to tap (the root's in sun yellow)
+            if (cell in ghost) {
+                val col = if (Studio.isRoot(note)) Pal.SUN else Pal.CREAM
+                val x0 = l + u * 3; val x1 = l + sw - u * 3; val y0 = t + u * 4; val y1 = t + fh - u * 2
+                c.fill(x0, y0, x1, y0 + u * 2, col); c.fill(x0, y1 - u * 2, x1, y1, col)
+                c.fill(x0, y0, x0 + u * 2, y1, col); c.fill(x1 - u * 2, y0, x1, y1, col)
+            }
         }
         // the strings standing up it (thicker on the left, low), shimmering when tapped
         for (s in 0 until STRINGS) {
