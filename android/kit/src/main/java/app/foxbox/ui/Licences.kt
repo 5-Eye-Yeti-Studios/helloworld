@@ -7,7 +7,7 @@ import android.app.Activity
  * to travel with the apps (the fonts' OFL and Apache 2.0), in one scrolling dialog.
  */
 object Licences {
-    private val FULL = listOf("fonts/OFL-PressStart2P.txt", "fonts/OFL-PixelifySans.txt", "fonts/OFL-CoveredByYourGrace.txt", "licenses/APACHE-2.0.txt")
+    private val FULL = listOf("fonts/OFL-PressStart2P.txt", "fonts/OFL-PixelifySans.txt", "fonts/OFL-CoveredByYourGrace.txt", "fonts/OFL-Bravura.txt", "licenses/APACHE-2.0.txt")
 
     fun show(a: Activity) {
         fun read(path: String) = runCatching { a.assets.open(path).bufferedReader().readText() }.getOrNull()

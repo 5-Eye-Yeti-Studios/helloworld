@@ -303,12 +303,28 @@ drum synthesis; nothing is recorded):
 supported) with the buffer you choose, or "Automatic". The audio thread
 allocates no memory, so garbage collection can't cause dropouts.
 
+## Songbook: sheet music to keep and share
+
+**Menu → Songbook…** prints your idea as a PDF to save, print or send:
+* **What:** the whole song from the Fire Escape (in order, each clip repeated as laid out) or one clip.
+* **As:** a **Fake book** (the tune with chord symbols worked out from the other parts; pick which part has the
+  melody), **Sheet music** (every chosen instrument on its own staff, together, chord symbols on top) or
+  **Separate parts** (each instrument on its own pages, to hand to each player).
+* **Instruments:** tick the melodic instruments to include (drums and Pickup pads aren't printed yet).
+
+The notes are tidied to sixteenths and written the way people read them: key signature from the song's key, notes
+spelled as the app names them, accidentals only where the bar needs them, beams within each beat, dots and ties
+across beats and bar lines, rests, treble or bass clef (with 8va/8vb when a part sits very high or low), and chord
+symbols (C, Am7, G/B...) placed only where the harmony changes. Music is set in the Bravura font (SIL OFL).
+Paper is Letter in the Americas, A4 elsewhere. PDFs go to `Songbook/` beside your other exports.
+
 ## Where your files go
 
 Everything is saved as you work. Exports go to the location chosen in
 **File** (default `Music/5IY/<project>/`):
 * `MIDI/`: clips as `.mid`
 * `Audio/`: takes, bounces, samples, at your bit depth
+* `Songbook/`: sheet music PDFs
 
 Presets are saved under `5IY/Presets`.
 
@@ -374,6 +390,7 @@ blocks/           the block registry (a block HAS an engine; max 6 per session)
 engines/          Gusts, Sampler (Reflections + Leaves), Minds, Bumble, Pickup, Hollows
 fx/               Flowers: effects + modulation matrix, the rack and the daisy chains
 seq/              Transport, clips + MIDI files, audio takes, the shared step sequencer, music theory
+score/            (shared) the Songbook: notation, spelling, chord symbols, page layout (ui/SongbookPdf draws it)
 data/             projects, presets, add-ons/packs, WAV files, decoding, audio input, recording
 midi/             USB and Bluetooth MIDI input, CC mapping and MIDI learn
 ui/               pixel art, close-up grass, Clibbins, XY pad, chords & strum, block pages, studio, projects

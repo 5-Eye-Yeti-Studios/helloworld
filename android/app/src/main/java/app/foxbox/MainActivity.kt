@@ -641,8 +641,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
 
     // Jam over the internet (app.foxbox.jam) is held back for a later free update: its menu entry is
     // removed until the relay is run by 5iY studios. Restore it here with JamPanel.show(this).
-    override fun mainMenu() = choose("Menu", listOf("File…", "Audio settings…", "MIDI…", "Tuner", "Tutorial", "Credits & licences", "Privacy policy", "Terms of use", "Support")) { i ->
-        when (i) { 0 -> fileMenu(); 1 -> audioSettings(); 2 -> midiMenu(); 3 -> showTuner(2); 4 -> app.foxbox.ui.TutorialDialog.show(this); 5 -> app.foxbox.ui.Licences.show(this); 6 -> openWeb(PRIVACY_URL); 7 -> openWeb(TERMS_URL); 8 -> openWeb(SUPPORT_URL) }
+    override fun mainMenu() = choose("Menu", listOf("File…", "Songbook…", "Audio settings…", "MIDI…", "Tuner", "Tutorial", "Credits & licences", "Privacy policy", "Terms of use", "Support")) { i ->
+        when (i) { 0 -> fileMenu(); 1 -> app.foxbox.ui.SongbookDialog.show(this); 2 -> audioSettings(); 3 -> midiMenu(); 4 -> showTuner(2); 5 -> app.foxbox.ui.TutorialDialog.show(this); 6 -> app.foxbox.ui.Licences.show(this); 7 -> openWeb(PRIVACY_URL); 8 -> openWeb(TERMS_URL); 9 -> openWeb(SUPPORT_URL) }
     }
 
     override fun showTuner(source: Int) = app.foxbox.ui.Tuner.show(this, source)

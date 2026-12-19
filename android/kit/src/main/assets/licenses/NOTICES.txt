@@ -17,6 +17,8 @@ FONTS (SIL Open Font License 1.1; full text in fonts/OFL-*.txt)
   5IY-Head: modified from Press Start 2P, Copyright 2012 The Press Start 2P Project Authors
   5IY-Body: modified from Pixelify Sans, Copyright 2021 The Pixelify Sans Project Authors
   Covered By Your Grace, Copyright (c) 2010 Kimberly Geswein
+  Bravura (music notation in Songbook PDFs), Copyright (c) 2015 Steinberg Media Technologies GmbH,
+    with Reserved Font Name "Bravura"
   (On iPhone the original, unmodified Press Start 2P and Pixelify Sans are used.)
 
 SAMPLES (5 Eye Yeti)
