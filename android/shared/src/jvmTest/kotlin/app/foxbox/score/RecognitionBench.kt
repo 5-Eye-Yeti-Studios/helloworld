@@ -24,7 +24,7 @@ class RecognitionBench {
             val tr = TakeAnalyzer.track(x, x.size, rate, 0.0, s.sens, s.conf, 0)
             return NoteSegmenter.segment(tr.t, tr.m, tr.db, tr.n, 0, minMs = s.minMs, settleMs = s.settleMs, stick = s.stick)
         }
-        class Settings(val sens: Float = -42f, val conf: Float = 0.8f, val minMs: Double = 130.0, val settleMs: Double = 80.0, val stick: Float = 0.75f)
+        class Settings(val sens: Float = -42f, val conf: Float = 0.65f, val minMs: Double = 110.0, val settleMs: Double = 60.0, val stick: Float = 0.7f)
 
         /** Detected notes in seconds with their MIDI pitch corrected back by the reported tuning (to compare in true pitch). */
         fun score(ref: List<RefNote>, est: NoteSegmenter.Result, compareTuned: Boolean = true): Score {
@@ -213,17 +213,22 @@ class RecognitionBench {
 
     @Test fun real() {
         val dir = File(System.getenv("BENCH_DIR") ?: return)
-        val rows = ArrayList<String>(); var sum = 0.0; var k = 0
-        for (w in dir.listFiles { f -> f.name.endsWith(".wav") }!!.sortedBy { it.name }) {
-            val refF = File(w.path.removeSuffix(".wav") + ".ref"); if (!refF.exists()) continue
-            val ref = refF.readLines().filter { it.isNotBlank() && !it.startsWith("#") }.map { l -> l.trim().split(Regex("[,\\s]+")).let { RefNote(it[0].toDouble(), it[1].toDouble(), it[2].toDouble()) } }
-            val (raw, rate) = readWav(w)
-            val x = resample(raw, rate)
-            val est = analyze(x)
-            val s = score(ref, est)
-            rows += line(w.nameWithoutExtension, s, est.cents); sum += s.f; k++
+        val detunes = (System.getenv("BENCH_CENTS") ?: "0").split(",").map { it.trim().toDouble() }
+        for (c in detunes) {
+            val rows = ArrayList<String>(); var sum = 0.0; var k = 0; var nRef = 0; var nExtra = 0; var nMiss = 0
+            val factor = 2.0.pow(c / 1200)   // played back faster by this: pitch up c cents, times shorter
+            for (w in dir.listFiles { f -> f.name.endsWith(".wav") }!!.sortedBy { it.name }) {
+                val refF = File(w.path.removeSuffix(".wav") + ".ref"); if (!refF.exists()) continue
+                val ref = refF.readLines().filter { it.isNotBlank() && !it.startsWith("#") }.map { l -> l.trim().split(Regex("[,\\s]+")).let { RefNote(it[0].toDouble() / factor, it[1].toDouble() / factor, it[2].toDouble() + c / 100) } }
+                val (raw, rate) = readWav(w)
+                val x = resample(raw, (rate * factor).toFloat())
+                val est = analyze(x)
+                val s = score(ref, est)
+                rows += line(w.nameWithoutExtension, s, est.cents); sum += s.f; k++; nRef += s.n; nExtra += s.extra; nMiss += s.missed
+            }
+            println("---- detune ${c.toInt()} cents")
+            rows.forEach { println(it) }
+            if (k > 0) println("MEAN F %.3f over %d  (ref notes %d, extra %d, missed %d)  detune %d".format(sum / k, k, nRef, nExtra, nMiss, c.toInt()))
         }
-        rows.forEach { println(it) }
-        if (k > 0) println("MEAN F %.3f over %d".format(sum / k, k))
     }
 }

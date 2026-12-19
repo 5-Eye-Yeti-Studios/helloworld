@@ -74,7 +74,14 @@ object NoteSegmenter {
             val cu = cur
             if (cu == null) {
                 if (q == cand && abs(x - q) < 0.45f) candN++ else { cand = q; candStart = i; candN = 1 }
-                if (candN >= settle) { cur = Seg(q, candStart, i, false); peak = db[i]; dipped = false; candN = 0 }
+                if (candN >= settle) {
+                    // the note began where the sound did: back over the scoop or slide into it, to the start of this
+                    // voiced stretch (but not into the note before)
+                    var st = candStart
+                    val floor = (segs.lastOrNull()?.e ?: -1) + 1
+                    while (st - 1 >= floor && !c[st - 1].isNaN() && abs(c[st - 1] - q) < 2.5f) st--
+                    cur = Seg(q, st, i, false); peak = db[i]; dipped = false; candN = 0
+                }
                 continue
             }
             // a dip in loudness and back: a new syllable or pluck on the same pitch

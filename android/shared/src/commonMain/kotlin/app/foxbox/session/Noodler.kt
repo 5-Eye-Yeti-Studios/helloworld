@@ -40,10 +40,10 @@ class Noodler(private val s: Session) {
     // settings (the app keeps them)
     var snap = true
     var sensitivity = -42f
-    var confidence = 0.8f
-    var settleMs = 80
-    var stickCents = 75
-    var shortestMs = 130
+    var confidence = 0.65f
+    var settleMs = 60
+    var stickCents = 70
+    var shortestMs = 110
     var octave = 0
     /** Capture's grid: 0 off, 1 sixteenths, 2 eighths. */
     var quantize = 1

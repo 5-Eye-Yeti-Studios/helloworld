@@ -40,7 +40,7 @@ object Noodler {
     fun init(c: Context) {
         prefs = c.getSharedPreferences("noodler", Context.MODE_PRIVATE)
         // detection got calmer by default: move everyone onto it once
-        if (prefs.getInt("detv", 0) < 2) { resetDetection(); prefs.edit().putInt("detv", 2).apply() }
+        if (prefs.getInt("detv", 0) < 3) { resetDetection(); prefs.edit().putInt("detv", 3).apply() }
     }
 
     var mode: Mode
@@ -60,21 +60,21 @@ object Noodler {
         set(v) = prefs.edit().putFloat("sens", v).apply()
     /** How sure the pitch must be before it counts (0.5 catches more, 0.95 only very clear notes). */
     var confidence: Float
-        get() = prefs.getFloat("conf", 0.8f)
+        get() = prefs.getFloat("conf", 0.65f)
         set(v) = prefs.edit().putFloat("conf", v.coerceIn(0.5f, 0.95f)).apply()
     /** How long a note must hold before it counts (ms). */
     var settleMs: Int
-        get() = prefs.getInt("settle", 80)
+        get() = prefs.getInt("settle", 60)
         set(v) = prefs.edit().putInt("settle", v.coerceIn(20, 250)).apply()
     /** How far the voice must move, steadily, to change note (cents): higher holds on through slides and vibrato. */
     var stickCents: Int
-        get() = prefs.getInt("stick", 75)
+        get() = prefs.getInt("stick", 70)
         set(v) = prefs.edit().putInt("stick", v.coerceIn(50, 95)).apply()
     /** The shortest note kept (ms). */
     var shortestMs: Int
-        get() = prefs.getInt("shortest", 130)
+        get() = prefs.getInt("shortest", 110)
         set(v) = prefs.edit().putInt("shortest", v.coerceIn(40, 400)).apply()
-    fun resetDetection() { confidence = 0.8f; settleMs = 80; stickCents = 75; shortestMs = 130 }
+    fun resetDetection() { confidence = 0.65f; settleMs = 60; stickCents = 70; shortestMs = 110 }
     var octave: Int
         get() = prefs.getInt("octave", 0)
         set(v) = prefs.edit().putInt("octave", v.coerceIn(-2, 2)).apply()
