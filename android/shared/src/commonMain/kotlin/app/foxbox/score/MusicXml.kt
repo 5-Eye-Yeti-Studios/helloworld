@@ -2,8 +2,6 @@ package app.foxbox.score
 
 import app.foxbox.audio.Math
 
-import app.foxbox.audio.Math
-
 /**
  * The Songbook as MusicXML (3.1, partwise), the file every notation app opens (MuseScore, Sibelius, Dorico, Finale,
  * Guitar Pro...) so a song can be carried on, rearranged or printed differently there.
