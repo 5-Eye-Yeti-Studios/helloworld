@@ -310,7 +310,7 @@ allocates no memory, so garbage collection can't cause dropouts.
 * **As:** a **Fake book** (the tune with chord symbols worked out from the other parts; pick which part has the
   melody), **Sheet music** (every chosen instrument on its own staff, together, chord symbols on top) or
   **Separate parts** (each instrument on its own pages, to hand to each player).
-* **Instruments:** tick the melodic instruments to include (drums and Pickup pads aren't printed yet).
+* **Instruments:** tick the melodic instruments to include (the Songbook prints melodic parts; drums and Pickup pads are left out).
 
 The notes are tidied to sixteenths and written the way people read them: key signature from the song's key, notes
 spelled as the app names them, accidentals only where the bar needs them, beams within each beat, dots and ties

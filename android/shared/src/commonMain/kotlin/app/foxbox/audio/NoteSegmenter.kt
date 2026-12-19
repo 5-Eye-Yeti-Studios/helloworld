@@ -17,6 +17,7 @@ import kotlin.math.sin
  *  - drops scraps too short to be meant, and joins pieces of the same note.
  */
 object NoteSegmenter {
+
     class Note(val note: Int, val startMs: Double, val endMs: Double, val vel: Float)
     /** The notes, and how far off concert pitch the take was (cents; + sharp). */
     class Result(val notes: List<Note>, val cents: Int)
@@ -30,7 +31,17 @@ object NoteSegmenter {
      * (in semitones) it must move, steadily, before it changes note; `minMs`: the
      * shortest note kept.
      */
-    fun segment(t: DoubleArray, m: FloatArray, db: FloatArray, n: Int, mask: Int = 0, minMs: Double = 110.0, settleMs: Double = 60.0, stick: Float = 0.7f): Result {
+    /**
+     * The two ways of listening the Noodler offers, each a set of detection steps measured against real singing
+     * (Vocadito) and guitar (GuitarSet) with known scores.
+     */
+    enum class Playing(val label: String, val confidence: Float, val settleMs: Int, val stickCents: Int, val shortestMs: Int,
+                       val median: Int, val vibratoMax: Float) {
+        MELODY("Bare melody", 0.65f, 60, 70, 110, 7, 1.6f),
+        RUNS("Runs & flourishes", 0.65f, 40, 65, 70, 5, 1.6f),
+    }
+
+    fun segment(t: DoubleArray, m: FloatArray, db: FloatArray, n: Int, mask: Int = 0, minMs: Double = 110.0, settleMs: Double = 60.0, stick: Float = 0.7f, median: Int = 7, vibratoMax: Float = 1.6f): Result {
         if (n < 3) return Result(emptyList(), 0)
         // 1. tuning: where the steady parts sit between semitones (on a circle, so +0.5 and -0.5 meet)
         var sx = 0.0; var sy = 0.0
@@ -41,14 +52,65 @@ object NoteSegmenter {
             sx += cos(2 * PI * f); sy += sin(2 * PI * f)
         }
         val off = if (sx * sx + sy * sy > 4.0) (atan2(sy, sx) / (2 * PI)).toFloat() else 0f
-        // 2. a median of 7 looks, voiced only where most of them are
+        // 2. a median of a few looks (7 by default; fewer keeps very short notes), voiced only where most of them are
         val c = FloatArray(n) { Float.NaN }
-        val win = FloatArray(7)
+        val h = (median.coerceAtLeast(1) - 1) / 2
+        val win = FloatArray(2 * h + 1)
         for (i in 0 until n) {
             var k = 0
-            for (j in i - 3..i + 3) if (j in 0 until n && !m[j].isNaN()) win[k++] = m[j] - off
-            if (k >= 4 && !m[i].isNaN()) { win.sort(0, k); c[i] = win[k / 2] }
+            for (j in i - h..i + h) if (j in 0 until n && !m[j].isNaN()) win[k++] = m[j] - off
+            if (k >= h + 1 && !m[i].isNaN()) { win.sort(0, k); c[i] = win[k / 2] }
         }
+        // 2b. vibrato: where the pitch swings regularly (4 to 8.5 times a second, up to vibratoMax semitones either
+        // way) around a centre, the note is that centre. Each look is replaced by the average over one swing, so a
+        // held note sung with vibrato reads as one steady note, while a real move to another note (which shifts the
+        // centre, not swinging round it) is untouched. A trill swings wider than vibrato and is kept when vibratoMax
+        // is set low enough.
+        if (vibratoMax > 0f) {
+            val flat = c.copyOf()
+            val reach = 15
+            for (i in 0 until n) {
+                if (c[i].isNaN()) continue
+                var a = i; while (a > i - reach && a - 1 >= 0 && !c[a - 1].isNaN()) a--
+                var b = i; while (b < i + reach && b + 1 < n && !c[b + 1].isNaN()) b++
+                val len = b - a + 1
+                if (len < 18) continue
+                // remove the straight-line drift, then look at what swings around it
+                var sx = 0.0; var sy = 0.0; var sxx = 0.0; var sxy = 0.0
+                for (j in a..b) { val x = (j - a).toDouble(); val y = c[j].toDouble(); sx += x; sy += y; sxx += x * x; sxy += x * y }
+                val den = len * sxx - sx * sx
+                val slope = if (den != 0.0) (len * sxy - sx * sy) / den else 0.0
+                val icpt = (sy - slope * sx) / len
+                var sq = 0.0; var crossings = 0; var sign = 0
+                for (j in a..b) {
+                    val r = c[j] - (icpt + slope * (j - a))
+                    sq += r * r
+                    val sg = if (r > 0.05) 1 else if (r < -0.05) -1 else 0
+                    if (sg != 0) { if (sign != 0 && sg != sign) crossings++; sign = sg }
+                }
+                val depth = kotlin.math.sqrt(sq / len) * 1.414
+                val rate = crossings / 2.0 / (len * 0.01)
+                if (rate < 4.0 || rate > 8.5 || depth < 0.12 || depth > vibratoMax) continue
+                // a move to another note inside the window shows as a step between its first and last thirds (the
+                // straight line above soaks part of that up, which is why it is checked on the raw pitch), or as a
+                // swing too wide for vibrato of this depth; either way this look is left alone.
+                val third = len / 3
+                var m1 = 0f; var m3 = 0f
+                for (j in a until a + third) m1 += c[j]
+                for (j in b - third + 1..b) m3 += c[j]
+                if (kotlin.math.abs(m1 - m3) / third > 0.5f) continue
+                var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
+                for (j in a..b) { lo = minOf(lo, c[j]); hi = maxOf(hi, c[j]) }
+                if (hi - lo > 2f * vibratoMax + 0.4f) continue
+                // the centre: the average over one swing around this look
+                val half = (50.0 / rate).toInt().coerceAtLeast(2)
+                var acc = 0f; var k = 0
+                for (j in maxOf(a, i - half)..minOf(b, i + half)) { acc += c[j]; k++ }
+                flat[i] = acc / k
+            }
+            for (i in 0 until n) c[i] = flat[i]
+        }
+
         fun land(x: Float): Int = if (mask and 0xFFF == 0 || mask and 0xFFF == 0xFFF) kotlin.math.round(x).toInt() else PitchTrack.nearestInScale(x, mask)
 
         // 3. walk it: settle before starting a note, move off only when clearly gone
@@ -103,6 +165,55 @@ object NoteSegmenter {
             }
         }
         cur?.let { segs += it }
+
+        // 3b. short pieces: a real quick note holds its pitch; vibrato swings away and comes back to the same note;
+        // a scoop or slide passes between two notes without settling. Only the first is kept as a note.
+        val shortMs = maxOf(minMs, 110.0)
+        fun ms(g: Seg) = t[g.e] - t[g.s] + 10.0
+        fun wobble(g: Seg): Float {
+            var sum = 0f; var sq = 0f; var k = 0
+            for (i in g.s..g.e) { val v = c[i]; if (!v.isNaN()) { sum += v; sq += v * v; k++ } }
+            if (k < 2) return 0f
+            val mean = sum / k
+            return kotlin.math.sqrt(maxOf(0f, sq / k - mean * mean))
+        }
+        fun centre(g: Seg): Float {
+            var sum = 0f; var k = 0
+            for (i in g.s..g.e) { val v = c[i]; if (!v.isNaN()) { sum += v; k++ } }
+            return if (k == 0) g.note.toFloat() else sum / k
+        }
+        var changed = true
+        while (changed) {
+            changed = false
+            var i = 0
+            while (i < segs.size) {
+                val g = segs[i]
+                if (ms(g) >= shortMs) { i++; continue }
+                val p = segs.getOrNull(i - 1)?.takeIf { t[g.s] - t[it.e] < 40.0 }
+                val q = segs.getOrNull(i + 1)?.takeIf { t[it.s] - t[g.e] < 40.0 }
+                val vibrato = p != null && q != null && p.note == q.note && abs(g.note - p.note) <= 1 && !q.split
+                // between its neighbours and either unsteady or never really reaching its own note (the top of a
+                // vibrato swing just before a note change sits a little past halfway, rounds the wrong way, and
+                // reads as a quick note in between)
+                val glide = p != null && q != null && (g.note - p.note) * (q.note - g.note) > 0 &&
+                    (wobble(g) > 0.22f || abs(centre(g) - g.note) > 0.3f)
+                val loose = !g.split && wobble(g) > 0.3f && (p != null || q != null)
+                if (vibrato && !g.split) { p!!.e = q!!.e; segs.removeAt(i + 1); segs.removeAt(i); changed = true; continue }
+                if (glide || loose) {
+                    // give the frames to the neighbour it's closest to in pitch, except that a fresh attack stays the
+                    // start of the note after it (a scoop up into a note), and a scrap just before an attack goes to
+                    // the note before (the end of its vibrato), so the attack keeps its place
+                    val toP = when {
+                        g.split && q != null -> false
+                        q?.split == true && p != null -> true
+                        else -> p != null && (q == null || abs(g.note - p.note) <= abs(g.note - q.note))
+                    }
+                    if (toP) p!!.e = g.e else { val nq = Seg(q!!.note, g.s, q.e, q.split || g.split); segs[i + 1] = nq }
+                    segs.removeAt(i); changed = true; continue
+                }
+                i++
+            }
+        }
 
         // 4. join pieces of the same note split by a crack, then drop scraps
         val joined = ArrayList<Seg>()

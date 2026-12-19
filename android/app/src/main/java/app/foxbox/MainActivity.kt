@@ -707,6 +707,11 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 android.widget.LinearLayout.LayoutParams(-1, Px.dp(44)).apply { bottomMargin = Px.dp(4) })
             box.addView(app.foxbox.ui.Stepper(this, "Octave", 200, { (if (Noodler.octave > 0) "+" else "") + Noodler.octave }) { Noodler.octave = Noodler.octave + it },
                 android.widget.LinearLayout.LayoutParams(-1, Px.dp(44)).apply { bottomMargin = Px.dp(4) })
+            // what is being played: picks the detection steps below
+            val ways = app.foxbox.audio.NoteSegmenter.Playing.entries
+            row("Playing: ${ways[Noodler.playing].label}", app.foxbox.ui.Pal.ROSE) {
+                choose("What are you playing?", listOf("Bare melody (held notes, sung lines, vibrato)", "Runs & flourishes (fast notes, ornaments, octave jumps)"), Noodler.playing) { i -> Noodler.playing = i; rebuild() }
+            }
             // how eagerly it lands on notes
             fun step(label: String, value: () -> String, change: (Int) -> Unit) = box.addView(app.foxbox.ui.Stepper(this, label, 200, value, change),
                 android.widget.LinearLayout.LayoutParams(-1, Px.dp(44)).apply { bottomMargin = Px.dp(4) })
@@ -714,7 +719,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
             step("Settle time (hold before a note counts)", { "${Noodler.settleMs} ms" }) { Noodler.settleMs = Noodler.settleMs + it * 10 }
             step("Stickiness (move this far to change note)", { "${Noodler.stickCents} ct" }) { Noodler.stickCents = Noodler.stickCents + it * 5 }
             step("Shortest note kept", { "${Noodler.shortestMs} ms" }) { Noodler.shortestMs = Noodler.shortestMs + it * 10 }
-            row("Reset note detection to default", app.foxbox.ui.Snes.YELLOW) { Noodler.resetDetection(); rebuild() }
+            row("Reset note detection to suit ${ways[Noodler.playing].label.lowercase()}", app.foxbox.ui.Snes.YELLOW) { Noodler.resetDetection(); rebuild() }
         }
         rebuild()
         d.view(box)

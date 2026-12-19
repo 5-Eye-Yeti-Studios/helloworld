@@ -20,11 +20,16 @@ class RecognitionBench {
     companion object {
         const val RATE = 24000f
 
-        fun analyze(x: FloatArray, rate: Float = RATE, s: Settings = Settings()): NoteSegmenter.Result {
-            val tr = TakeAnalyzer.track(x, x.size, rate, 0.0, s.sens, s.conf, 0)
-            return NoteSegmenter.segment(tr.t, tr.m, tr.db, tr.n, 0, minMs = s.minMs, settleMs = s.settleMs, stick = s.stick)
+        fun analyze(x: FloatArray, rate: Float = RATE, s: Settings = envSettings()): NoteSegmenter.Result {
+            val tr = TakeAnalyzer.track(x, x.size, rate, 0.0, s.sens, s.conf, 0, probabilistic = System.getenv("BENCH_ALGO") != "yin", lenientGate = s.lenient)
+            return NoteSegmenter.segment(tr.t, tr.m, tr.db, tr.n, 0, minMs = s.minMs, settleMs = s.settleMs, stick = s.stick, median = s.median, vibratoMax = s.vib)
         }
-        class Settings(val sens: Float = -42f, val conf: Float = 0.65f, val minMs: Double = 110.0, val settleMs: Double = 60.0, val stick: Float = 0.7f)
+        class Settings(val sens: Float = -42f, val conf: Float = 0.65f, val minMs: Double = 110.0, val settleMs: Double = 60.0, val stick: Float = 0.7f, val median: Int = 7, val lenient: Boolean = true, val vib: Float = 1.6f)
+        /** BENCH_SET = "conf,minMs,settle,stick,sens,median,lenient,vibratoMax" overrides the defaults (Bare melody). */
+        fun envSettings(): Settings {
+            val v = System.getenv("BENCH_SET")?.split(",")?.map { it.trim().toDouble() } ?: return Settings()
+            return Settings(v[4].toFloat(), v[0].toFloat(), v[1], v[2], v[3].toFloat(), v.getOrElse(5) { 7.0 }.toInt(), v.getOrElse(6) { 1.0 } > 0, v.getOrElse(7) { 1.6 }.toFloat())
+        }
 
         /** Detected notes in seconds with their MIDI pitch corrected back by the reported tuning (to compare in true pitch). */
         fun score(ref: List<RefNote>, est: NoteSegmenter.Result, compareTuned: Boolean = true): Score {
@@ -147,25 +152,27 @@ class RecognitionBench {
                         if (s0 + i < out.size) out[s0 + i] += (s * 0.4 * damp * att).toFloat()
                     }
                 }
-                "bowed", "voice" -> { // harmonic tone with vibrato, scoop into the note, breathy noise for the voice
+                "bowed", "voice", "wide" -> { // harmonic tone with vibrato, scoop into the note, breathy noise for the voice
                     val len = (dur * RATE).toInt()
                     var ph = 0.0
-                    val nh = if (kind == "voice") 14 else 10
+                    val vox = kind == "voice" || kind == "wide"
+                    val nh = if (vox) 14 else 10
                     for (i in 0 until len) {
                         val t = i / RATE.toDouble()
-                        val scoop = if (kind == "voice") -0.6 * exp(-t / 0.04) else 0.0
-                        val vib = (if (t > 0.15) 0.35 else 0.35 * t / 0.15) * sin(2 * PI * 5.5 * t)
-                        val fi = hz(m + scoop + vib * (if (kind == "voice") 1.0 else 0.5))
+                        val scoop = if (vox) -0.6 * exp(-t / 0.04) else 0.0
+                        val vd = if (kind == "wide") 0.9 else 0.35
+                        val vib = (if (t > 0.15) vd else vd * t / 0.15) * sin(2 * PI * (if (kind == "wide") 6.2 else 5.5) * t)
+                        val fi = hz(m + scoop + vib * (if (vox) 1.0 else 0.5))
                         ph += 2 * PI * fi / RATE
                         var s = 0.0
                         for (h in 1..nh) {
                             val fh = fi * h
-                            val amp = if (kind == "voice") formant(fh) / h else 1.0 / h
+                            val amp = if (vox) formant(fh) / h else 1.0 / h
                             s += amp * sin(h * ph)
                         }
-                        val trem = if (kind == "voice") 1.0 + 0.25 * sin(2 * PI * 5.5 * t + 1.0) else 1.0
+                        val trem = if (vox) 1.0 + 0.25 * sin(2 * PI * 5.5 * t + 1.0) else 1.0
                         val env = min(1.0, t / 0.03) * min(1.0, (dur - t) / 0.04) * trem
-                        val noise = if (kind == "voice") (rnd.nextGaussian() * 0.02) else 0.0
+                        val noise = if (vox) (rnd.nextGaussian() * 0.02) else 0.0
                         if (s0 + i < out.size) out[s0 + i] += ((s * 0.25 + noise) * env).toFloat()
                     }
                 }
@@ -183,12 +190,20 @@ class RecognitionBench {
     private fun line(name: String, s: Score, cents: Int) =
         "%-28s F %.2f  P %.2f  R %.2f  F(off) %.2f  ref %3d found %3d extra %2d missed %2d  tuned %+d¢".format(name, s.f, s.p, s.r, s.fOff, s.n, s.found, s.extra, s.missed, cents)
 
-    @Test fun synthetic() {
+    @Test fun synthetic() = synthetic(envSettings())
+
+    /** The same tunes heard the "Runs & flourishes" way. */
+    @Test fun syntheticRuns() {
+        val r = NoteSegmenter.Playing.RUNS
+        synthetic(Settings(-42f, r.confidence, r.shortestMs.toDouble(), r.settleMs.toDouble(), r.stickCents / 100f, r.median, true, r.vibratoMax))
+    }
+
+    private fun synthetic(set: Settings) {
         val rows = ArrayList<String>()
         var sum = 0.0; var k = 0
-        for (kind in listOf("pluck", "bowed", "voice")) for (tr in listOf(-12, 0, 12)) for (c in listOf(0.0, -37.0, 23.0, -49.0, 46.0, -61.0)) {
+        for (kind in listOf("pluck", "bowed", "voice", "wide")) for (tr in listOf(-12, 0, 12)) for (c in listOf(0.0, -37.0, 23.0, -49.0, 46.0, -61.0)) {
             val (x, ref) = render(kind, c, tr)
-            val est = analyze(x)
+            val est = analyze(x, s = set)
             val s = score(ref, est)
             rows += line("$kind ${if (tr >= 0) "+" else ""}$tr st ${c.toInt()}¢", s, est.cents)
             sum += s.f; k++
@@ -209,6 +224,50 @@ class RecognitionBench {
         for (n in e) println("EST %.3f-%.3f %d".format(n.startMs / 1000, n.endMs / 1000, n.note))
         val errs = ref.mapNotNull { r -> e.minByOrNull { kotlin.math.abs(it.startMs / 1000 - r.on) }?.let { (it.startMs / 1000 - r.on) * 1000 } }
         println("MEAN ONSET ERR %.1f ms".format(errs.sorted()[errs.size / 2]))
+    }
+
+    @Test fun why() {
+        val dir = File(System.getenv("BENCH_DIR") ?: return)
+        val cat = LinkedHashMap<String, Int>()
+        fun add(k: String) { cat[k] = (cat[k] ?: 0) + 1 }
+        val onsetErr = ArrayList<Double>()
+        for (w in dir.listFiles { f -> f.name.endsWith(".wav") }!!.sortedBy { it.name }) {
+            val refF = File(w.path.removeSuffix(".wav") + ".ref"); if (!refF.exists()) continue
+            val ref = refF.readLines().filter { it.isNotBlank() }.map { l -> l.trim().split(Regex("[,\\s]+")).let { RefNote(it[0].toDouble(), it[1].toDouble(), it[2].toDouble()) } }
+            val (raw, rate) = readWav(w)
+            val x = resample(raw, rate)
+            val tr = TakeAnalyzer.track(x, x.size, RATE, 0.0, -42f, 0.65f, 0, probabilistic = System.getenv("BENCH_ALGO") != "yin")
+            val est = NoteSegmenter.segment(tr.t, tr.m, tr.db, tr.n, 0, minMs = 110.0, settleMs = 60.0, stick = 0.7f)
+            val tune = est.cents / 100.0
+            val e = est.notes.map { RefNote(it.startMs / 1000, it.endMs / 1000, it.note + tune) }
+            for (r in ref) {
+                val dur = r.off - r.on
+                val sameP = e.filter { abs(it.midi - r.midi) <= 0.5 && it.on < r.off && it.off > r.on }
+                val near = sameP.minByOrNull { abs(it.on - r.on) }
+                when {
+                    near != null && abs(near.on - r.on) <= 0.05 -> { add("hit"); onsetErr += (near.on - r.on) * 1000 }
+                    near != null && near.on < r.on - 0.05 -> add("merged into an earlier note of the same pitch")
+                    near != null -> { add("found, onset late/early >50ms"); onsetErr += (near.on - r.on) * 1000 }
+                    else -> {
+                        // what did the pitch track say over the note?
+                        val fr = (0 until tr.n).filter { tr.t[it] / 1000 in r.on..r.off }
+                        val voiced = fr.filter { !tr.m[it].isNaN() }
+                        val ov = e.firstOrNull { it.on < r.off && it.off > r.on }
+                        when {
+                            fr.isEmpty() -> add("no frames")
+                            voiced.size < fr.size / 3 -> add(if (dur < 0.13) "unvoiced/short (<130ms)" else "unvoiced: pitch unclear or quiet")
+                            ov != null && abs(abs(ov.midi - r.midi) - 12) <= 0.5 -> add("octave error")
+                            ov != null -> add(if (dur < 0.13) "short note swallowed by a neighbour" else "covered by a note of another pitch")
+                            dur < 0.13 -> add("short note dropped (<130 ms)")
+                            else -> add("voiced but no note made")
+                        }
+                    }
+                }
+            }
+        }
+        val tot = cat.values.sum()
+        for ((k, v) in cat) println("%-48s %5d  %4.1f%%".format(k, v, 100.0 * v / tot))
+        onsetErr.sort(); if (onsetErr.isNotEmpty()) println("onset err median %.0f ms, p10 %.0f, p90 %.0f".format(onsetErr[onsetErr.size / 2], onsetErr[onsetErr.size / 10], onsetErr[onsetErr.size * 9 / 10]))
     }
 
     @Test fun real() {

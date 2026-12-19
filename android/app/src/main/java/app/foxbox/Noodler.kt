@@ -74,7 +74,18 @@ object Noodler {
     var shortestMs: Int
         get() = prefs.getInt("shortest", 110)
         set(v) = prefs.edit().putInt("shortest", v.coerceIn(40, 400)).apply()
-    fun resetDetection() { confidence = 0.65f; settleMs = 60; stickCents = 70; shortestMs = 110 }
+    /**
+     * What is being played: 0 a bare melody (held notes, sung lines; short wobbles and slides are folded into the
+     * note around them), 1 runs and flourishes (fast notes, ornaments and jumps across octaves are kept, at the cost
+     * of the odd extra note). Choosing one sets the detection steps below to suit it.
+     */
+    var playing: Int
+        get() = prefs.getInt("playing", 0)
+        set(v) { prefs.edit().putInt("playing", v.coerceIn(0, 1)).apply(); resetDetection() }
+    fun resetDetection() {
+        val p = NoteSegmenter.Playing.entries[playing]
+        confidence = p.confidence; settleMs = p.settleMs; stickCents = p.stickCents; shortestMs = p.shortestMs
+    }
     var octave: Int
         get() = prefs.getInt("octave", 0)
         set(v) = prefs.edit().putInt("octave", v.coerceIn(-2, 2)).apply()
@@ -348,12 +359,14 @@ object Noodler {
             val tr = TakeAnalyzer.track(take, takeN, SR / 2f, takeStartMs, sensitivity, confidence, octave) { workProgress = it * 0.95f }
             var s = 0; while (s < tr.n && tr.t[s] < fromMs) s++
             NoteSegmenter.segment(tr.t.copyOfRange(s, tr.n), tr.m.copyOfRange(s, tr.n), tr.db.copyOfRange(s, tr.n), tr.n - s, mask,
-                minMs = shortestMs.toDouble(), settleMs = settleMs.toDouble(), stick = stickCents / 100f)
+                minMs = shortestMs.toDouble(), settleMs = settleMs.toDouble(), stick = stickCents / 100f,
+                median = NoteSegmenter.Playing.entries[playing].median, vibratoMax = NoteSegmenter.Playing.entries[playing].vibratoMax)
         } else {
             val n = fN
             var s = 0; while (s < n && fT[s] < fromMs) s++
             NoteSegmenter.segment(fT.copyOfRange(s, n), fM.copyOfRange(s, n), fDb.copyOfRange(s, n), n - s, mask,
-                minMs = shortestMs.toDouble(), settleMs = settleMs.toDouble(), stick = stickCents / 100f)
+                minMs = shortestMs.toDouble(), settleMs = settleMs.toDouble(), stick = stickCents / 100f,
+                median = NoteSegmenter.Playing.entries[playing].median, vibratoMax = NoteSegmenter.Playing.entries[playing].vibratoMax)
         }
         workProgress = 1f
         lastCents = r.cents

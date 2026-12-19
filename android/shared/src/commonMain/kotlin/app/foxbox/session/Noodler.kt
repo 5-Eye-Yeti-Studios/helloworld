@@ -44,6 +44,8 @@ class Noodler(private val s: Session) {
     var settleMs = 60
     var stickCents = 70
     var shortestMs = 110
+    /** 0 a bare melody, 1 runs and flourishes (see NoteSegmenter.Playing); the app sets the steps above to match. */
+    var playing = 0
     var octave = 0
     /** Capture's grid: 0 off, 1 sixteenths, 2 eighths. */
     var quantize = 1
@@ -245,12 +247,14 @@ class Noodler(private val s: Session) {
             val tr = TakeAnalyzer.track(take, takeN, SR / 2f, takeStartMs, sensitivity, confidence, octave) { workProgress = it * 0.95f }
             var st = 0; while (st < tr.n && tr.t[st] < fromMs) st++
             NoteSegmenter.segment(tr.t.copyOfRange(st, tr.n), tr.m.copyOfRange(st, tr.n), tr.db.copyOfRange(st, tr.n), tr.n - st, mask,
-                minMs = shortestMs.toDouble(), settleMs = settleMs.toDouble(), stick = stickCents / 100f)
+                minMs = shortestMs.toDouble(), settleMs = settleMs.toDouble(), stick = stickCents / 100f,
+                median = NoteSegmenter.Playing.entries[playing].median, vibratoMax = NoteSegmenter.Playing.entries[playing].vibratoMax)
         } else {
             val n = fN
             var st = 0; while (st < n && fT[st] < fromMs) st++
             NoteSegmenter.segment(fT.copyOfRange(st, n), fM.copyOfRange(st, n), fDb.copyOfRange(st, n), n - st, mask,
-                minMs = shortestMs.toDouble(), settleMs = settleMs.toDouble(), stick = stickCents / 100f)
+                minMs = shortestMs.toDouble(), settleMs = settleMs.toDouble(), stick = stickCents / 100f,
+                median = NoteSegmenter.Playing.entries[playing].median, vibratoMax = NoteSegmenter.Playing.entries[playing].vibratoMax)
         }
         workProgress = 1f
         lastCents = r.cents
