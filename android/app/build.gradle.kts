@@ -20,6 +20,9 @@ android {
         versionCode = 18
         versionName = "1.7.0"
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static", "-DFOXBOX_WHISPER=ON") } }
+        // The beta check's screenshot runs (`-PbetaCheck`) need every screen, so that build has Full unlocked.
+        // Store builds never set it.
+        resValue("bool", "beta_unlock", if (project.hasProperty("betaCheck")) "true" else "false")
     }
 
     signingConfigs {
@@ -76,4 +79,6 @@ dependencies {
     // Installs the baseline profile (src/main/baseline-prof.txt) so the sound code is compiled ahead of time,
     // not interpreted while the phone warms up to it: fewer glitches in the first minutes after installing.
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
+    // Google Play Billing: the one-time Full and Library unlocks (no subscriptions, no ads)
+    implementation("com.android.billingclient:billing:8.0.0")
 }

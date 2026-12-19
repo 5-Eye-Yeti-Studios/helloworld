@@ -45,7 +45,7 @@ object AudioFiles {
     }
 
     /** Write mono audio at the chosen bit depth (default from the audio settings). */
-    fun writeWav(file: File, mono: FloatArray, bits: Int = app.foxbox.audio.AudioPrefs.bitDepth) {
+    fun writeWav(file: File, mono: FloatArray, bits: Int = app.foxbox.audio.AudioPrefs.fileBits) {
         file.parentFile?.mkdirs()
         RandomAccessFile(file, "rw").use { raf ->
             raf.setLength(0)
@@ -181,7 +181,7 @@ object AudioFiles {
         init {
             repeat(512) { free.add(FloatArray(Audio.BLOCK * 2 + 1)) }
             file.parentFile?.mkdirs()
-            val bits = app.foxbox.audio.AudioPrefs.bitDepth
+            val bits = app.foxbox.audio.AudioPrefs.fileBits
             val bytes = bits / 8
             val raf = RandomAccessFile(file, "rw").apply { setLength(0); header(this, 2, 0, bits) }
             writer = Thread {

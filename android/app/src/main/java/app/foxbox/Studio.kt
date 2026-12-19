@@ -88,6 +88,9 @@ object Studio : Transport.Listener, MidiInput.Sink {
     var onMessage: ((String) -> Unit)? = null
     /** Asks the activity for the record-audio permission, then runs the callback. */
     var needMic: ((() -> Unit) -> Unit)? = null
+    /** A free limit was reached: show the upgrade screen with this reason (set by the activity). */
+    var needFull: ((String) -> Unit)? = null
+    private val full get() = app.foxbox.data.Entitlements.full
     fun listen(fn: () -> Unit) = listeners.add(fn)
     fun unlisten(fn: () -> Unit) = listeners.remove(fn)
     fun changed() { main.post { respell(); listeners.forEach { it() } } }
@@ -212,6 +215,8 @@ object Studio : Transport.Listener, MidiInput.Sink {
     fun addBlock(id: String) {
         if (!canAddBlock) return message("A session holds ${Blocks.MAX} blocks. Remove one first.")
         if (id in project.blocks) return
+        if (!full && project.blocks.size >= app.foxbox.data.Entitlements.FREE_BLOCKS)
+            return needFull?.invoke("The free version plays ${app.foxbox.data.Entitlements.FREE_BLOCKS} instruments in a song: remove one to swap in another, or get the full version for up to ${app.foxbox.blocks.Blocks.MAX}.") ?: Unit
         project.blocks += id
         Audio.setActive(project.blocks)
         select(id); save(); changed()
@@ -865,6 +870,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
     /** Add a macro to the project (up to [Macro.MAX]). */
     fun addMacro(m: Macro): Boolean {
         if (project.macros.size >= Macro.MAX) { message("A project holds ${Macro.MAX} macros: delete one first"); return false }
+        if (!full && project.macros.size >= app.foxbox.data.Entitlements.FREE_MACROS) { needFull?.invoke("The free version keeps ${app.foxbox.data.Entitlements.FREE_MACROS} macro in a song."); return false }
         project.macros += m; save(); changed(); return true
     }
     fun updateMacro(m: Macro) {
@@ -1183,6 +1189,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
     fun selectFlower(f: Flower) { flower = f; if (auditioning) Audio.flowers.audition = f; changed() }
 
     fun newFlower(): Flower? {
+        if (!full && project.flowers.size >= app.foxbox.data.Entitlements.FREE_FLOWERS) { needFull?.invoke("The free version grows ${app.foxbox.data.Entitlements.FREE_FLOWERS} Flower in a song."); return null }
         if (project.flowers.size >= MAX_PLANTED) { message("The garden has room for $MAX_PLANTED flowers. Delete one (hold it) to grow another."); return null }
         val f = Flower(name = listOf("Dewdrop", "Poppy", "Bluebell", "Clover", "Foxglove", "Marigold", "Thistle", "Lily")[project.flowers.size % 8])
         f.variant = project.flowers.size; f.inClibbins = true
@@ -1192,6 +1199,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
     }
 
     fun duplicateFlower(f: Flower) {
+        if (!full && project.flowers.size >= app.foxbox.data.Entitlements.FREE_FLOWERS) return needFull?.invoke("The free version grows ${app.foxbox.data.Entitlements.FREE_FLOWERS} Flower in a song.") ?: Unit
         if (project.flowers.size >= MAX_PLANTED) return message("The garden has room for $MAX_PLANTED flowers. Delete one (hold it) to grow another.")
         val copy = Flower.fromJson(f.toJson().put("id", java.util.UUID.randomUUID().toString().take(8)).put("name", f.name + " II").put("valley", true))
         project.flowers += copy; selectFlower(copy); save()

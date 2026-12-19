@@ -44,7 +44,9 @@ object MacroUi {
             else "Tap a macro to change it. On the top bar: tap to fire, hold to change."
         )
         macros.forEachIndexed { i, m -> d.item("${label(m, macros)}: ${m.about()}", Snes.accent(i)) { edit(a, m) } }
-        if (macros.size < Macro.MAX) {
+        if (!app.foxbox.data.Entitlements.full && macros.size >= app.foxbox.data.Entitlements.FREE_MACROS) {
+            d.item("+ More macros (full version)", Snes.GREEN) { UpgradeDialog.show(a, "The free version keeps ${app.foxbox.data.Entitlements.FREE_MACROS} macro in a song.") }
+        } else if (macros.size < Macro.MAX) {
             d.item("+ New Follow", Snes.GREEN) { follow(a, Macro(kind = Macro.Kind.FOLLOW), true) }
             d.item("+ New Pick-up", Snes.GREEN) { follow(a, Macro(kind = Macro.Kind.PICKUP), true) }
             d.item("+ New Shift", Snes.GREEN) { shift(a, Macro(kind = Macro.Kind.SHIFT), true) }

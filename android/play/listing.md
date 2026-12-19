@@ -7,7 +7,11 @@ Console → Grow → Store presence → Main store listing.
 **App name (30 max):** 5 Eye Yeti: Music Sketchbook
 **Developer name:** 5iY studios
 **Category:** Music & Audio · **Tags:** Music creation, Synthesizer, Sequencer
-**Price:** US$2.99 (paid app) · **Contains ads:** No · **In-app purchases:** No
+**Price:** Free to try · **Contains ads:** No · **In-app purchases:** Yes (one-time "Full version", US$5.99; no subscriptions)
+
+In-app products to create in Play Console → Monetize → One-time products: `full` (US$5.99). Later, when the
+sample library is ready: `library` (US$3.99, add-on for Full owners) and `full_library` (US$9.99 bundle).
+Add a line to the description: "Free to try: one purchase unlocks everything, for good. No ads, no subscription."
 
 ## Short description (80 max)
 Seven cozy instruments, a strummable chord harp and a studio in your pocket.

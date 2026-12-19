@@ -70,6 +70,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         Px.init(this)
         app.foxbox.kit.AudioBoost.init(this)
         ProjectStore.init(this)
+        app.foxbox.data.Entitlements.init(this)
         Presets.init(this)
         app.foxbox.data.AmpLibrary.init(this)
         app.foxbox.data.WavetableStore.init(this)
@@ -92,6 +93,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         app.foxbox.jam.Jam.init(this)
         Studio.onMessage = { Toast.makeText(this, it, Toast.LENGTH_SHORT).show() }
         Studio.needMic = { then -> withMic(then) }
+        Studio.needFull = { why -> app.foxbox.ui.UpgradeDialog.show(this, why) }
         midi = MidiInput(this, Studio)
         midi.start()
         if (Build.VERSION.SDK_INT >= 33) {
@@ -223,7 +225,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     }
 
     // a steady processor while the app is in front (where the phone supports it), so the audio never glitches as it throttles
-    override fun onResume() { super.onResume(); app.foxbox.kit.AudioBoost.sustained(this, true) }
+    override fun onResume() { super.onResume(); app.foxbox.kit.AudioBoost.sustained(this, true); app.foxbox.data.Entitlements.refresh() }
     override fun onPause() { app.foxbox.kit.AudioBoost.sustained(this, false); super.onPause() }
 
     override fun onStart() { super.onStart(); Audio.start(); immersive() }
@@ -566,7 +568,15 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
 
     private fun ask(title: String, msg: String, vararg keys: Pair<String, (() -> Unit)?>) = SnesDialog.ask(this, title, msg, *keys)
 
-    private fun newProject() = textDialog("Name your project", "Song ${ProjectStore.list().size + 1}") { name ->
+    /** Room for another song? (Free keeps a few; at the limit the upgrade screen says so.) */
+    private fun songRoom(): Boolean {
+        if (app.foxbox.data.Entitlements.full || ProjectStore.list().size < app.foxbox.data.Entitlements.FREE_SONGS) return true
+        app.foxbox.ui.UpgradeDialog.show(this, "The free version keeps ${app.foxbox.data.Entitlements.FREE_SONGS} songs. Delete one, or get the full version for as many as you like.")
+        return false
+    }
+
+    private fun newProject() { if (songRoom()) newProjectNamed() }
+    private fun newProjectNamed() = textDialog("Name your project", "Song ${ProjectStore.list().size + 1}") { name ->
         openProject(ProjectStore.create(name))
         ask("How do you want to start?", "Noodle Forge can set up your new song from a quick idea: tap a beat, hum a tune, and it picks the tempo and scale. Or start with a blank song.",
             "Blank song" to null, "⚒ Noodle Forge" to { forgeSong() })
@@ -586,7 +596,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
             when (which) {
                 0 -> openProject(p)
                 1 -> textDialog("Rename project", p.name) { ProjectStore.rename(p, it); showProjects() }
-                2 -> textDialog("Name the copy", p.name + " copy") { ProjectStore.duplicate(p, it); showProjects() }
+                2 -> if (songRoom()) textDialog("Name the copy", p.name + " copy") { ProjectStore.duplicate(p, it); showProjects() }
                 3 -> ask("Delete ${p.name}?", "Its clips, takes and samples in the app will be removed. Exported files stay.",
                     "Cancel" to null, "Delete" to { ProjectStore.delete(p); showProjects() })
             }
@@ -641,8 +651,9 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
 
     // Jam over the internet (app.foxbox.jam) is held back for a later free update: its menu entry is
     // removed until the relay is run by 5iY studios. Restore it here with JamPanel.show(this).
-    override fun mainMenu() = choose("Menu", listOf("File…", "Songbook…", "Audio settings…", "MIDI…", "Tuner", "Tutorial", "Credits & licences", "Privacy policy", "Terms of use", "Support")) { i ->
-        when (i) { 0 -> fileMenu(); 1 -> app.foxbox.ui.SongbookDialog.show(this); 2 -> audioSettings(); 3 -> midiMenu(); 4 -> showTuner(2); 5 -> app.foxbox.ui.TutorialDialog.show(this); 6 -> app.foxbox.ui.Licences.show(this); 7 -> openWeb(PRIVACY_URL); 8 -> openWeb(TERMS_URL); 9 -> openWeb(SUPPORT_URL) }
+    override fun mainMenu() = choose("Menu", listOf("File…", "Songbook…", "Audio settings…", "MIDI…", "Tuner", "Tutorial", "Credits & licences", "Privacy policy", "Terms of use", "Support",
+        if (app.foxbox.data.Entitlements.full) "Full version: unlocked ✓" else "Get the full version…")) { i ->
+        when (i) { 0 -> fileMenu(); 1 -> app.foxbox.ui.SongbookDialog.show(this); 2 -> audioSettings(); 3 -> midiMenu(); 4 -> showTuner(2); 5 -> app.foxbox.ui.TutorialDialog.show(this); 6 -> app.foxbox.ui.Licences.show(this); 7 -> openWeb(PRIVACY_URL); 8 -> openWeb(TERMS_URL); 9 -> openWeb(SUPPORT_URL); 10 -> app.foxbox.ui.UpgradeDialog.show(this) }
     }
 
     override fun showTuner(source: Int) = app.foxbox.ui.Tuner.show(this, source)
@@ -674,6 +685,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     }
 
     private fun noodlerMode() {
+        if (Noodler.mode == Noodler.Mode.CHORDS && !app.foxbox.data.Entitlements.useTry("chords"))
+            return app.foxbox.ui.UpgradeDialog.show(this, "Chords from playing had ${app.foxbox.data.Entitlements.FREE_TRIES} free tries. The full version hears them as often as you like.")
         when (Noodler.mode) {
             Noodler.Mode.LIVE -> ask("Headphones needed", "Live Noodler plays ${Noodler.targetEngine().title} as you sing. Headphones (or keeping the mic well away from the instrument's sound) are needed for it to work properly, or it will hear the synth and follow itself.",
                 "Cancel" to null, "Headphones on: start" to { Noodler.start() })
@@ -907,6 +920,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     }
 
     override fun addBlockMenu() {
+        if (!app.foxbox.data.Entitlements.full && Studio.project.blocks.size >= app.foxbox.data.Entitlements.FREE_BLOCKS)
+            return app.foxbox.ui.UpgradeDialog.show(this, "The free version plays ${app.foxbox.data.Entitlements.FREE_BLOCKS} instruments in a song: remove one to swap in another, or get the full version for up to ${app.foxbox.blocks.Blocks.MAX}.")
         val blocks = Studio.addableBlocks()
         val items = blocks.map { "${it.title}: ${it.type.blurb}" } + MORE_TO_COME
         choose("Add a block (${Studio.project.blocks.size}/${Blocks.MAX})", items) { i ->
@@ -933,7 +948,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
             when (i) {
                 0 -> Studio.undo()
                 1 -> Studio.redo()
-                2 -> textDialog("Name the copy", Studio.project.name + " copy") { name ->
+                2 -> if (songRoom()) textDialog("Name the copy", Studio.project.name + " copy") { name ->
                     Studio.save(true)
                     val copy = ProjectStore.duplicate(Studio.project, name)
                     openProject(copy); Studio.message("Now working in ${copy.name}")
@@ -1236,7 +1251,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         val items = listOf(
             "Output: $outName", "Input: $inName",
             "Sample rate: ${AudioPrefs.sampleRate / 1000f} kHz" + if (AudioPrefs.sampleRate != SR) " (restart needed)" else "",
-            "Bit depth: ${AudioPrefs.bitDepth}-bit", "Buffer: " + (if (buf == 0) "Automatic" else "$buf frames (${"%.1f".format(buf * 1000f / SR)} ms)"),
+            "Bit depth: ${AudioPrefs.fileBits}-bit", "Buffer: " + (if (buf == 0) "Automatic" else "$buf frames (${"%.1f".format(buf * 1000f / SR)} ms)"),
             "Channel inputs…", "Recording offset: ${AudioPrefs.offsetMs} ms",
             "Run the audio test (suggests settings)…", "Troubleshooting wizard…", "Restore defaults (48 kHz, 24-bit, 128)", "Now: $status",
         )
@@ -1248,7 +1263,10 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                     AudioPrefs.sampleRate = AudioPrefs.SAMPLE_RATES[k]
                     if (AudioPrefs.sampleRate != SR) askRestart() else audioSettings()
                 }
-                3 -> choose("Bit depth for recordings and exports", AudioPrefs.BIT_DEPTHS.map { if (it == 32) "32-bit float" else "$it-bit" }, AudioPrefs.BIT_DEPTHS.indexOf(AudioPrefs.bitDepth)) { k -> AudioPrefs.bitDepth = AudioPrefs.BIT_DEPTHS[k]; audioSettings() }
+                3 -> choose("Bit depth for recordings and exports", AudioPrefs.BIT_DEPTHS.map { (if (it == 32) "32-bit float" else "$it-bit") + (if (it != 16 && !app.foxbox.data.Entitlements.full) " (full version)" else "") }, AudioPrefs.BIT_DEPTHS.indexOf(AudioPrefs.fileBits)) { k ->
+                    val b = AudioPrefs.BIT_DEPTHS[k]
+                    if (b != 16 && !app.foxbox.ui.UpgradeDialog.allow(this, "The free version saves 16-bit audio. The full version saves 24-bit and 32-bit float.")) return@choose
+                    AudioPrefs.bitDepth = b; audioSettings() }
                 4 -> choose("Buffer size (smaller = less delay)", AudioPrefs.BUFFERS.map { if (it == 0) "Automatic (grows if audio drops out)" else "$it frames (${"%.1f".format(it * 1000f / SR)} ms)" }, AudioPrefs.BUFFERS.indexOf(buf)) { k ->
                     AudioPrefs.bufferFrames = AudioPrefs.BUFFERS[k]; Audio.restart(); audioSettings()
                 }

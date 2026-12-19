@@ -28,7 +28,7 @@ no subscription and no catches. A later **$9.99** tier adds a sample library. An
 | Saved songs | 3 | unlimited | unlimited |
 | Clips, Fire Escape arrangement, undo | ✓ | ✓ | ✓ |
 | Flowers (effects) | 1 per song | all | all |
-| Macros (Follow, Pick-up, Shift, Melt) | try in a session | ✓ | ✓ |
+| Macros (Follow, Pick-up, Shift, Melt) | 1 per song | ✓ | ✓ |
 | Noodler capture and Noodle Forge | ✓ | ✓ | ✓ |
 | Noodler Chords, Songbook lyrics with Whisper | 3 tries | ✓ | ✓ |
 | Songbook PDFs | fake book of one clip | every format, whole song, MusicXML | ✓ |
@@ -44,7 +44,16 @@ no subscription and no catches. A later **$9.99** tier adds a sample library. An
 - **Family Library and refunds:** turn on Family Library for the products. Treat refunded or revoked purchases
   as not owned.
 
-## Building it (next step, once the tiers are agreed)
+## Built (December 2026)
+
+`data/Entitlements.kt` (Play Billing 8.0.0: owned products checked on start and resume, cached for offline,
+purchases acknowledged, refunds drop the unlock), `ui/UpgradeDialog.kt` (the one upgrade screen: Buy, Restore,
+Not now; also ☰ › Get the full version), and the limits: blocks (Studio.addBlock and the + menu), songs (new and
+duplicate), Flowers, macros, Noodler Chords and Hear… (3 free tries each), the Songbook (free: a fake book of one
+clip) and 16-bit files for free. The beta check builds with `-PbetaCheck`, which unlocks Full for its screenshots;
+store builds never do. Only `full` is offered until the sample library exists (`UpgradeDialog.LIBRARY_READY`).
+
+## The original build steps
 
 1. Add `com.android.billingclient:billing-ktx:9.1.0` to the app.
 2. Write `Entitlements`: connect, `queryPurchasesAsync(INAPP)` on start and resume, acknowledge purchases, cache

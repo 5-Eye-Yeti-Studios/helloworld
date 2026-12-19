@@ -63,7 +63,7 @@ class SongbookDialog(private val a: Activity) {
             .message("Print your idea as sheet music to hold onto and share: a PDF you can save, print or send.")
         d.item("Title: $title", Snes.PURPLE) { SnesDialog.text(a, "Title", title) { t -> if (t.isNotBlank()) title = t.trim(); show() } }
         d.item("Print: " + if (whole) "the whole song (Fire Escape)" else "one clip: ${clipOf(clipId ?: "")?.name ?: "-"}", Snes.GREEN) { pickScope(lanes.isNotEmpty(), clips.isNotEmpty()) }
-        d.item("As: ${format.label}", Snes.YELLOW) { pickFormat() }
+        d.item("As: ${format.label}" + (if (!app.foxbox.data.Entitlements.full && format != Songbook.Format.FAKE_BOOK) " (full version)" else ""), Snes.YELLOW) { pickFormat() }
         if (whole) d.item("Instruments: " + chosen.joinToString(", ") { title(it) }, Snes.RED) { pickInstruments(lanes) }
         if (format == Songbook.Format.FAKE_BOOK && parts.size > 1) d.item("Melody: ${title(melody ?: "")}", Snes.PURPLE) { pickMelody(parts) }
         if (format == Songbook.Format.TAB) {
@@ -230,6 +230,11 @@ class SongbookDialog(private val a: Activity) {
 
     /** Listen to the clip's sung take with Whisper and lay the words it hears onto the notes. */
     private fun hearWords(id: String, clip: String) {
+        // no free tries left: say so before anything is downloaded
+        if (app.foxbox.data.Entitlements.triesLeft("words") == 0) {
+            UpgradeDialog.show(a, "Hearing words had ${app.foxbox.data.Entitlements.FREE_TRIES} free tries. The full version hears them as often as you like.")
+            return
+        }
         if (!Whisper.available) {
             SnesDialog.ask(a, "Hear the words", "Hearing words needs a 64-bit phone. You can still type them in.", "OK" to { editLyrics(id) })
             return
@@ -238,6 +243,10 @@ class SongbookDialog(private val a: Activity) {
         val m = have.firstOrNull { it == model } ?: have.firstOrNull()
         if (m == null) return chooseModel { hearWords(id, clip) }
         model = m
+        if (!app.foxbox.data.Entitlements.useTry("words")) {
+            UpgradeDialog.show(a, "Hearing words had ${app.foxbox.data.Entitlements.FREE_TRIES} free tries. The full version hears them as often as you like.")
+            return
+        }
         val msg = TextView(a).apply { typeface = Px.body; textSize = 16f; setTextColor(Snes.INK); setPadding(Px.dp(6), Px.dp(6), Px.dp(6), Px.dp(6)); text = "Listening for the words… (on the phone; nothing is sent anywhere)" }
         var stopped = false
         val d = SnesDialog(a, "Hearing the words").view(msg)
@@ -292,6 +301,10 @@ class SongbookDialog(private val a: Activity) {
     }
 
     private fun make(xml: Boolean = false) {
+        if (!app.foxbox.data.Entitlements.full && (whole || format != Songbook.Format.FAKE_BOOK || xml)) {
+            UpgradeDialog.show(a, "The free Songbook prints a fake book of one clip. The full version prints the whole song, every format (sheet music, parts, tab, chord charts) and MusicXML.")
+            return
+        }
         val ids = parts()
         if (ids.isEmpty()) return
         Studio.message("Making the Songbook…")

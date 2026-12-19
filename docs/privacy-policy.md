@@ -31,6 +31,9 @@ analytics or tracking, and your music stays on your device.**
   the app downloads a voice model once (whisper.cpp's model file, from Hugging Face). Hearing the
   words happens on the device; your singing is never sent anywhere.
 
+- **Purchases (Android).** The full version is bought through Google Play, which handles the payment. The app
+  only learns from Google Play whether you own it, and keeps that yes or no on your device.
+
 ## Children
 
 5 Eye Yeti is a general-audience app and isn't directed at children under 13.

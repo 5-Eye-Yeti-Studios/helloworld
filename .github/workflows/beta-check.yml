@@ -45,7 +45,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :app:assembleRelease :pocket:assembleRelease :kids:assembleRelease
+          ./gradlew --no-daemon -PbetaCheck :app:assembleRelease :pocket:assembleRelease :kids:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk ../5IY.apk
           cp pocket/build/outputs/apk/release/pocket-release.apk ../5IY-Pocket.apk
           cp kids/build/outputs/apk/release/kids-release.apk ../Little-Eye-Yeti.apk

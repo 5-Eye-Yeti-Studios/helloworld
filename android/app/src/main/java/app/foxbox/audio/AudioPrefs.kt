@@ -19,6 +19,8 @@ object AudioPrefs {
     var sampleRate: Int get() = sp.getInt("rate", 48000); set(v) = sp.edit().putInt("rate", v).apply()
     /** Bit depth for recordings and exported audio (playback is always 32-bit float). */
     var bitDepth: Int get() = sp.getInt("bits", 24); set(v) = sp.edit().putInt("bits", v).apply()
+    /** The bit depth files are actually written at: the free version saves 16-bit. */
+    val fileBits: Int get() = if (app.foxbox.data.Entitlements.full) bitDepth else 16
     var bufferFrames: Int get() = sp.getInt("buffer", 128); set(v) = sp.edit().putInt("buffer", v).apply()
     var outputDevice: Int get() = sp.getInt("out", 0); set(v) = sp.edit().putInt("out", v).apply()
     var inputDevice: Int get() = sp.getInt("in", 0); set(v) = sp.edit().putInt("in", v).apply()
