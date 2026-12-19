@@ -389,8 +389,15 @@ object Noodler {
         val first = list.first().startMs
         val grid = when (quantize) { 1 -> Ticks.STEP; 2 -> Ticks.STEP * 2; else -> 1 }
         val (cn, len) = clipNotes(first - 20.0, msPerTick, grid)
+        val tick0 = first - 20.0 - takeStartMs
+        val n = takeN
         main.post {
             val clip = Studio.addNoodleClip(target, cn, len)
+            // keep the take with the clip, so the Songbook can hear the words in it later
+            if (clip != null && takeStartMs >= 0 && n > 0) {
+                val pcm = take.copyOf(n)
+                Thread { app.foxbox.lyrics.Takes.save(clip.id, SR / 2, tick0, msPerTick, pcm, n) }.start()
+            }
             onCaptured?.invoke(clip, if (clip != null) "Caught ${cn.size} notes. They're in the clip \"${clip.name}\" on ${target.title}.$tuned" else "Caught ${cn.size} notes, but ${target.title} has no room for another clip. Delete one and try again.")
         }
     }

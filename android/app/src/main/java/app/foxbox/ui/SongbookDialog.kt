@@ -2,10 +2,19 @@ package app.foxbox.ui
 
 import android.app.Activity
 import android.content.Intent
+import android.text.InputType
+import android.view.Gravity
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.TextView
 import app.foxbox.Studio
 import app.foxbox.blocks.BlockKind
 import app.foxbox.blocks.Blocks
 import app.foxbox.data.ProjectStore
+import app.foxbox.lyrics.Takes
+import app.foxbox.lyrics.Whisper
+import app.foxbox.score.Lyrics
+import app.foxbox.score.MusicXml
 import app.foxbox.score.Fretboard
 import app.foxbox.score.Notation
 import app.foxbox.score.Songbook
@@ -66,7 +75,16 @@ class SongbookDialog(private val a: Activity) {
         val dgLabel = if (diagrams == 0) "none" else DIAGRAMS[diagrams]
         d.item((if (format == Songbook.Format.CHORD_CHART) "Diagrams for: " else "Chord diagrams: ") + (if (format == Songbook.Format.CHORD_CHART && diagrams == 0) DIAGRAMS[1] else dgLabel), Snes.GREEN) { pickDiagrams() }
         diagramInst()?.let { di -> if (format != Songbook.Format.TAB || di !== Fretboard.ALL[tabInst]) d.item("${di.name} tuning: ${tuningLabel(di)}", Snes.YELLOW) { pickTuning(di) } }
+        if (format != Songbook.Format.CHORD_CHART) {
+            val wordParts = if (format == Songbook.Format.FAKE_BOOK) listOfNotNull(melody) else parts
+            for (id in wordParts) {
+                val txt = p.lyrics[lyricsKey(id)]
+                val label = if (txt.isNullOrBlank()) "none yet" else "\"" + txt.replace('\n', ' ').let { if (it.length > 28) it.take(26) + "…" else it } + "\""
+                d.item("Words" + (if (wordParts.size > 1) " (${title(id)})" else "") + ": $label", Snes.RED) { editLyrics(id) }
+            }
+        }
         d.key("Close", Snes.RED, then = null)
+        d.key("MusicXML", Snes.YELLOW) { make(xml = true) }
         d.key("Make PDF", Snes.GREEN) { make() }
         d.show()
     }
@@ -177,7 +195,103 @@ class SongbookDialog(private val a: Activity) {
         SnesDialog.choose(a, "Which part has the tune", parts.map { title(it) }, parts.indexOf(melody)) { melody = parts[it]; show() }
     }
 
-    private fun make() {
+    // ------------------------------------------------------------------ words
+
+    /** Where a part's words are kept: by clip when printing a clip, by instrument for the whole song. */
+    private fun lyricsKey(id: String) = if (whole) "lane:$id" else "clip:${clipId ?: ""}"
+
+    /** The clip whose sung take can be heard for [id]'s words (printing one clip that Noodler caught). */
+    private fun heardClip(id: String) = if (whole) null else clipOf(clipId ?: "")?.takeIf { it.engine == id && Takes.has(it.id) }
+
+    private fun editLyrics(id: String, start: String? = null) {
+        val key = lyricsKey(id)
+        val input = EditText(a).apply {
+            setText(start ?: p.lyrics[key] ?: ""); setSelection(text.length)
+            typeface = Px.body; textSize = 17f; setTextColor(Snes.INK); fontFeatureSettings = Px.NO_LIGATURES
+            setBackgroundColor(Snes.HI); setPadding(Px.dp(10), Px.dp(8), Px.dp(10), Px.dp(8))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            minLines = 4; maxLines = 9; gravity = Gravity.TOP or Gravity.START
+            hint = "Happy birth-day to you"
+        }
+        val box = FrameLayout(a).apply { setPadding(Px.dp(2), Px.dp(2), Px.dp(2), Px.dp(2)); setBackgroundColor(Snes.INK); addView(input) }
+        fun save() { val t = input.text.toString().trim(); if (t.isEmpty()) p.lyrics.remove(key) else p.lyrics[key] = t; Studio.changed() }
+        val d = SnesDialog(a, "Words for ${title(id)}", 0.8f)
+            .message("One syllable per note, in order. Split a word over notes with a hyphen (hap-py; Split does it for you), hold a syllable over another note with _ , and put two words on one note with ~ (to~the)." + (if (heardClip(id) != null) " Hear… listens to the take and fills them in." else ""))
+            .view(box)
+        d.key("Back", Snes.RED) { show() }
+        d.key("Split", Snes.PURPLE) {
+            val t = input.text.toString().lines().joinToString("\n") { line -> line.split(' ').joinToString(" ") { w -> if (w.contains('-') || w.contains('_') || w.contains('~') || w.isBlank()) w else Lyrics.split(w) } }
+            editLyrics(id, t)
+        }
+        heardClip(id)?.let { c -> d.key("Hear…", Snes.YELLOW) { save(); hearWords(id, c.id) } }
+        d.key("Done", Snes.GREEN) { save(); show() }
+        d.show()
+    }
+
+    /** Listen to the clip's sung take with Whisper and lay the words it hears onto the notes. */
+    private fun hearWords(id: String, clip: String) {
+        if (!Whisper.available) {
+            SnesDialog.ask(a, "Hear the words", "Hearing words needs a 64-bit phone. You can still type them in.", "OK" to { editLyrics(id) })
+            return
+        }
+        val have = Whisper.installedModels()
+        val m = have.firstOrNull { it == model } ?: have.firstOrNull()
+        if (m == null) return chooseModel { hearWords(id, clip) }
+        model = m
+        val msg = TextView(a).apply { typeface = Px.body; textSize = 16f; setTextColor(Snes.INK); setPadding(Px.dp(6), Px.dp(6), Px.dp(6), Px.dp(6)); text = "Listening for the words… (on the phone; nothing is sent anywhere)" }
+        var stopped = false
+        val d = SnesDialog(a, "Hearing the words").view(msg)
+        d.key("Stop", Snes.RED) { stopped = true; Whisper.cancel(); editLyrics(id) }
+        d.cancelable(false).show()
+        Thread {
+            val take = Takes.load(clip)
+            val c = clipOf(clip)
+            val heard = take?.let { t -> runCatching { Whisper.hear(m, t.pcm, t.rate) { pc -> a.runOnUiThread { msg.text = "Listening for the words… $pc%" } } }.getOrNull() }
+            Whisper.release()   // the model is big: let it go until it's wanted again
+            a.runOnUiThread {
+                if (stopped) return@runOnUiThread
+                d.dismiss()
+                if (take == null || c == null || heard == null) {
+                    SnesDialog.ask(a, "Hear the words", "Couldn't listen to that take. You can still type the words in.", "OK" to { editLyrics(id) })
+                    return@runOnUiThread
+                }
+                if (heard.isEmpty()) {
+                    SnesDialog.ask(a, "Hear the words", "No words heard in that take. Was it hummed, or very quiet? You can type them in.", "OK" to { editLyrics(id) })
+                    return@runOnUiThread
+                }
+                // the notes as the page shows them: one per sixteenth onset
+                val starts = c.notes.map { Math.round(it.tick / Notation.STEP.toFloat()) }.distinct().sorted().map { take.ms(it * Notation.STEP) }
+                editLyrics(id, Lyrics.fromHeard(heard, starts))
+            }
+        }.start()
+    }
+
+    /** Download a voice model (once). */
+    private fun chooseModel(then: () -> Unit) {
+        val ms = Whisper.Model.values()
+        SnesDialog(a, "Download a voice model", 0.8f)
+            .message("To hear words, the Songbook needs a voice model on the phone (whisper.cpp, which runs offline). It's a one-time download (English words for now); Wi-Fi is best.")
+            .apply { ms.forEachIndexed { i, mm -> item(mm.label + if (Whisper.installed(mm)) " (on the phone)" else "", Snes.accent(i), mm == model) { download(mm, then) } } }
+            .key("Not now", Snes.RED, then = null).show()
+    }
+
+    private fun download(m: Whisper.Model, then: () -> Unit) {
+        val msg = TextView(a).apply { typeface = Px.body; textSize = 16f; setTextColor(Snes.INK); setPadding(Px.dp(6), Px.dp(6), Px.dp(6), Px.dp(6)); text = "Downloading ${m.label}…" }
+        var stopped = false
+        val d = SnesDialog(a, "Voice model").view(msg)
+        d.key("Stop", Snes.RED) { stopped = true; Whisper.cancelDownload() }
+        d.cancelable(false).show()
+        Thread {
+            val err = Whisper.download(m) { f -> a.runOnUiThread { msg.text = "Downloading ${m.label}… ${(f * 100).toInt()}%" } }
+            a.runOnUiThread {
+                if (stopped) return@runOnUiThread
+                d.dismiss()
+                if (err == null) { model = m; then() } else SnesDialog.ask(a, "Voice model", err, "Close" to null, "Try again" to { download(m, then) })
+            }
+        }.start()
+    }
+
+    private fun make(xml: Boolean = false) {
         val ids = parts()
         if (ids.isEmpty()) return
         Studio.message("Making the Songbook…")
@@ -198,18 +312,23 @@ class SongbookDialog(private val a: Activity) {
         val scale = Theory.SCALES[p.scale.coerceIn(0, Theory.SCALES.size - 1)]
         val names = NoteNames.compute(p.root, scale, p.palette, p.seventh)
         val bpm = Math.round(p.bpm)
+        val words = HashMap<Int, String>()
+        for ((i, id) in ids.withIndex()) p.lyrics[lyricsKey(id)]?.let { words[i] = it }
+        val ext = if (xml) "musicxml" else "pdf"
+        val mime = if (xml) "application/vnd.recordare.musicxml+xml" else "application/pdf"
+        val file = "$name - ${fmt.label}.$ext"
         Thread {
             val uri = runCatching {
-                val docs = Songbook.build(name, bpm, p.root, scale, names, inputs, length, fmt, ids.indexOf(mel).coerceAtLeast(0), tabSpec, dg)
-                val bytes = SongbookPdf.render(a, docs)
-                ProjectStore.export(p, "Songbook", ProjectStore.safe("$name - ${fmt.label}.pdf"), "application/pdf", bytes)
+                val docs = Songbook.build(name, bpm, p.root, scale, names, inputs, length, fmt, ids.indexOf(mel).coerceAtLeast(0), tabSpec, dg, words)
+                val bytes = if (xml) MusicXml.write(docs).toByteArray(Charsets.UTF_8) else SongbookPdf.render(a, docs)
+                ProjectStore.export(p, "Songbook", ProjectStore.safe(file), mime, bytes)
             }.getOrNull()
             a.runOnUiThread {
-                if (uri == null) return@runOnUiThread Studio.message("Couldn't make the Songbook PDF")
-                Studio.message("Songbook saved: $name - ${fmt.label}.pdf")
+                if (uri == null) return@runOnUiThread Studio.message(if (xml) "Couldn't make the MusicXML file" else "Couldn't make the Songbook PDF")
+                Studio.message("Songbook saved: $file" + if (xml) " (opens in MuseScore, Sibelius, Finale, Dorico…)" else "")
                 runCatching {
                     a.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                        type = "application/pdf"; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_SUBJECT, "$name (${fmt.label})")
+                        type = mime; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_SUBJECT, "$name (${fmt.label})")
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }, "Share the Songbook"))
                 }
@@ -227,6 +346,7 @@ class SongbookDialog(private val a: Activity) {
         private var tabInst = 0
         private var octave = 0
         private var diagrams = 0
+        private var model: Whisper.Model? = null
         private val tuning = HashMap<String, Int>()
         private val custom = HashMap<String, Fretboard.Tuning>()
     }

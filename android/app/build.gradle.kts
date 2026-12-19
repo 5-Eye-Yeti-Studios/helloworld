@@ -19,7 +19,7 @@ android {
         targetSdk = 36
         versionCode = 18
         versionName = "1.7.0"
-        externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=none") } }
+        externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static") } }
     }
 
     signingConfigs {

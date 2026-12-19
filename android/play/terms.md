@@ -30,7 +30,7 @@ receive them and claim no rights in them. You're free to sell or share your musi
 
 We may update the app to fix problems or add features, and occasionally change or remove one.
 Some features use outside services (the Radio Browser directory, radio stations, Google's
-handwriting model) that we don't control and that may change or stop working.
+handwriting model, the voice model on Hugging Face) that we don't control and that may change or stop working.
 
 ## No warranty
 

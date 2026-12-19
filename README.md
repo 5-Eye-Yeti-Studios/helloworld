@@ -323,12 +323,19 @@ allocates no memory, so garbage collection can't cause dropouts.
 * **Chord diagrams** can top any of the others too, for **guitar, ukulele, mandolin** (fingering grids worked out
   for the chosen tuning: muted and open strings, barres, the starting fret up the neck) or **piano** (the chord's
   keys shaded on a keyboard, named underneath).
+* **Words:** lyrics printed under a part's notes, one syllable per note (`hap-py` splits a word over two notes,
+  `_` holds a syllable over another note, `to~the` puts two words on one note; **Split** hyphenates the words for
+  you). Kept with the song (per instrument) or the clip. For a clip Noodler caught from singing, **Hear…** listens
+  to the take with whisper.cpp on the phone (a one-time voice model download, English, 60 or 190 MB, checked by
+  SHA-256; 64-bit phones) and fills in the words, laid onto the notes they were sung on, ready to correct.
+* **MusicXML:** the same choices as a `.musicxml` file instead of a PDF, to open and edit in MuseScore, Sibelius,
+  Finale or Dorico: every part, chord symbols, lyrics, and tab as a second staff with its tuning.
 
 The notes are tidied to sixteenths and written the way people read them: key signature from the song's key, notes
 spelled as the app names them, accidentals only where the bar needs them, beams within each beat, dots and ties
 across beats and bar lines, rests, treble or bass clef (with 8va/8vb when a part sits very high or low), and chord
 symbols (C, Am7, G/B...) placed only where the harmony changes. Music is set in the Bravura font (SIL OFL).
-Paper is Letter in the Americas, A4 elsewhere. PDFs go to `Songbook/` beside your other exports.
+Paper is Letter in the Americas, A4 elsewhere. PDFs and MusicXML files go to `Songbook/` beside your other exports.
 
 ## Where your files go
 
@@ -336,7 +343,7 @@ Everything is saved as you work. Exports go to the location chosen in
 **File** (default `Music/5IY/<project>/`):
 * `MIDI/`: clips as `.mid`
 * `Audio/`: takes, bounces, samples, at your bit depth
-* `Songbook/`: sheet music PDFs
+* `Songbook/`: sheet music PDFs and MusicXML
 
 Presets are saved under `5IY/Presets`.
 
@@ -402,7 +409,8 @@ blocks/           the block registry (a block HAS an engine; max 6 per session)
 engines/          Gusts, Sampler (Reflections + Leaves), Minds, Bumble, Pickup, Hollows
 fx/               Flowers: effects + modulation matrix, the rack and the daisy chains
 seq/              Transport, clips + MIDI files, audio takes, the shared step sequencer, music theory
-score/            (shared) the Songbook: notation, spelling, chord symbols, page layout (ui/SongbookPdf draws it)
+score/            (shared) the Songbook: notation, spelling, chord symbols, tab, lyrics, page layout, MusicXML
+lyrics/           Whisper (whisper.cpp, built from pocket/'s copy) and the sung takes kept for it
 data/             projects, presets, add-ons/packs, WAV files, decoding, audio input, recording
 midi/             USB and Bluetooth MIDI input, CC mapping and MIDI learn
 ui/               pixel art, close-up grass, Clibbins, XY pad, chords & strum, block pages, studio, projects

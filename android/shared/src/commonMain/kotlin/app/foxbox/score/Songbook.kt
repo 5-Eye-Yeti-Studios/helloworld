@@ -27,7 +27,11 @@ object Songbook {
     class Part(
         val name: String, val clef: Clef, val ottava: Int, val bars: List<Notation.Bar>,
         val clef8vb: Boolean = false, val tab: List<List<Array<Fretboard.Pos>?>>? = null, val tuning: Fretboard.Tuning? = null,
-    )
+        /** Lyrics under the staff: step from the start → syllable (see [Lyrics]). */
+        val lyrics: Map<Int, String> = emptyMap(),
+    ) {
+        fun withLyrics(text: String?) = if (text.isNullOrBlank()) this else Part(name, clef, ottava, bars, clef8vb, tab, tuning, Lyrics.place(text, bars))
+    }
 
     /** Tab for a fretted instrument: its tuning, and octaves moved up or down on top of the automatic fit. */
     class TabSpec(val inst: Fretboard.Instrument, val tuning: Fretboard.Tuning, val octave: Int = 0)
@@ -100,7 +104,10 @@ object Songbook {
         title: String, bpm: Int, root: Int, scale: Theory.Scale, names: Array<String>,
         inputs: List<Input>, lengthTicks: Int, format: Format, melody: Int = 0,
         tab: TabSpec? = null, diagrams: Diagrams? = null,
+        /** Lyrics per input (by index), laid onto that part's notes. */
+        words: Map<Int, String> = emptyMap(),
     ): List<Doc> {
+        fun w(i: Input) = words[inputs.indexOf(i)]
         val spelling = Spelling.forKey(root, scale, names)
         val keyName = names[Math.floorMod(root, 12)] + " " + scale.name
         val totalSteps = ((lengthTicks + app.foxbox.seq.Ticks.BAR - 1) / app.foxbox.seq.Ticks.BAR).coerceAtLeast(1) * Notation.BAR_STEPS
@@ -123,20 +130,20 @@ object Songbook {
                 val m = inputs.getOrNull(melody) ?: inputs.first()
                 val others = inputs.filter { it !== m }
                 listOf(Doc(title, "Fake book · melody: ${m.name}", bpm, keyName, spelling, names,
-                    listOf(part(m.name, m.src, lengthTicks, topOnly = true)), chordsOf(others.ifEmpty { listOf(m) }), diagrams, note = diagNote))
+                    listOf(part(m.name, m.src, lengthTicks, topOnly = true).withLyrics(w(m))), chordsOf(others.ifEmpty { listOf(m) }), diagrams, note = diagNote))
             }
             Format.SCORE -> listOf(Doc(title, inputs.joinToString(" · ") { it.name }, bpm, keyName, spelling, names,
-                inputs.map { part(it.name, it.src, lengthTicks) }, chordsOf(inputs), diagrams, note = diagNote))
+                inputs.map { part(it.name, it.src, lengthTicks).withLyrics(w(it)) }, chordsOf(inputs), diagrams, note = diagNote))
             Format.PARTS -> {
                 val chords = chordsOf(inputs)
-                inputs.map { Doc(title, it.name, bpm, keyName, spelling, names, listOf(part(it.name, it.src, lengthTicks)), chords, diagrams, note = diagNote) }
+                inputs.map { Doc(title, it.name, bpm, keyName, spelling, names, listOf(part(it.name, it.src, lengthTicks).withLyrics(w(it))), chords, diagrams, note = diagNote) }
             }
             Format.TAB -> {
                 val spec = tab ?: TabSpec(Fretboard.GUITAR, Fretboard.GUITAR.standard)
                 val chords = chordsOf(inputs)
                 val note = tuningNote(spec.inst, spec.tuning, names)
                 inputs.map { Doc(title, "${it.name} · ${spec.inst.name} tab", bpm, keyName, spelling, names,
-                    listOf(tabPart(it.name, it.src, lengthTicks, spec)), chords, diagrams, note = note) }
+                    listOf(tabPart(it.name, it.src, lengthTicks, spec).withLyrics(w(it))), chords, diagrams, note = note) }
             }
             Format.CHORD_CHART -> {
                 val dg = diagrams ?: Diagrams(Fretboard.GUITAR, Fretboard.GUITAR.standard)

@@ -72,7 +72,7 @@ class Engraver(
     private fun gap(steps: Int, sp: Float) = sp * (1.2f + 1.3f * sqrt(steps.toFloat()))
 
     private var mids = IntArray(0)
-    private fun barLayout(index: Int, parts: List<List<PBar>>, sp: Float, marks: List<Pair<Int, Float>>): BarLay {
+    private fun barLayout(index: Int, parts: List<List<PBar>>, sp: Float, marks: List<Pair<Int, Float>>, lyr: List<Pair<Int, Float>> = emptyList()): BarLay {
         val positions = (parts.flatMap { p -> p[index].events.map { it.ev.pos } } + marks.map { it.first }).distinct().sorted()
         val cols = positions.map { Col(it) }
         for ((k, c) in cols.withIndex()) {
@@ -93,6 +93,16 @@ class Engraver(
             val span = cols.filter { it.pos >= m.first && it.pos < endPos }
             val dist = span.sumOf { it.gap.toDouble() }.toFloat() + cols.filter { it.pos > m.first && it.pos <= endPos }.sumOf { it.pre.toDouble() }.toFloat()
             val need = m.second + sp * 1.2f
+            if (dist in 0.01f..need) { val f = need / dist; span.forEach { it.gap *= f } }
+        }
+        // syllables neither: centred under their notes, each pair needs half of each plus a space (a hyphen's room)
+        val ly = lyr.sortedBy { it.first }
+        for (k in ly.indices) {
+            val a = ly[k]
+            val endPos = if (k + 1 < ly.size) ly[k + 1].first else Notation.BAR_STEPS
+            val span = cols.filter { it.pos >= a.first && it.pos < endPos }
+            val dist = span.sumOf { it.gap.toDouble() }.toFloat() + cols.filter { it.pos > a.first && it.pos <= endPos }.sumOf { it.pre.toDouble() }.toFloat()
+            val need = if (k + 1 < ly.size) (a.second + ly[k + 1].second) / 2f + sp * 1.4f else a.second / 2f + sp * 0.7f
             if (dist in 0.01f..need) { val f = need / dist; span.forEach { it.gap *= f } }
         }
         val w = sp * 1.0f + cols.sumOf { (it.pre + it.gap).toDouble() }.toFloat()
@@ -126,7 +136,12 @@ class Engraver(
         val chordSize = sp * 2.2f
         val bars = if (partsN == 0) emptyList() else (0 until nBars).map { b ->
             val marks = doc.chords.filter { it.step / Notation.BAR_STEPS == b }.map { it.step % Notation.BAR_STEPS to chordWidth(it.chord.symbol(doc.names), chordSize) }
-            barLayout(b, prepared, sp, marks)
+            val lyr = HashMap<Int, Float>()
+            for (pt in doc.parts) for ((st, t) in pt.lyrics) if (st / Notation.BAR_STEPS == b) {
+                val w = measure(t.trim('-'), sp * 1.75f, false); val pos = st % Notation.BAR_STEPS
+                lyr[pos] = max(lyr[pos] ?: 0f, w)
+            }
+            barLayout(b, prepared, sp, marks, lyr.toList())
         }
 
         val pages = ArrayList<Page>()
@@ -197,6 +212,7 @@ class Engraver(
                 for (b in b0 until b1) for (e in prepared[pi][b].events) for (n in e.notes) { hi = max(hi, n.step); lo = min(lo, n.step) }
                 above[pi] = max(sp * 3.2f, (hi - mid - 4) * sp / 2f + sp * 3f)
                 below[pi] = max(sp * 3.2f, (mid - 4 - lo) * sp / 2f + sp * 3f)
+                if (doc.parts[pi].lyrics.isNotEmpty()) below[pi] += sp * 2.6f
             }
             val chordRow = if (doc.chords.isNotEmpty()) chordSize + sp * 0.6f else 0f
             var h = chordRow
@@ -254,6 +270,7 @@ class Engraver(
             for (pi in 0 until partsN) {
                 val part = doc.parts[pi]
                 drawStaff(ops, part, prepared[pi], bars, b0, b1, x1, staffTops[pi], sp, x0 + head - sp * 1.5f)
+                if (part.lyrics.isNotEmpty()) drawLyrics(ops, part, prepared[pi], bars, b0, b1, x1, staffTops[pi] + sp * 4f + below[pi] - sp * 0.9f, sp)
                 if (part.tuning != null && part.tab != null)
                     drawTab(ops, part, prepared[pi], bars, b0, b1, x0, x1, staffTops[pi] + sp * 4f + below[pi] + sp * 1.2f, sp, nBars)
             }
@@ -507,6 +524,25 @@ class Engraver(
                     ops += Op.Text(t, cx, y + size * 0.36f, size, false, 1)
                 }
             }
+        }
+    }
+
+    /** Lyrics under a staff: each syllable centred under its note, hyphens between the syllables of a word. */
+    private fun drawLyrics(ops: MutableList<Op>, part: Songbook.Part, pbars: List<PBar>, bars: List<BarLay>, b0: Int, b1: Int, x1: Float, y: Float, sp: Float) {
+        val size = sp * 1.75f
+        class L(val x: Float, val s: String, val w: Float)
+        val row = ArrayList<L>()
+        for (b in b0 until b1) for (e in pbars[b].events) {
+            val t = part.lyrics[b * Notation.BAR_STEPS + e.ev.pos] ?: continue
+            val shown = t.trim('-')
+            row += L(e.x + sp * 0.59f, t, measure(shown, size, false))
+            ops += Op.Text(shown, e.x + sp * 0.59f, y, size, false, 1)
+        }
+        for ((i, l) in row.withIndex()) {
+            if (!l.s.endsWith("-")) continue
+            val from = l.x + l.w / 2f
+            val to = row.getOrNull(i + 1)?.let { it.x - it.w / 2f } ?: minOf(x1, from + sp * 3f)
+            if (to - from > sp * 0.8f) ops += Op.Text("-", (from + to) / 2f, y, size, false, 1)
         }
     }
 

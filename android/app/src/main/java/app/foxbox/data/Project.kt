@@ -78,6 +78,8 @@ class Project(val dir: File) {
     var audioMaster = 0.75f
     /** The song laid out on the Fire Escape. */
     val arrangement = app.foxbox.seq.Arrangement()
+    /** Lyrics for the Songbook: "lane:<block>" (the song's part on the Fire Escape) or "clip:<id>" → words (see score.Lyrics). */
+    val lyrics = mutableMapOf<String, String>()
 
     val samplesDir get() = File(dir, "samples")
     val midiDir get() = File(dir, "midi")
@@ -103,6 +105,7 @@ class Project(val dir: File) {
         put("trackFx", JSONArray().apply { Audio.stripFx.forEach { put(it.p.save()) } })
         put("masterFx", Audio.masterFx.p.save())
         put("arrangement", arrangement.toJson())
+        put("lyrics", JSONObject().apply { lyrics.forEach { (k, v) -> put(k, v) } })
         // the Fire Escape's lane inserts (Wraith's settings with them), and the tracks' amps
         put("laneFx", JSONObject().apply { Audio.laneIds.forEachIndexed { i, id -> val f = Audio.laneFx[i]; put(id, f.p.save().put("wraith", f.wraith.p.save()).put("flower", f.flower.p.save())) } })
         put("amps", JSONArray().apply { Audio.amps.forEach { put(it.save()) } })
@@ -132,6 +135,7 @@ class Project(val dir: File) {
         o.optJSONArray("follows")?.let { a -> for (i in 0 until a.length()) a.optString(i).takeIf { id -> macros.any { it.id == id } }?.let { follows += it } }
         o.optString("follow").ifEmpty { null }?.takeIf { id -> macros.any { it.id == id } && id !in follows }?.let { follows += it }   // older projects: one Follow
         engineState = o.optJSONObject("engines") ?: JSONObject()
+        lyrics.clear(); o.optJSONObject("lyrics")?.let { lo -> lo.keys().forEach { k -> lo.optString(k).takeIf { it.isNotBlank() }?.let { lyrics[k] = it } } }
         spots.clear(); o.optJSONObject("spots")?.let { so -> so.keys().forEach { k -> so.optJSONArray(k)?.let { a -> if (a.length() >= 2) spots[k] = floatArrayOf(a.getDouble(0).toFloat(), a.getDouble(1).toFloat()) } } }
         layoutSeed = o.optInt("layoutSeed"); audioMaster = o.optDouble("audioMaster", 0.75).toFloat()
         mixState = JSONObject().apply {

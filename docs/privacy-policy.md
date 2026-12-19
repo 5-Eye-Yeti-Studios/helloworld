@@ -27,6 +27,9 @@ analytics or tracking, and your music stays on your device.**
 - **Handwriting in the notebook (Android).** The first time you use it, Google ML Kit downloads its
   handwriting model; after that, recognising your writing happens on the device and nothing you
   write is sent anywhere.
+- **Words for the Songbook (Android).** If you ask the Songbook to hear the words in a sung take,
+  the app downloads a voice model once (whisper.cpp's model file, from Hugging Face). Hearing the
+  words happens on the device; your singing is never sent anywhere.
 
 ## Children
 
