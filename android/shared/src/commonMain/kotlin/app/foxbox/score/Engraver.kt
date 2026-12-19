@@ -26,6 +26,10 @@ class Engraver(
         class Poly(val xs: FloatArray, val ys: FloatArray) : Op()
         /** A tie or slur: a filled crescent from (x1,y) to (x2,y), bulging [h] up (or down when ![up]), [t] thick. */
         class Tie(val x1: Float, val x2: Float, val y: Float, val up: Boolean, val h: Float, val t: Float) : Op()
+        /** A box: filled with grey [fill] (0 black, 1 white; below 0 not filled), outlined [stroke] wide (0 none). */
+        class Rect(val x: Float, val y: Float, val w: Float, val h: Float, val fill: Float, val stroke: Float) : Op()
+        /** A dot or ring at (x, y). */
+        class Circle(val x: Float, val y: Float, val r: Float, val filled: Boolean, val w: Float) : Op()
     }
     class Page(val w: Float, val h: Float, val ops: List<Op>)
 
@@ -120,7 +124,7 @@ class Engraver(
         val nBars = doc.barCount
         for (p in prepared) for (b in p) for (e in b.events) shiftSeconds(e, midStep(doc.parts[prepared.indexOf(p)].clef))
         val chordSize = sp * 2.2f
-        val bars = (0 until nBars).map { b ->
+        val bars = if (partsN == 0) emptyList() else (0 until nBars).map { b ->
             val marks = doc.chords.filter { it.step / Notation.BAR_STEPS == b }.map { it.step % Notation.BAR_STEPS to chordWidth(it.chord.symbol(doc.names), chordSize) }
             barLayout(b, prepared, sp, marks)
         }
@@ -140,6 +144,22 @@ class Engraver(
         ops += Op.Text(bpmText, right, y, 10f, false, 2)
         ops += Op.Glyph(0xE1D5, right - bw - 9f, y - 1f, 22f)
         y += 16f
+        if (doc.note.isNotEmpty()) { ops += Op.Text(doc.note, left, y, 10f, false, 0); y += 14f }
+        // chord diagrams of every chord used, in the order they first come
+        doc.diagrams?.let { dg ->
+            val seen = LinkedHashMap<String, ChordNames.Named>()
+            for (m in doc.chords) seen.getOrPut(m.chord.symbol(doc.names)) { m.chord }
+            if (seen.isNotEmpty()) {
+                val r = Diagrams(this, measure, doc.names)
+                y = r.grid({ ops }, dg, seen.values.toList(), left, right, y + 4f, pageH - bottom) { pages += Page(pageW, pageH, ops); ops = ArrayList(); top }
+                y += 10f
+            }
+        }
+        if (doc.chartBars > 0) {
+            chart(ops, doc, left, right, y, pages, { o -> ops = o })
+            pages += Page(pageW, pageH, ops)
+            return numbered(pages, doc)
+        }
 
         val labels = partsN > 1
         val full = doc.parts.map { it.name }
@@ -180,14 +200,15 @@ class Engraver(
             }
             val chordRow = if (doc.chords.isNotEmpty()) chordSize + sp * 0.6f else 0f
             var h = chordRow
-            for (pi in 0 until partsN) h += above[pi] + sp * 4f + below[pi]
+            val tabH = FloatArray(partsN) { pi -> doc.parts[pi].tuning?.let { (it.strings.size - 1) * sp * TAB_LINE + sp * 4.2f } ?: 0f }
+            for (pi in 0 until partsN) h += above[pi] + sp * 4f + below[pi] + tabH[pi]
             if (y + h > pageH - bottom && ops.size > 8 && !(pages.isEmpty() && y <= top + 70f && b0 == 0)) {
                 pages += Page(pageW, pageH, ops); ops = ArrayList(); y = top
             }
             // draw the system
             var sy = y + chordRow
             val staffTops = FloatArray(partsN)
-            for (pi in 0 until partsN) { sy += above[pi]; staffTops[pi] = sy; sy += sp * 4f + below[pi] }
+            for (pi in 0 until partsN) { sy += above[pi]; staffTops[pi] = sy; sy += sp * 4f + below[pi] + tabH[pi] }
             val lineW = sp * 0.13f
             for (pi in 0 until partsN) {
                 val part = doc.parts[pi]; val st = staffTops[pi]; val mid = midStep(part.clef)
@@ -197,7 +218,8 @@ class Engraver(
                 // clef
                 var hx = x0 + sp * 0.6f
                 val fs = sp * 4f
-                if (part.clef == Songbook.Clef.TREBLE) ops += Op.Glyph(0xE050, hx, yOf(32), fs) else ops += Op.Glyph(0xE062, hx, yOf(24), fs)
+                if (part.clef == Songbook.Clef.TREBLE) ops += Op.Glyph(if (part.clef8vb) 0xE052 else 0xE050, hx, yOf(32), fs)
+                else ops += Op.Glyph(if (part.clef8vb) 0xE064 else 0xE062, hx, yOf(24), fs)
                 if (part.ottava != 0) {
                     val t = if (abs(part.ottava) == 1) "8" else "15"
                     val oy = if (part.ottava > 0) st - sp * 3.2f else st + sp * 7.4f
@@ -232,6 +254,8 @@ class Engraver(
             for (pi in 0 until partsN) {
                 val part = doc.parts[pi]
                 drawStaff(ops, part, prepared[pi], bars, b0, b1, x1, staffTops[pi], sp, x0 + head - sp * 1.5f)
+                if (part.tuning != null && part.tab != null)
+                    drawTab(ops, part, prepared[pi], bars, b0, b1, x0, x1, staffTops[pi] + sp * 4f + below[pi] + sp * 1.2f, sp, nBars)
             }
             // chord symbols over the top staff
             if (doc.chords.isNotEmpty()) {
@@ -250,7 +274,10 @@ class Engraver(
             b0 = b1; first = false
         }
         pages += Page(pageW, pageH, ops)
-        // page numbers
+        return numbered(pages, doc)
+    }
+
+    private fun numbered(pages: List<Page>, doc: Songbook.Doc): List<Page> {
         return pages.mapIndexed { i, p ->
             val o = ArrayList(p.ops)
             if (pages.size > 1) o += Op.Text("${doc.title} · ${i + 1} of ${pages.size}", pageW / 2, pageH - 26f, 8.5f, false, 1)
@@ -436,14 +463,103 @@ class Engraver(
         if (e.ev.dotted) ops += Op.Glyph(0xE1E7, e.x + sp * 1.5f, midY - sp / 2f, fs)
     }
 
-    private fun chordWidth(s: String, size: Float): Float {
+    /**
+     * A tab staff under a part's notes: one line per string (the highest-sounding course on top, as players look down
+     * at the neck), "TAB" at the start, and the fret of each note under its head. Tied-on notes aren't struck again,
+     * so they get no number.
+     */
+    private fun drawTab(ops: MutableList<Op>, part: Songbook.Part, pbars: List<PBar>, bars: List<BarLay>, b0: Int, b1: Int,
+                        x0: Float, x1: Float, top: Float, sp: Float, nBars: Int) {
+        val tu = part.tuning ?: return; val tab = part.tab ?: return
+        val n = tu.strings.size
+        val gap = sp * TAB_LINE
+        fun lineY(string: Int) = top + (n - 1 - string) * gap
+        val lw = sp * 0.11f
+        for (s in 0 until n) ops += Op.Line(x0, lineY(s), x1, lineY(s), lw)
+        val bot = top + (n - 1) * gap
+        // "TAB" down the start
+        val ts = (n - 1) * gap / 3.4f
+        val tx = x0 + sp * 1.6f
+        ops += Op.Rect(tx - ts * 0.5f, top + gap * 0.3f, ts, (n - 1) * gap - gap * 0.6f, 1f, 0f)
+        for ((k, ch) in "TAB".withIndex()) ops += Op.Text(ch.toString(), tx, top + (n - 1) * gap * (k + 0.75f) / 3.1f + ts * 0.28f, ts, true, 1)
+        // bar lines
+        ops += Op.Line(x0, top, x0, bot, sp * 0.16f)
+        for (b in b0 until b1) {
+            val end = if (b + 1 < b1) bars[b + 1].x else x1
+            if (b == nBars - 1) {
+                ops += Op.Line(end - sp * 1.0f, top, end - sp * 1.0f, bot, sp * 0.16f)
+                ops += Op.Line(end - sp * 0.25f, top, end - sp * 0.25f, bot, sp * 0.5f)
+            } else ops += Op.Line(end, top, end, bot, sp * 0.16f)
+        }
+        // frets, each on a white patch so the line doesn't run through it
+        val size = gap * 0.95f
+        for (b in b0 until b1) {
+            val evs = pbars[b].events
+            val tb = tab.getOrNull(b) ?: continue
+            for ((i, e) in evs.withIndex()) {
+                val ps = tb.getOrNull(i) ?: continue
+                val cx = e.x + sp * 0.59f
+                for (p in ps) {
+                    val t = p.fret.toString()
+                    val w = measure(t, size, false)
+                    val y = lineY(p.string)
+                    ops += Op.Rect(cx - w / 2f - sp * 0.15f, y - size * 0.42f, w + sp * 0.3f, size * 0.84f, 1f, 0f)
+                    ops += Op.Text(t, cx, y + size * 0.36f, size, false, 1)
+                }
+            }
+        }
+    }
+
+    /**
+     * A chord chart: the song's bars four to a line, each a box with the chords that start in it (where in the bar
+     * they come: first half or second, or on their beat), and the one-bar repeat sign where the chord carries on.
+     */
+    private fun chart(ops0: ArrayList<Op>, doc: Songbook.Doc, left: Float, right: Float, y0: Float, pages: MutableList<Page>, setOps: (ArrayList<Op>) -> Unit) {
+        var ops = ops0
+        var y = y0 + 6f
+        val perLine = 4
+        val bw = (right - left) / perLine
+        val bh = 42f
+        val size = 15f
+        val nBars = doc.chartBars
+        var b = 0
+        while (b < nBars) {
+            if (y + bh > pageH - bottom) { pages += Page(pageW, pageH, ops); ops = ArrayList(); setOps(ops); y = top }
+            for (k in 0 until perLine) {
+                if (b + k >= nBars) break
+                val bx = left + k * bw
+                val bar = b + k
+                ops += Op.Line(bx, y, bx, y + bh, 0.9f)
+                val marks = doc.chords.filter { it.step / Notation.BAR_STEPS == bar }
+                if (marks.isEmpty()) ops += Op.Glyph(0xE500, bx + bw / 2f - 6f, y + bh / 2f + 1f, 26f)
+                else for (m in marks) {
+                    val pos = m.step % Notation.BAR_STEPS
+                    val cx = bx + 8f + (bw - 16f) * pos / Notation.BAR_STEPS
+                    val sz = if (marks.size > 2) size * 0.8f else size
+                    chordSymbol(ops, m.chord.symbol(doc.names), cx, y + bh / 2f + sz * 0.36f, sz)
+                }
+                ops += Op.Text("${bar + 1}", bx + 3f, y + 8f, 6.5f, false, 0)
+            }
+            val lineEnd = left + minOf(perLine, nBars - b) * bw
+            val last = b + perLine >= nBars
+            if (last) {
+                ops += Op.Line(lineEnd - 4f, y, lineEnd - 4f, y + bh, 0.9f)
+                ops += Op.Line(lineEnd - 1f, y, lineEnd - 1f, y + bh, 2.6f)
+            } else ops += Op.Line(lineEnd, y, lineEnd, y + bh, 0.9f)
+            y += bh + 14f
+            b += perLine
+        }
+        setOps(ops)
+    }
+
+    internal fun chordWidth(s: String, size: Float): Float {
         var w = 0f
         for (part in s.split('♭', '♯')) w += measure(part, size, true)
         return w + s.count { it == '♭' || it == '♯' } * size * 0.36f
     }
 
     /** A chord symbol: letters in bold sans, ♯ and ♭ from the music font. */
-    private fun chordSymbol(ops: MutableList<Op>, s: String, x: Float, y: Float, size: Float) {
+    internal fun chordSymbol(ops: MutableList<Op>, s: String, x: Float, y: Float, size: Float) {
         var cx = x
         val sb = StringBuilder()
         fun flushText() {
@@ -464,6 +580,9 @@ class Engraver(
         /** Treble-clef staff steps of the sharps (F C G D A E B) and flats (B E A D G C F). */
         val SHARP_STEPS = intArrayOf(38, 35, 39, 36, 33, 37, 34)
         val FLAT_STEPS = intArrayOf(34, 37, 33, 36, 32, 35, 31)
+
+        /** Tab line spacing, in staff spaces. */
+        const val TAB_LINE = 1.45f
 
         val LETTER = Pair(612f, 792f)
         val A4 = Pair(595f, 842f)

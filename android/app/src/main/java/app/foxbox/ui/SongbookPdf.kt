@@ -65,6 +65,20 @@ object SongbookPdf {
                 path.quadTo(m, o.y + d * (o.h - o.t), o.x1, o.y)
                 path.close(); c.drawPath(path, fill)
             }
+            is Engraver.Op.Rect -> {
+                if (o.fill >= 0f) {
+                    val g = (o.fill.coerceIn(0f, 1f) * 255).toInt()
+                    fill.color = Color.rgb(g, g, g); c.drawRect(o.x, o.y, o.x + o.w, o.y + o.h, fill); fill.color = Color.BLACK
+                }
+                if (o.stroke > 0f) { stroke.strokeWidth = o.stroke; c.drawRect(o.x, o.y, o.x + o.w, o.y + o.h, stroke) }
+            }
+            is Engraver.Op.Circle -> {
+                if (o.filled) c.drawCircle(o.x, o.y, o.r, fill)
+                else {
+                    fill.color = Color.WHITE; c.drawCircle(o.x, o.y, o.r, fill); fill.color = Color.BLACK
+                    stroke.strokeWidth = o.w; c.drawCircle(o.x, o.y, o.r, stroke)
+                }
+            }
         }
     }
 }

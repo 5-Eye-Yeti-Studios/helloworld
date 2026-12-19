@@ -311,6 +311,18 @@ allocates no memory, so garbage collection can't cause dropouts.
   melody), **Sheet music** (every chosen instrument on its own staff, together, chord symbols on top) or
   **Separate parts** (each instrument on its own pages, to hand to each player).
 * **Instruments:** tick the melodic instruments to include (the Songbook prints melodic parts; drums and Pickup pads are left out).
+* **Tab:** each chosen part as **guitar, bass, ukulele or mandolin** tab, the notes on a staff above (guitar and bass
+  in their octave-down clefs). Any part can go to tab, even one played on a synth or sung: it's moved by octaves to
+  where it sits best on the instrument, and **Octave** moves it further up or down. A string and fret is chosen for
+  every note over the whole part, staying in one hand position where it can and using open strings. **Tuning:**
+  standard or an alternate one (guitar: Drop D, half-step down, D standard, Drop C, DADGAD, Open G, D, E and C;
+  bass: Drop D, half-step down, 5-string; ukulele: low G, baritone, D tuning; mandolin: GDGD), or your own (type
+  the open strings' note names); a tuning other than standard is printed under the title.
+* **Chord chart:** the song's bars four to a line with the chords in each (a repeat sign where a chord carries on),
+  under **diagrams** of every chord used.
+* **Chord diagrams** can top any of the others too, for **guitar, ukulele, mandolin** (fingering grids worked out
+  for the chosen tuning: muted and open strings, barres, the starting fret up the neck) or **piano** (the chord's
+  keys shaded on a keyboard, named underneath).
 
 The notes are tidied to sixteenths and written the way people read them: key signature from the song's key, notes
 spelled as the app names them, accidentals only where the bar needs them, beams within each beat, dots and ties
