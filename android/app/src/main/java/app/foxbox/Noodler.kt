@@ -33,7 +33,7 @@ import kotlin.math.sqrt
  *    becomes a clip. It changes the project's settings, so it asks first.
  */
 object Noodler {
-    enum class Mode(val label: String) { CAPTURE("Capture to a clip"), LIVE("Live: play a block by voice"), FORGE("Noodle Forge (set tempo & scale)") }
+    enum class Mode(val label: String) { CAPTURE("Capture to a clip"), LIVE("Live: play a block by voice"), FORGE("Noodle Forge (set tempo & scale)"), CHORDS("Chords: strum or play your chords") }
 
     private val main = Handler(Looper.getMainLooper())
     private lateinit var prefs: android.content.SharedPreferences
@@ -183,6 +183,7 @@ object Noodler {
             Mode.CAPTURE -> Studio.message("Noodler is listening: sing or play your idea, one note at a time. Tap NOODLE again to finish.")
             Mode.LIVE -> Studio.message("Noodler live: ${target.title} follows your voice. Tap NOODLE to stop.")
             Mode.FORGE -> {}
+            Mode.CHORDS -> Studio.message("Noodler is listening for chords: strum or play through them, a bar or two each. Tap NOODLE again to finish.")
         }
         thread = Thread({ listen() }, "Noodler").apply { start() }
         changed()
@@ -211,8 +212,8 @@ object Noodler {
         working = true; workProgress = 0f
         changed()
         Thread({
-            try { if (runMode == Mode.CAPTURE) finishCapture() else finishForge() }
-            catch (e: Exception) { main.post { if (runMode == Mode.CAPTURE) onCaptured?.invoke(null, "Something went wrong working out the notes. Try again.") else onForged?.invoke(null, "Something went wrong working out the notes. Try again.") } }
+            try { when (runMode) { Mode.CAPTURE -> finishCapture(); Mode.CHORDS -> finishChords(); else -> finishForge() } }
+            catch (e: Exception) { main.post { if (runMode == Mode.CAPTURE || runMode == Mode.CHORDS) onCaptured?.invoke(null, "Something went wrong working out the notes. Try again.") else onForged?.invoke(null, "Something went wrong working out the notes. Try again.") } }
             finally { working = false; changed() }
         }, "Noodler listen-back").start()
     }
@@ -399,6 +400,50 @@ object Noodler {
                 Thread { app.foxbox.lyrics.Takes.save(clip.id, SR / 2, tick0, msPerTick, pcm, n) }.start()
             }
             onCaptured?.invoke(clip, if (clip != null) "Caught ${cn.size} notes. They're in the clip \"${clip.name}\" on ${target.title}.$tuned" else "Caught ${cn.size} notes, but ${target.title} has no room for another clip. Delete one and try again.")
+        }
+    }
+
+    /** The chords heard in the last Chords take (for "make them the chord palette"). */
+    var lastChords: List<app.foxbox.audio.ChordListener.Heard> = emptyList(); private set
+
+    /**
+     * Chords from playing: the whole take is heard for chords (tuning, chroma, chord templates, a Viterbi path), and
+     * they become a clip of chords on the target block, each starting on the beat nearest where it was played.
+     */
+    private fun finishChords() {
+        val n = takeN
+        if (n < (SR / 2)) { main.post { onCaptured?.invoke(null, "That was too short to hear any chords. Play each chord for a bar or so.") }; return }
+        val pcm = take.copyOf(n)
+        val r = app.foxbox.audio.ChordListener.listen(pcm, SR / 2) { f -> workProgress = f }
+        val heard = r.chords
+        lastChords = heard
+        if (heard.isEmpty()) { val why = nothingHeard(); main.post { onCaptured?.invoke(null, "Didn't hear any chords. $why".replace("one note at a time, held steady, without chords or lots of noise", "chords clearly, without lots of noise")) }; return }
+        val bpm = Studio.project.bpm.toDouble()
+        val msPerTick = 60000.0 / bpm / Ticks.PPQ
+        val first = heard.first().startMs
+        val grid = if (quantize == 0) Ticks.STEP else Ticks.PPQ
+        val notes = ArrayList<Clip.Note>()
+        val starts = heard.map { h -> Math.round((h.startMs - first) / msPerTick / grid).toInt() * grid }
+        for ((i, h) in heard.withIndex()) {
+            val a = starts[i]
+            val b = if (i + 1 < heard.size) starts[i + 1] else Math.round((h.endMs - first) / msPerTick / grid).toInt() * grid
+            if (b <= a) continue
+            // a plain voicing to hear it by: the bass low, the chord around middle C
+            val bass = 36 + Math.floorMod(h.bass - 36, 12) + (if (Math.floorMod(h.bass, 12) < 4) 12 else 0)
+            notes += Clip.Note(a, b - a, bass + 12 * octave, 0.65f)
+            val top = 55 + Math.floorMod(h.root - 55, 12)
+            for (iv in app.foxbox.score.ChordNames.TYPES[h.type].iv) notes += Clip.Note(a, b - a, (top + iv + 12 * octave).coerceIn(0, 127), 0.6f)
+        }
+        val end = notes.maxOfOrNull { it.tick + it.dur } ?: Ticks.BAR
+        val len = ((end + Ticks.BAR - 1) / Ticks.BAR).coerceAtLeast(1) * Ticks.BAR
+        val names = app.foxbox.seq.NoteNames.compute(Studio.project.root, Theory.SCALES[Studio.project.scale.coerceIn(0, Theory.SCALES.size - 1)], Studio.project.palette, Studio.project.seventh)
+        val list = heard.map { it.named.symbol(names) }
+        val shown = (if (list.size > 16) list.take(16) + "…" else list).joinToString(" ")
+        val tuned = when { r.centsOff <= -8 -> " Your instrument was about ${-r.centsOff} cents flat; that's allowed for."; r.centsOff >= 8 -> " Your instrument was about ${r.centsOff} cents sharp; that's allowed for."; else -> "" }
+        main.post {
+            val clip = Studio.addNoodleClip(target, notes, len)
+            onCaptured?.invoke(clip, if (clip != null) "Heard ${heard.size} chords: $shown. They're in the clip \"${clip.name}\" on ${target.title}, ready for the Songbook's chord chart or tab.$tuned"
+                else "Heard ${heard.size} chords ($shown), but ${target.title} has no room for another clip. Delete one and try again.")
         }
     }
 

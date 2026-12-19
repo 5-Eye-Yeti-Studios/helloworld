@@ -246,5 +246,24 @@ class ChordTheoryTest {
             for ((i, s) in p.slots.withIndex()) check(Chords.build(s, root, 48, home, sev), root, "${p.name} in ${Chords.keyName(root, home)} ${home.name} slot ${i + 1}")
         println("checked $n chords")
     }
-}
 
+    /** Chords heard from playing land on the right palette slots: in key where they fit, else borrowed. */
+    @Test
+    fun heardChordsToSlots() {
+        val major = Theory.SCALES[0]
+        fun check(root: Int, iv: IntArray, deg: Int) {
+            val s = Chords.slotFor(0, major, root, iv) ?: return fail("no slot for $root ${iv.toList()}")
+            assertEquals(deg, s.degree)
+            val b = Chords.build(s, 0, 48, major)
+            assertEquals(iv.map { Math.floorMod(root + it, 12) }.toSet(), b.notes.map { Math.floorMod(it, 12) }.toSet())
+        }
+        check(9, intArrayOf(0, 3, 7), 5)          // Am in C: vi, in key
+        val am = Chords.slotFor(0, major, 9, intArrayOf(0, 3, 7))!!
+        assertEquals(null, am.source); assertEquals("triad", am.type)
+        check(7, intArrayOf(0, 4, 7, 10), 4)      // G7: V7
+        check(10, intArrayOf(0, 4, 7), 6)         // Bb in C: bVII, borrowed
+        check(5, intArrayOf(0, 3, 7), 3)          // Fm in C: iv, borrowed
+        check(2, intArrayOf(0, 4, 7, 10), 1)      // D7 in C: II7
+        check(0, intArrayOf(0, 5, 7), 0)          // Csus4
+    }
+}

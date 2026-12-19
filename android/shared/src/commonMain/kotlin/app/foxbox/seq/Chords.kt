@@ -111,6 +111,29 @@ object Chords {
         }
     }
 
+    /**
+     * The palette slot that plays the chord [chordRoot] + [intervals] (semitones from its root) in the key of [root]
+     * [home]: in the home scale where it fits (so it follows key changes), else borrowed from a parallel scale,
+     * else as a colour chord on the nearest degree. Null if its root isn't on any degree of any parallel scale.
+     */
+    fun slotFor(root: Int, home: Theory.Scale, chordRoot: Int, intervals: IntArray): Slot? {
+        val want = intervals.map { Math.floorMod(it, 12) }.toSet()
+        val par = parent(home)
+        val sources = listOf(par) + SOURCES.filter { it.name != par.name }
+        for (src in sources) for (d in 0 until 7) {
+            if (Math.floorMod(root + src.steps[d] - chordRoot, 12) != 0) continue
+            val srcName = if (src === par) null else src.name
+            for (t in IN_KEY) {
+                val st = t.steps ?: continue
+                if (t.id == "pow" || t.id == "quartal") continue
+                val got = st.map { Math.floorMod(src.steps[Math.floorMod(d + it, 7)] + 12 * Math.floorDiv(d + it, 7) - src.steps[d], 12) }.toSet()
+                if (got == want) return Slot(d, srcName, t.id)
+            }
+            for (t in COLOUR) if (t.semis!!.map { Math.floorMod(it, 12) }.toSet() == want) return Slot(d, srcName, t.id)
+        }
+        return null
+    }
+
     // ---------------------------------------------------------------- building
 
     /**

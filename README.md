@@ -328,6 +328,12 @@ allocates no memory, so garbage collection can't cause dropouts.
   you). Kept with the song (per instrument) or the clip. For a clip Noodler caught from singing, **Hear…** listens
   to the take with whisper.cpp on the phone (a one-time voice model download, English, 60 or 190 MB, checked by
   SHA-256; 64-bit phones) and fills in the words, laid onto the notes they were sung on, ready to correct.
+* **Chords from playing:** set the Noodler (hold NOODLE) to **Chords**, then strum or play through your chords,
+  a bar or two each. It measures how your instrument is tuned (detuned guitars are fine), hears the chords, and
+  makes a chord clip on the beat, ready for a chord chart or tab here. **To palette** puts them on the chord
+  palette (in key where they fit, borrowed where not). Measured on strummed guitar and piano in every key, in
+  tune and up to half a semitone out: about 85–93% of the time on the right chord root and major/minor for guitar,
+  98% for piano.
 * **MusicXML:** the same choices as a `.musicxml` file instead of a PDF, to open and edit in MuseScore, Sibelius,
   Finale or Dorico: every part, chord symbols, lyrics, and tab as a second staff with its tuning.
 

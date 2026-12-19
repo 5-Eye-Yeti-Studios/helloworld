@@ -655,7 +655,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
 
     private fun noodlerPressed() {
         if (Noodler.active) {
-            val capture = Noodler.mode == Noodler.Mode.CAPTURE
+            val capture = Noodler.mode == Noodler.Mode.CAPTURE || Noodler.mode == Noodler.Mode.CHORDS
             Noodler.stop()
             if (capture) noodlerWorking()
             return
@@ -688,7 +688,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
             box.removeAllViews()
             fun row(text: String, color: Int, then: () -> Unit) = box.addView(app.foxbox.ui.Btn(this, text, color).apply { onClick = then }, android.widget.LinearLayout.LayoutParams(-1, Px.dp(42)).apply { bottomMargin = Px.dp(4) })
             row("Mode: ${Noodler.mode.label}", app.foxbox.ui.Snes.PURPLE) {
-                val modes = listOf(Noodler.Mode.CAPTURE, Noodler.Mode.LIVE)
+                val modes = listOf(Noodler.Mode.CAPTURE, Noodler.Mode.CHORDS, Noodler.Mode.LIVE)
                 choose("Noodler mode", modes.map { it.label }, modes.indexOf(Noodler.mode)) { i -> Noodler.mode = modes[i]; rebuild() }
             }
             row("⚒ Set up this song with Noodle Forge", app.foxbox.ui.Pal.ROSE) { d.dismiss(); forgeSong() }
@@ -753,8 +753,29 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         workingDialog?.dismiss(); workingDialog = null
         val d = SnesDialog(this, if (clip != null) "Noodler caught your idea" else "Noodler", wide = 0.7f).message(msg)
         if (clip != null && clip.notes.isNotEmpty()) d.key("▶ Play it", app.foxbox.ui.Snes.YELLOW, close = false) { playIdea(clip) }
+        if (clip != null && Noodler.mode == Noodler.Mode.CHORDS && Noodler.lastChords.isNotEmpty()) d.key("To palette", app.foxbox.ui.Snes.PURPLE) { chordsToPalette() }
         d.onDismiss { stopAudition() }
         d.key("OK", app.foxbox.ui.Snes.GREEN, then = null).show()
+    }
+
+    /** The chords Noodler heard become the chord palette (the first seven different ones, in the order played). */
+    private fun chordsToPalette() {
+        val p = Studio.project
+        val seen = LinkedHashMap<String, app.foxbox.seq.Chords.Slot>()
+        var missed = 0
+        for (h in Noodler.lastChords) {
+            val key = "${h.root}:${h.type}"
+            if (key in seen) continue
+            val slot = app.foxbox.seq.Chords.slotFor(p.root, Studio.scale, h.root, app.foxbox.score.ChordNames.TYPES[h.type].iv)
+            if (slot == null) { missed++; continue }
+            if (seen.size < 7) seen[key] = slot else missed++
+        }
+        if (seen.isEmpty()) { Studio.message("Those chords don't sit on the key's degrees: change the key to suit them, then try again"); return }
+        val pal = p.palette.copy("Heard chords")
+        seen.values.forEachIndexed { i, sl -> pal.slots[i] = sl }
+        p.palette = pal
+        Studio.respell(); Studio.save(); Studio.changed()
+        Studio.message("The chord palette now has the ${seen.size} chords you played" + (if (missed > 0) " ($missed more didn't fit)" else "") + ". Save it in the palette editor to keep it.")
     }
 
     private val auditionHandler = android.os.Handler(android.os.Looper.getMainLooper())
