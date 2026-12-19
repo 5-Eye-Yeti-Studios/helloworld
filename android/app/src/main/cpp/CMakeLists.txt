@@ -11,7 +11,9 @@ target_link_options(foxbox_audio PRIVATE "-Wl,-z,max-page-size=16384")
 # ---- Lyrics: whisper.cpp (MIT, the ggml authors), CPU only, for hearing the words in a sung take.
 # The one copy of its source in the repo is 5IY Pocket's (pocket/src/main/cpp/whisper.cpp, with its LICENSE).
 # 64-bit phones only: 32-bit ones are too slow and too short of memory for it.
-if(NOT ANDROID_ABI OR ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
+# Only 5 Eye Yeti turns it on (-DFOXBOX_WHISPER=ON); Little Eye Yeti, which shares this file, leaves it out.
+option(FOXBOX_WHISPER "Build whisper.cpp for the Songbook" OFF)
+if(FOXBOX_WHISPER AND (NOT ANDROID_ABI OR ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64"))
     set(WHISPER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../pocket/src/main/cpp/whisper.cpp)
     set(CMAKE_CXX_STANDARD 17)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
