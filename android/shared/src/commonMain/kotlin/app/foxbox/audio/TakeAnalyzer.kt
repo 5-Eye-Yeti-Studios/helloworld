@@ -10,6 +10,8 @@ import kotlin.math.sqrt
  * Gives the pitch track for [NoteSegmenter].
  */
 object TakeAnalyzer {
+    /** Samples in the loudness window (20 ms at 24 kHz). */
+    private const val LOUD = 480
     class Track(val t: DoubleArray, val m: FloatArray, val db: FloatArray, val n: Int)
 
     /**
@@ -25,10 +27,13 @@ object TakeAnalyzer {
         // loudness first, to find the take's background level
         for (f in 0 until frames) {
             val o = f * hop
-            var e = 0f; for (i in o until o + win) e += audio[i] * audio[i]
-            val rms = sqrt(e / win)
+            // loudness over a short window at the frame's centre: a quick gap between syllables or a fresh
+            // pluck shows clearly (over the whole pitch window it would smear away)
+            val c0 = o + win / 2 - LOUD / 2
+            var e = 0f; for (i in c0 until c0 + LOUD) e += audio[i] * audio[i]
+            val rms = sqrt(e / LOUD)
             db[f] = if (rms > 1e-6f) 20f * log10(rms) else -120f
-            t[f] = startMs + (o + win) * 1000.0 / rate
+            t[f] = startMs + (o + win / 2) * 1000.0 / rate
         }
         val sorted = db.copyOf(); sorted.sort()
         // the background: the quietest moments. A sound must stand well clear of it, but never so far

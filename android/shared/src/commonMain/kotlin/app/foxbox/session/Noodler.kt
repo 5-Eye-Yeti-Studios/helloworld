@@ -174,7 +174,8 @@ class Noodler(private val s: Session) {
                 n = if (mode == Mode.FORGE || !snap) m.roundToInt() else PitchTrack.nearestInScale(m, s.scaleMask)
             }
         }
-        if (fN < MAXF) { fT[fN] = now; fM[fN] = raw; fDb[fN] = db; fN++ }
+        // stamped at the middle of the ~43 ms it looked at, where the sound it heard actually was
+            if (fN < MAXF) { fT[fN] = now - 1024 * 1000.0 / SR; fM[fN] = raw; fDb[fN] = db; fN++ }
         if (n >= 0 && n == cand) candFrames++ else { cand = n; candFrames = if (n >= 0) 1 else 0 }
         if (n >= 0) silentFrames = 0 else silentFrames++
         if (candFrames >= settleLooks && cand != cur) {

@@ -58,7 +58,7 @@ object NoteSegmenter {
         var cand = -1; var candStart = 0; var candN = 0
         var away = -1; var awayStart = 0; var awayN = 0
         var gap = 0
-        var peak = -120f; var dipped = false
+        var peak = -120f; var dipped = false; var lastSplit = -100
         val settle = (settleMs / 10.0).toInt().coerceAtLeast(2)   // looks on one note before it counts
         val leave = settle + 1                                      // looks clearly elsewhere before moving
         for (i in 0 until n) {
@@ -80,7 +80,11 @@ object NoteSegmenter {
             // a dip in loudness and back: a new syllable or pluck on the same pitch
             if (db[i] > peak) peak = db[i]
             if (db[i] < peak - 10f) dipped = true
-            if (dipped && db[i] > peak - 4f && i - cu.s > settle) {
+            // or a sharp new attack without much of a dip first (a string struck again, a sung consonant)
+            var lo = db[i]; for (j in maxOf(0, i - 6) until i) if (db[j] < lo) lo = db[j]
+            val attack = (db[i] - lo >= 9f || (i >= 2 && db[i] - db[i - 2] >= 4.5f)) && i - cu.s > settle + 4 && i - lastSplit > 10
+            if ((dipped && db[i] > peak - 4f && i - cu.s > settle) || attack) {
+                lastSplit = i
                 cu.e = i - 1; segs += cu; cur = Seg(cu.note, i, i, true); peak = db[i]; dipped = false; away = -1; awayN = 0
                 continue
             }
