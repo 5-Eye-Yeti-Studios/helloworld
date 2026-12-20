@@ -570,7 +570,7 @@ class SketchEditor(private val a: Activity, private val sketch: Notes.Sketch, pr
             val bytes = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
             val uri = runCatching { app.foxbox.kit.Export.save("Sketches", "Sketch ${sketch.id}.png", "image/png", bytes) }.getOrNull()
             a.runOnUiThread {
-                if (uri == null) return@runOnUiThread toast("Couldn't save the picture")
+                if (uri == null) { if (!app.foxbox.kit.Export.wasCancelled()) toast("Couldn't save the picture"); return@runOnUiThread }
                 a.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                     type = "image/png"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }, "Saved. Share the sketch?"))

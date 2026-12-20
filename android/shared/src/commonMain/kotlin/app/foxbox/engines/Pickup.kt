@@ -146,6 +146,13 @@ class Pickup : Engine("pickup", "Pickup") {
         super.mirror(src)
         if (src is Pickup && samples !== src.samples) { samples = src.samples; kitId = src.kitId }
     }
+    /** Pad [i]'s sound as shaped (start, reverse), for saving to a file. */
+    fun shapedPad(i: Int): FloatArray {
+        val d = samples[i]
+        val out = d.copyOfRange((pads[i].start.value * d.size).toInt().coerceIn(0, d.size), d.size)
+        if (pads[i].reverse.on) out.reverse()
+        return out
+    }
     fun resetKit() { samples = kit(kitId).copyOf(); val n = kitNames(kitId); for (i in 0 until PADS) names[i] = n[i] }
 
     private inner class V {

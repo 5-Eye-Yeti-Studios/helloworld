@@ -206,10 +206,11 @@ object ProjectStore {
     private lateinit var app: Context
 
     /** Where exported audio, MIDI and presets go. */
-    enum class Location(val label: String) { MUSIC("Music/5IY"), DOWNLOADS("Downloads/5IY"), DOCUMENTS("Documents/5IY"), FOLDER("A folder you choose") }
+    /** Where the 5iY folder lives (Music can't hold sheet music or drawings, so it isn't offered; old settings move to Documents). */
+    enum class Location(val label: String) { DOCUMENTS("Documents/5iY"), DOWNLOADS("Download/5iY"), FOLDER("A folder you choose") }
     private val prefs get() = app.getSharedPreferences("files", Context.MODE_PRIVATE)
     var location: Location
-        get() = runCatching { Location.valueOf(prefs.getString("loc", "MUSIC")!!) }.getOrDefault(Location.MUSIC)
+        get() = runCatching { Location.valueOf(prefs.getString("loc", "DOCUMENTS")!!) }.getOrDefault(Location.DOCUMENTS)
         set(v) = prefs.edit().putString("loc", v.name).apply()
     var folderUri: Uri?
         get() = prefs.getString("tree", null)?.let { Uri.parse(it) }
@@ -258,18 +259,17 @@ object ProjectStore {
 
     // ------------------------------------------------------------------ files
 
+    // Recordings, takes, clips and samples stay inside the app: nothing is copied out until the person saves it
+    // (see Library). Their files here are keyed by id, so renaming a song never breaks them.
+
     fun saveSample(p: Project, file: String, data: FloatArray) {
-        val f = File(p.samplesDir, "$file.wav")
-        AudioFiles.writeWav(f, data)
-        export(p, "Audio", "$file-sample-${stamp()}.wav", "audio/x-wav", f.readBytes())
+        AudioFiles.writeWav(File(p.samplesDir, "$file.wav"), data)
     }
 
     fun saveTake(p: Project, c: AudioClip) {
-        val f = File(p.takesDir, "${c.id}.wav")
-        AudioFiles.writeWav(f, c.data)
+        AudioFiles.writeWav(File(p.takesDir, "${c.id}.wav"), c.data)
         // a stereo take keeps its right side next to it
         c.dataR?.let { AudioFiles.writeWav(File(p.takesDir, "${c.id}_R.wav"), it) }
-        export(p, "Audio", safe("${c.name}.wav"), "audio/x-wav", f.readBytes())
     }
     /** Remove take files no take in the project refers to (deleted takes kept for Undo until now). */
     fun pruneTakes(p: Project) = runCatching {
@@ -279,46 +279,38 @@ object ProjectStore {
 
     fun deleteTake(p: Project, c: AudioClip) { File(p.takesDir, "${c.id}.wav").delete(); File(p.takesDir, "${c.id}_R.wav").delete() }
 
-    /** Write a clip's MIDI file into the project and to the export location. */
-    fun saveClipMidi(p: Project, clip: Clip) = runCatching {
-        val bytes = clip.toMidiFile(p.bpm, channel = Audio.engines.indexOfFirst { it.id == clip.engine }.coerceAtLeast(0))
-        val name = safe("${clip.name}.mid")
-        File(p.midiDir.apply { mkdirs() }, name).writeBytes(bytes)
-        export(p, "MIDI", name, "audio/midi", bytes)
-    }.isSuccess
+    /** A clip as a standard MIDI file. */
+    fun clipMidi(p: Project, clip: Clip): ByteArray =
+        clip.toMidiFile(p.bpm, channel = Audio.engines.indexOfFirst { it.id == clip.engine }.coerceAtLeast(0))
+
+    /** Kept for older call sites: clips are no longer written out by themselves (Save MIDI file… does that). */
+    @Suppress("UNUSED_PARAMETER") fun saveClipMidi(p: Project, clip: Clip) = true
 
     fun newTapeFile(p: Project) = File(p.audioDir.apply { mkdirs() }, "foxbox-${stamp()}.wav")
-    fun exportTape(p: Project, f: File) = export(p, "Audio", f.name, "audio/x-wav", f.readBytes())
 
-    /** Save a file to the chosen export location. Returns a content Uri for sharing when possible. */
-    fun export(p: Project?, kind: String, name: String, mime: String, bytes: ByteArray): Uri? = runCatching {
-        val sub = if (p != null) "5IY/${safe(p.name)}/$kind" else "5IY/$kind"
-        when (location) {
-            Location.FOLDER -> {
-                val tree = folderUri ?: return@runCatching null
-                val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-                val doc = DocumentsContract.createDocument(app.contentResolver, parent, mime, (if (p != null) safe(p.name) + " - " else "") + name) ?: return@runCatching null
-                app.contentResolver.openOutputStream(doc)?.use { it.write(bytes) }
-                doc
-            }
-            else -> {
-                val (collection, dirName) = when (location) {
-                    Location.DOWNLOADS -> MediaStore.Downloads.EXTERNAL_CONTENT_URI to Environment.DIRECTORY_DOWNLOADS
-                    Location.DOCUMENTS -> MediaStore.Files.getContentUri("external") to Environment.DIRECTORY_DOCUMENTS
-                    else -> (if (mime.startsWith("audio")) MediaStore.Audio.Media.EXTERNAL_CONTENT_URI else MediaStore.Downloads.EXTERNAL_CONTENT_URI) to
-                        (if (mime.startsWith("audio")) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_DOWNLOADS)
-                }
-                val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "$dirName/$sub")
-                }
-                val uri = app.contentResolver.insert(collection, values) ?: return@runCatching null
-                app.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                uri
-            }
+    /**
+     * Save a file the person asked for (presets, banks, sounds, and the notebook's, drawing board's and radio's files)
+     * into its 5iY folder, after offering a name. From a background thread. Returns a content Uri for sharing.
+     */
+    fun export(p: Project?, kind: String, name: String, mime: String, bytes: ByteArray): Uri? {
+        val (folder, what) = when (kind) {
+            "Presets" -> Library.Folder.PRESETS to (if (name.endsWith(".foxpresets")) "Presets" else "Preset")
+            "Banks" -> Library.Folder.PRESETS to "Pickup bank"
+            "Hollows Sounds" -> Library.Folder.PRESETS to "Hollows sound"
+            "Sketches" -> Library.Folder.DRAWINGS to "Sketch"
+            "Drawings" -> Library.Folder.DRAWINGS to "Drawing"
+            "Notebooks" -> Library.Folder.NOTES to "Notes"
+            "Radio" -> Library.Folder.SAMPLES_USER to "Radio"
+            "MIDI" -> Library.Folder.MIDI to "MIDI"
+            else -> Library.Folder.SAMPLES_USER to kind
         }
-    }.getOrNull()
+        val ext = name.substringAfterLast('.', "bin")
+        // what it came from, without the ids and timestamps older names carried
+        val from = name.substringBeforeLast('.').replace(Regex("\\s*\\d{6,}$"), "").let { b ->
+            if (kind == "Sketches" || b.isBlank() || b.equals(what, true)) null else b
+        }
+        return Library.save("Save ${what.lowercase()}", folder, Library.name(what, p?.name, from), ext, mime, p) { bytes }
+    }
 
     fun safe(s: String) = s.replace(Regex("[^A-Za-z0-9 ._-]"), "_").trim().ifEmpty { "5IY" }
     fun stamp(): String = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())

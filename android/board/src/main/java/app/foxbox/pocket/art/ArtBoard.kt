@@ -1534,7 +1534,7 @@ class ArtBoard(private val a: Activity, val doc: ArtDoc, private val host: Host)
     private fun save(f: File, name: String, mime: String): String {
         val uri = app.foxbox.kit.Export.saveFile("Drawings", name, mime, f)
         f.delete()
-        return if (uri != null) "Saved to ${app.foxbox.kit.Export.root}/Drawings" else "Couldn't save $name"
+        return if (uri != null) "Saved to " + app.foxbox.kit.Export.whereFor("Drawings") else if (app.foxbox.kit.Export.wasCancelled()) "Not saved" else "Couldn't save $name"
     }
 
     // =====================================================================================

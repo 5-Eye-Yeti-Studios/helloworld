@@ -50,6 +50,14 @@ abstract class SampleEngine(id: String, title: String, attack: Float, release: F
     @Volatile var sampleName = "Built-in"; private set
     fun setSample(data: FloatArray, name: String) { sample = if (data.size > 64) data else FloatArray(64); sampleName = name }
     fun resetSample() { sample = defaultSample(); sampleName = "Built-in" }
+    /** The sample as it's shaped here (start, end, reverse), for saving to a file. */
+    fun shapedSample(): FloatArray {
+        val d = sample
+        val a = (start.value * d.size).toInt().coerceIn(0, d.size); val b = (end.value * d.size).toInt().coerceIn(a, d.size)
+        val out = d.copyOfRange(a, b)
+        if (reverse.on) out.reverse()
+        return out
+    }
     override fun mirror(src: Engine) {
         super.mirror(src)
         if (src is SampleEngine && sample !== src.sample) { sample = src.sample; sampleName = src.sampleName }

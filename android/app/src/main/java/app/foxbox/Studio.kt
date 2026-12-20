@@ -1,6 +1,7 @@
 package app.foxbox
 
 import app.foxbox.data.Entitlements
+import app.foxbox.data.Library
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -995,8 +996,17 @@ object Studio : Transport.Listener, MidiInput.Sink {
             val tp = tape!!; tape = null
             Thread {
                 val f = tp.stop()
-                ProjectStore.exportTape(project, f)
-                message("Song exported: ${f.name} in ${ProjectStore.location.label}/${project.name}/Audio")
+                val p = project
+                // offer a name first; nothing lands in the 5iY folder unless the person keeps it
+                val uri = runCatching {
+                    Library.save("Save the song", Library.Folder.SONGS, Library.name("Song", p.name, "mixdown"), "wav", "audio/wav", p) { f.readBytes() }
+                }.getOrNull()
+                f.delete()
+                when {
+                    uri != null -> message("Song saved to " + Library.where(Library.Folder.SONGS))
+                    Library.cancelled -> message("Mixdown not kept")
+                    else -> message("Couldn't save the song")
+                }
             }.start()
             changed()
         }
@@ -1180,7 +1190,16 @@ object Studio : Transport.Listener, MidiInput.Sink {
         // The take's file stays until the project is next opened, so Undo can bring it back with its sound.
         project.audioClips.remove(c); dropFromClibbins(c.id)
         save(); changed()
+        // a copy saved to the 5iY folder can go with it, if the person says so
+        val saved = Library.forTake(c.id)
+        if (saved.isNotEmpty()) main.post {
+            askDeleteSaved?.invoke(c.name) { Thread { val (_, missed) = Library.delete(saved); if (missed > 0) message("Couldn't delete the saved copy (saved before a reinstall?)") }.start() }
+        }
     }
+    /** Ask whether to delete a take's saved copy too (set by the activity): (take name, delete it). */
+    var askDeleteSaved: ((String, () -> Unit) -> Unit)? = null
+    /** Save a sound to a file (set by the activity): (instrument id, audio, sound name). */
+    var saveSample: ((String, FloatArray, String) -> Unit)? = null
 
     fun renameClip(c: Clip, name: String) { c.name = name.ifBlank { c.name }; save(); changed() }
 

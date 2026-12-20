@@ -20,6 +20,10 @@ object Export {
     var root = "5IY"
     /** Set by an app that keeps its own save location. */
     var handler: ((kind: String, name: String, mime: String, bytes: ByteArray) -> Uri?)? = null
+    /** True when the last save was cancelled by the person (the app's name box), so no "couldn't save" is shown. */
+    var wasCancelled: () -> Boolean = { false }
+    /** Where a kind of file ends up, for "Saved to …" messages. */
+    var whereFor: (kind: String) -> String = { kind -> "$root/$kind" }
     private var app: Context? = null
     fun init(c: Context) { app = c.applicationContext }
 

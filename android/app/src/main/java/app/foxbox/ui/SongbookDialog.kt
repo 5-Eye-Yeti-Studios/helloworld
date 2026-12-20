@@ -330,15 +330,27 @@ class SongbookDialog(private val a: Activity) {
         val ext = if (xml) "musicxml" else "pdf"
         val mime = if (xml) "application/vnd.recordare.musicxml+xml" else "application/pdf"
         val file = "$name - ${fmt.label}.$ext"
+        // each format has its own Sheet music folder; MusicXML is staff notation
+        val L = app.foxbox.data.Library
+        val folder = if (xml) L.Folder.STAFF else when (fmt) {
+            Songbook.Format.FAKE_BOOK -> L.Folder.FAKE_BOOKS
+            Songbook.Format.TAB -> L.Folder.TABLATURE
+            Songbook.Format.CHORD_CHART -> L.Folder.CHORD_CHARTS
+            else -> L.Folder.STAFF
+        }
+        val scope = if (whole) "whole song" else clipOf(clipId ?: "")?.name
+        val suggested = L.name(if (xml) "MusicXML" else fmt.label, p.name, scope)
         Thread {
             val uri = runCatching {
                 val docs = Songbook.build(name, bpm, p.root, scale, names, inputs, length, fmt, ids.indexOf(mel).coerceAtLeast(0), tabSpec, dg, words)
                 val bytes = if (xml) MusicXml.write(docs).toByteArray(Charsets.UTF_8) else SongbookPdf.render(a, docs)
-                ProjectStore.export(p, "Songbook", ProjectStore.safe(file), mime, bytes)
+                L.save(if (xml) "Save MusicXML" else "Save the Songbook", folder, suggested, ext, mime, p) { bytes }
             }.getOrNull()
+            val cancelled = uri == null && L.cancelled
             a.runOnUiThread {
+                if (cancelled) return@runOnUiThread
                 if (uri == null) return@runOnUiThread Studio.message(if (xml) "Couldn't make the MusicXML file" else "Couldn't make the Songbook PDF")
-                Studio.message("Songbook saved: $file" + if (xml) " (opens in MuseScore, Sibelius, Finale, Dorico…)" else "")
+                Studio.message("Saved to " + L.where(folder) + if (xml) " (opens in MuseScore, Sibelius, Finale, Dorico…)" else "")
                 runCatching {
                     a.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                         type = mime; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_SUBJECT, "$name (${fmt.label})")

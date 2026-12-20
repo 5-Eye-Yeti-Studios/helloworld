@@ -63,8 +63,8 @@ cut & stitch and the game maker (with its script language and file format), and 
      block in front for its **Next clip** length.
    - **audio rec**, which records audio takes (see below)
    - the bar.beat counter, **BPM** and **Click** (the metronome)
-   - **File:** undo/redo, duplicate project, audio save location (Music,
-     Downloads, Documents or any folder you pick), sample packs, blocks &
+   - **File:** undo/redo, duplicate project, where your 5iY folder lives
+     (Documents, Download or any folder you pick), sample packs, blocks &
      add-ons, and preset import (songs are exported from the Master strip)
    - **Audio:** output and input device (USB interfaces, headsets, built-in
      mic), sample rate, bit depth and buffer size (defaults 48 kHz, 24-bit,
@@ -116,7 +116,7 @@ cut & stitch and the game maker (with its script language and file format), and 
    - **Master** strip: a dB meter, the **master fader** (the level of
      everything 5 Eye Yeti plays) and **● Tape**. Exporting a song works like
      mixing down to tape: arm the master, press play, and 5 Eye Yeti records the
-     mix; stopping saves the song to your audio save location. Any Red,
+     mix; stopping offers a name and saves the song to `5iY/Audio/Songs`. Any Red,
      Yellow or Blue track that is armed at the same time is mixed down too:
      its live input goes onto the tape (and its meter), but not out of the
      speakers, so a microphone can't feed back.
@@ -347,17 +347,43 @@ The notes are tidied to sixteenths and written the way people read them: key sig
 spelled as the app names them, accidentals only where the bar needs them, beams within each beat, dots and ties
 across beats and bar lines, rests, treble or bass clef (with 8va/8vb when a part sits very high or low), and chord
 symbols (C, Am7, G/B...) placed only where the harmony changes. Music is set in the Bravura font (SIL OFL).
-Paper is Letter in the Americas, A4 elsewhere. PDFs and MusicXML files go to `Songbook/` beside your other exports.
+Paper is Letter in the Americas, A4 elsewhere. PDFs go to the matching `5iY/Sheet music/` folder; MusicXML goes to `Sheet music/Staff`.
 
 ## Where your files go
 
-Everything is saved as you work. Exports go to the location chosen in
-**File** (default `Music/5IY/<project>/`):
-* `MIDI/`: clips as `.mid`
-* `Audio/`: takes, bounces, samples, at your bit depth
-* `Songbook/`: sheet music PDFs and MusicXML
+Your work is saved inside the app as you go. Recordings, takes, clips and
+samples stay there until you choose to save one as a file, so nothing piles up
+in your storage that you didn't ask for. Every save first offers a name that
+says what it is, which song it came from and the date
+(`Audio take - My Song - Vocal 1 - 2026-12-20 1432`).
 
-Presets are saved under `5IY/Presets`.
+Files go into a `5iY` folder, in Documents by default (**File** → where your
+5iY folder lives: Documents, Download or any folder you pick):
+
+```
+5iY/
+  Audio/
+    Songs/           tape mixdowns
+    Audio takes/     takes you save from the Studio (long-press → Save take)
+    Samples/
+      User/          your own recordings (the radio too); "Load sample" opens here
+      Reflections/   Leaves/   Pickup/   sounds saved from each sampler
+  Sheet music/
+    Chord charts/   Fake books/   Staff/ (sheet music, parts, MusicXML)   Tablature/
+  Drawings/          sketches and drawing-board exports
+  Notes/             notebook exports
+  MIDI files/        clips as .mid
+  Presets & sounds/  presets, Pickup banks, Hollows sounds
+```
+
+The app remembers which files came from which song:
+* deleting a take asks whether to delete its saved copy too;
+* deleting a song asks whether to delete the files saved from it;
+* renaming a song renames those files to match.
+
+Files saved before the app was reinstalled can't be renamed or deleted by it
+(Android hands them back to you), and files that were already on your phone
+are never touched.
 
 ## Controllers and audio interfaces
 

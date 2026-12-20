@@ -71,6 +71,11 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         app.foxbox.kit.AudioBoost.init(this)
         ProjectStore.init(this)
         app.foxbox.data.Entitlements.init(this)
+        app.foxbox.data.Library.init(this)
+        // every save offers its name (and folder) first; a background save waits for the answer
+        app.foxbox.data.Library.prompt = { title, folder, suggested, alt ->
+            app.foxbox.data.Library.onMain<Pair<app.foxbox.data.Library.Folder, String>?> { reply -> app.foxbox.ui.SaveAs.show(this, title, folder, suggested, alt) { reply(it) } }
+        }
         Presets.init(this)
         app.foxbox.data.AmpLibrary.init(this)
         app.foxbox.data.WavetableStore.init(this)
@@ -90,6 +95,12 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         app.foxbox.radio.Radio.init(this)
         app.foxbox.kit.Export.init(this)
         app.foxbox.kit.Export.handler = { kind, name, mime, bytes -> ProjectStore.export(null, kind, name, mime, bytes) }
+        app.foxbox.kit.Export.wasCancelled = { app.foxbox.data.Library.cancelled }
+        app.foxbox.kit.Export.whereFor = { kind -> app.foxbox.data.Library.where(when (kind) {
+            "Notebooks" -> app.foxbox.data.Library.Folder.NOTES; "Radio" -> app.foxbox.data.Library.Folder.SAMPLES_USER
+            else -> app.foxbox.data.Library.Folder.DRAWINGS }) }
+        Studio.saveSample = { id, d, n -> saveSample(id, d, n) }
+        Studio.askDeleteSaved = { what, yes -> ask("Delete the saved copy too?", "$what was also saved to your 5iY folder. Delete that file as well?", "Keep it" to null, "Delete it" to yes) }
         app.foxbox.jam.Jam.init(this)
         Studio.onMessage = { Toast.makeText(this, it, Toast.LENGTH_SHORT).show() }
         Studio.needMic = { then -> withMic(then) }
@@ -595,12 +606,45 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         choose(p.name, listOf("Open", "Rename", "Duplicate", "Delete")) { which ->
             when (which) {
                 0 -> openProject(p)
-                1 -> textDialog("Rename project", p.name) { ProjectStore.rename(p, it); showProjects() }
+                1 -> textDialog("Rename project", p.name) { n -> renameProject(p, n) }
                 2 -> if (songRoom()) textDialog("Name the copy", p.name + " copy") { ProjectStore.duplicate(p, it); showProjects() }
-                3 -> ask("Delete ${p.name}?", "Its clips, takes and samples in the app will be removed. Exported files stay.",
-                    "Cancel" to null, "Delete" to { ProjectStore.delete(p); showProjects() })
+                3 -> deleteProject(p)
             }
         }
+    }
+
+    /** Rename a song, and the files saved from it, so it stays clear what belongs to what. */
+    private fun renameProject(p: Project, name: String) {
+        val old = p.name
+        if (name.isBlank() || name == old) return
+        ProjectStore.rename(p, name); showProjects()
+        if (app.foxbox.data.Library.forProject(p).isEmpty()) return
+        Thread {
+            val (done, missed) = app.foxbox.data.Library.renameProject(p, old, name)
+            if (done > 0 || missed > 0) Studio.message("Renamed $done saved file" + (if (done == 1) "" else "s") + " to match" +
+                if (missed > 0) " ($missed couldn't be reached: moved or deleted outside the app?)" else "")
+        }.start()
+    }
+
+    /** Delete a song: its clips, takes and samples in the app, and (if wanted) the files saved from it. */
+    private fun deleteProject(p: Project) {
+        val saved = app.foxbox.data.Library.forProject(p)
+        if (saved.isEmpty()) {
+            ask("Delete ${p.name}?", "Its clips, takes and samples will be removed.", "Cancel" to null, "Delete" to { ProjectStore.delete(p); showProjects() })
+            return
+        }
+        val n = saved.size
+        ask("Delete ${p.name}?", "Its clips, takes and samples will be removed. You also saved $n file" + (if (n == 1) "" else "s") +
+            " from this song to your 5iY folder. Delete " + (if (n == 1) "it" else "them") + " too?",
+            "Cancel" to null,
+            "Keep files" to { ProjectStore.delete(p); showProjects() },
+            "Delete all" to {
+                ProjectStore.delete(p); showProjects()
+                Thread {
+                    val (gone, missed) = app.foxbox.data.Library.delete(saved)
+                    Studio.message("Deleted $gone file" + (if (gone == 1) "" else "s") + if (missed > 0) " ($missed couldn't be deleted: saved before a reinstall?)" else "")
+                }.start()
+            })
     }
 
     // ------------------------------------------------------------------ Host: basics
@@ -613,13 +657,13 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         val playing = Studio.isPlaying(clip)
         val lengths = listOf(1, 2, 3, 4, 6, 8, 12, 16)
         fun length() = choose("Length (now ${clip.lengthTicks / Ticks.BAR} bars)", lengths.map { "$it bar" + if (it > 1) "s" else "" }) { i -> Studio.setClipBars(clip, lengths[i]) }
-        val items = listOf(if (playing) "Stop" else "Play", "Clip length…", "Rename", "Save MIDI file again", "Delete")
+        val items = listOf(if (playing) "Stop" else "Play", "Clip length…", "Rename", "Save MIDI file…", "Delete")
         choose(clip.name, items) { which ->
             when (which) {
                 0 -> Studio.toggleClip(clip)
                 1 -> length()
                 2 -> textDialog("Rename clip", clip.name) { Studio.renameClip(clip, it) }
-                3 -> { ProjectStore.saveClipMidi(Studio.project, clip); Studio.message("Saved ${clip.name}.mid to ${ProjectStore.location.label}") }
+                3 -> saveClipMidi(clip)
                 4 -> Studio.deleteClip(clip)
             }
         }
@@ -906,7 +950,59 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         }
     }
 
-    override fun renameItem(id: String) = textDialog("Rename", Studio.nameOf(id)) { Studio.renameItem(id, it) }
+    override fun renameItem(id: String) {
+        val rename = { textDialog("Rename", Studio.nameOf(id)) { Studio.renameItem(id, it) } }
+        val take = Studio.project.audioClips.firstOrNull { it.id == id }
+        val clip = Studio.project.clips.firstOrNull { it.id == id }
+        when {
+            take != null -> choose(take.name, listOf("Rename", "Save take to files…")) { if (it == 0) rename() else saveTake(take) }
+            clip != null && clip.notes.isNotEmpty() -> choose(clip.name, listOf("Rename", "Save MIDI file…")) { if (it == 0) rename() else saveClipMidi(clip) }
+            else -> rename()
+        }
+    }
+
+    /** Save a clip as a MIDI file into 5iY/MIDI files (the name box first). */
+    private fun saveClipMidi(clip: Clip) {
+        val p = Studio.project
+        val inst = Blocks.type(clip.engine)?.title ?: clip.engine
+        Thread {
+            val uri = app.foxbox.data.Library.save("Save MIDI file", app.foxbox.data.Library.Folder.MIDI,
+                app.foxbox.data.Library.name("MIDI", p.name, "${clip.name} ($inst)"), "mid", "audio/midi", p) { ProjectStore.clipMidi(p, clip) }
+            if (uri != null) Studio.message("Saved to " + app.foxbox.data.Library.where(app.foxbox.data.Library.Folder.MIDI))
+            else if (!app.foxbox.data.Library.cancelled) Studio.message("Couldn't save the MIDI file")
+        }.start()
+    }
+
+    /** Save an audio take as a WAV into 5iY/Audio/Audio takes (the name box first); deleting the take can take it too. */
+    private fun saveTake(take: app.foxbox.seq.AudioClip) {
+        val p = Studio.project
+        Thread {
+            val uri = app.foxbox.data.Library.save("Save audio take", app.foxbox.data.Library.Folder.TAKES,
+                app.foxbox.data.Library.name("Audio take", p.name, take.name), "wav", "audio/wav", p, take = take.id) {
+                val f = java.io.File(cacheDir, "take.wav")
+                take.dataR?.let { r -> AudioFiles.writeWavStereo(f, take.data, r) } ?: AudioFiles.writeWav(f, take.data)
+                f.readBytes().also { f.delete() }
+            }
+            if (uri != null) Studio.message("Saved to " + app.foxbox.data.Library.where(app.foxbox.data.Library.Folder.TAKES))
+            else if (!app.foxbox.data.Library.cancelled) Studio.message("Couldn't save the take")
+        }.start()
+    }
+
+    /** Save a sampler's sound (Reflections, Leaves or a Pickup pad) into its Samples folder, or User. */
+    fun saveSample(engineId: String, data: FloatArray, soundName: String) {
+        if (data.size < 64) return Studio.message("There's no sound to save yet")
+        val p = Studio.project
+        val inst = Blocks.type(engineId)?.title ?: "Sample"
+        val folder = app.foxbox.data.Library.Folder.samplesFor(engineId)
+        Thread {
+            val uri = app.foxbox.data.Library.save("Save sample", folder, app.foxbox.data.Library.name(inst, p.name, soundName), "wav", "audio/wav", p,
+                alt = app.foxbox.data.Library.Folder.SAMPLES_USER) {
+                val f = java.io.File(cacheDir, "sample.wav"); AudioFiles.writeWav(f, data); f.readBytes().also { f.delete() }
+            }
+            if (uri != null) Studio.message("Sample saved")
+            else if (!app.foxbox.data.Library.cancelled) Studio.message("Couldn't save the sample")
+        }.start()
+    }
 
     override fun channelInput(ch: Int) {
         val opts = listOf("Input 1 (left)", "Input 2 (right)", "Inputs 1+2 mixed")
@@ -937,7 +1033,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
             "Redo" + if (Studio.canRedo) "" else " (nothing yet)",
             "Duplicate project…",
             "Rename project…",
-            "Audio save location: ${ProjectStore.location.label}…",
+            "Where your 5iY folder is: ${ProjectStore.location.label}…",
             "Export a song: arm Master in the Clip Launcher, then play…",
             "Sample packs…",
             "Blocks…",
@@ -966,7 +1062,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
 
     private fun chooseLocation() {
         val locs = ProjectStore.Location.values()
-        choose("Save audio, MIDI and presets to…", locs.map { it.label }, locs.indexOf(ProjectStore.location)) { i ->
+        choose("Where your 5iY folder lives", locs.map { it.label }, locs.indexOf(ProjectStore.location)) { i ->
             if (locs[i] == ProjectStore.Location.FOLDER) {
                 @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_TREE)
             } else { ProjectStore.location = locs[i]; Studio.message("Saving to ${locs[i].label}") }
@@ -1044,7 +1140,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                             1 -> Thread {
                                 val uri = S.export(snd)
                                 runOnUiThread {
-                                    if (uri == null) return@runOnUiThread Studio.message("Couldn't export ${snd.name}")
+                                    if (uri == null) return@runOnUiThread if (app.foxbox.data.Library.cancelled) Unit else Studio.message("Couldn't export ${snd.name}")
                                     startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                                         type = "application/json"; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_SUBJECT, "${snd.name} (Hollows sound)")
                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -1078,7 +1174,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 in 3 until top.size -> Thread {
                     val uri = Presets.exportAll(engineId, block.title)
                     runOnUiThread {
-                        if (uri == null) return@runOnUiThread Studio.message("Couldn't save the presets file")
+                        if (uri == null) return@runOnUiThread if (app.foxbox.data.Library.cancelled) Unit else Studio.message("Couldn't save the presets file")
                         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                             type = "application/zip"; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_SUBJECT, "${block.title} presets (5IY)")
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -1138,7 +1234,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         Thread {
             val uri = runCatching { app.foxbox.data.Banks.export(b) }.getOrNull()
             runOnUiThread {
-                if (uri == null) return@runOnUiThread Studio.message("Couldn't save the bank file")
+                if (uri == null) return@runOnUiThread if (app.foxbox.data.Library.cancelled) Unit else Studio.message("Couldn't save the bank file")
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                     type = "application/zip"; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_SUBJECT, "${b.name} (5IY bank)")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -1174,7 +1270,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         Thread {
             val uri = Presets.export(p)
             runOnUiThread {
-                if (uri == null) return@runOnUiThread Studio.message("Couldn't save the preset file")
+                if (uri == null) return@runOnUiThread if (app.foxbox.data.Library.cancelled) Unit else Studio.message("Couldn't save the preset file")
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                     type = "application/zip"; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_SUBJECT, "${p.name} (5IY preset)")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -1349,7 +1445,15 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         @Suppress("DEPRECATION") startActivityForResult(i, req)
     }
 
-    override fun pickAudio(target: String) { pickFor = target; openDocument(REQ_FILE, "audio/*") }
+    /** Load a sound: the picker opens at 5iY/Audio/Samples/User, where your own samples live. */
+    override fun pickAudio(target: String) {
+        pickFor = target
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*"
+            app.foxbox.data.Library.samplesUserHint()?.let { putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, it) }
+        }
+        @Suppress("DEPRECATION") startActivityForResult(i, REQ_FILE)
+    }
 
     private fun displayName(uri: Uri) = contentResolver.query(uri, null, null, null, null)?.use { c ->
         if (c.moveToFirst()) c.getString(c.getColumnIndexOrThrow(android.provider.OpenableColumns.DISPLAY_NAME)) else null

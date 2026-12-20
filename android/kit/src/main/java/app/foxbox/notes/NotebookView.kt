@@ -819,7 +819,7 @@ class NotebookView(private val a: Activity, private val close: () -> Unit, priva
                     app.foxbox.kit.Export.save("Notebooks", app.foxbox.kit.Export.safe(b.name) + "." + f.ext, f.mime, NoteExport.build(a, b, f))
                 }.getOrNull()
                 a.runOnUiThread {
-                    if (uri == null) return@runOnUiThread toast("Couldn't save the file")
+                    if (uri == null) { if (!app.foxbox.kit.Export.wasCancelled()) toast("Couldn't save the file"); return@runOnUiThread }
                     a.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                         type = f.mime; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_SUBJECT, b.name)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

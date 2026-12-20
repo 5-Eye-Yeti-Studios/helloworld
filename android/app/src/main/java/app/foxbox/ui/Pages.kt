@@ -612,6 +612,7 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
         val d = SnesDialog(a, "Sample Edit · Pad ${i + 1}", wide = 0.94f)
         d.view(editor)
         d.key("Hit it", Snes.YELLOW, close = false) { val p = builtFor; Studio.hitPad(p, 0.85f); Studio.releasePad(p) }
+        d.key("Save to files", Snes.PURPLE, close = false) { val p = builtFor; Studio.saveSample?.invoke("pickup", pu.shapedPad(p), "Pad ${p + 1} ${pu.names[p]}") }
         d.key("Done", Snes.GREEN) { }
         d.onDismiss { popupOpen = false; recBtn = null; tuner = null; builtFor = -1; Studio.save(); refresh() }
         d.show()

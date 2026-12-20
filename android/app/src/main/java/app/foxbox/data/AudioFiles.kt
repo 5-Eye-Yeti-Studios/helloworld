@@ -56,6 +56,19 @@ object AudioFiles {
         }
     }
 
+    /** Write stereo audio (left, right) at the chosen bit depth. */
+    fun writeWavStereo(file: File, l: FloatArray, r: FloatArray, bits: Int = app.foxbox.audio.AudioPrefs.fileBits) {
+        file.parentFile?.mkdirs()
+        val n = minOf(l.size, r.size)
+        RandomAccessFile(file, "rw").use { raf ->
+            raf.setLength(0)
+            header(raf, 2, n * 2 * bits / 8, bits)
+            val bb = ByteBuffer.allocate(n * 2 * bits / 8).order(ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until n) { put(bb, l[i], bits); put(bb, r[i], bits) }
+            raf.write(bb.array())
+        }
+    }
+
     /** Read a 16/24-bit PCM or 32-bit float WAV as mono at SR. */
     fun readWav(file: File): FloatArray? = runCatching { file.readBytes() }.getOrNull()?.let { readWav(it) }
     /** Read WAV bytes (a file, or one bundled with the app). */

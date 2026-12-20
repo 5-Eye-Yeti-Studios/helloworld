@@ -354,7 +354,8 @@ class RadioView(private val a: Activity, private val host: RadioHost, private va
             if (i < targets.size) host.deliverSample(targets[i].first, data, rate, name)
             else Thread {
                 val uri = runCatching { app.foxbox.kit.Export.save("Radio", app.foxbox.kit.Export.safe(name) + " " + System.currentTimeMillis() / 1000 + ".wav", "audio/wav", app.foxbox.kit.Export.wav(data, rate)) }.getOrNull()
-                a.runOnUiThread { toast(if (uri != null) "Saved to your ${app.foxbox.kit.Export.root} Radio folder" else "Couldn't save the recording") }
+                val cancelled = uri == null && app.foxbox.kit.Export.wasCancelled()
+                a.runOnUiThread { if (!cancelled) toast(if (uri != null) "Saved to " + app.foxbox.kit.Export.whereFor("Radio") else "Couldn't save the recording") }
             }.start()
         }
     }

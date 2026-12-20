@@ -48,6 +48,10 @@ object SoundKeys {
             row.addView(OctaveKey(c, e, up = true) { key.octave(+1) }, lp(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = Px.dp(6) })
             add(row, Px.dp(36))
         }
+        // a sampler's sound, shaped, can be kept as a file in its Samples folder
+        if (e is app.foxbox.engines.SampleEngine) add(Btn(c, "Save sample", accent).apply {
+            onClick = { app.foxbox.Studio.saveSample?.invoke(e.id, e.shapedSample(), e.sampleName) }
+        }, Px.dp(44))
         for ((v, h) in after) add(v, h)
         // clickable, so the ghosted panels behind it can't be touched
         return ScrollView(c).apply { isVerticalScrollBarEnabled = false; isClickable = true; setBackgroundColor(Pal.alpha(Snes.INK, 0.85f)); addView(keys) }

@@ -8,7 +8,7 @@ analytics or tracking, and your music stays on your device.**
 ## What stays on your device
 
 - **Projects, presets, recordings, notes and sketches** are kept in the app's own storage (and,
-  on Android, songs and MIDI you export go to your `Music/5IY` folder). We never receive them.
+  on Android, files you choose to save go to your `5iY` folder, in Documents unless you pick another place). We never receive them.
 - **Microphone:** used only while you record (a take, a sample, the tuner, or Noodle listening to
   you sing). Recordings stay on your device unless you share them yourself.
 - **Bluetooth / nearby devices:** used only to find and connect MIDI controllers you choose.
@@ -41,7 +41,7 @@ analytics or tracking, and your music stays on your device.**
 ## Sharing, selling and deleting
 
 We don't sell or share any data, because we don't have any. Deleting the app deletes everything it
-stored (on Android, files you exported to `Music/5IY` stay until you delete them).
+stored (on Android, files you saved to your `5iY` folder stay until you delete them).
 
 ## Changes and contact
 
