@@ -350,7 +350,7 @@ class SongbookDialog(private val a: Activity) {
     }
 
     companion object {
-        fun show(a: Activity) { if (Studio.isOpen) SongbookDialog(a).show() }
+        fun show(a: Activity) { if (Studio.isOpen) { FirstSong.event("songbook"); SongbookDialog(a).show() } }
 
         private val DIAGRAMS = listOf("None", "Guitar", "Ukulele", "Mandolin", "Piano")
         private val NOTE_IN = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")

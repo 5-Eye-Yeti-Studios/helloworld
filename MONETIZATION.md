@@ -81,6 +81,15 @@ skippable.
 
 It extends the existing tutorial dialogs. It runs once on first launch and is replayable from the menu.
 
+**Built (December 2026), Android:** `ui/FirstSong.kt`. The first time a song opens, a welcome offers *First song*,
+*Tour* or *Explore*; both walkthroughs are in ☰ › Tutorial afterwards. A pulsing ring marks the control and a
+bubble says what to do, while every touch outside the bubble reaches the real studio. Steps: play Gusts (chords,
+then the pad); record a clip (moves on when a clip appears); record a second part on the other block (Minds in a
+new song, so the free 2-block limit is never hit); hum into the Noodler (moves on when it catches notes); open the
+Songbook; a closing note on the Clip Launcher and Fire Escape. Latch was dropped from step 2: it keeps the step
+sequencer running, which isn't what a first clip needs. Each step has Skip step and End tour. Still to do: the
+same walkthrough on iPhone.
+
 ## New block ideas (not yet covered)
 
 - **Bowed strings:** a physical bow model (cello and violin, with bow pressure on the XY pad). This is the

@@ -182,6 +182,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 intent.getStringExtra("hold")?.toIntOrNull()?.let { d -> main.postDelayed({ holdChord(window.decorView, d) }, 1500) }
                 // `--es tutorial 3` (screenshot runs): that page of the tour
                 intent.getStringExtra("tutorial")?.toIntOrNull()?.let { k -> main.postDelayed({ app.foxbox.ui.TutorialDialog.show(this, k.coerceIn(0, app.foxbox.session.Tutorial.count() - 1)) }, 1500) }
+                // `--es coach 2` (screenshot runs): that step of the guided first song
+                intent.getStringExtra("coach")?.toIntOrNull()?.let { k -> main.postDelayed({ app.foxbox.ui.FirstSong.start(this, k) }, 1500) }
                 // `--es menu 1` (screenshot runs): the ☰ menu
                 if (intent.getStringExtra("menu") != null) main.postDelayed({ mainMenu() }, 1500)
                 // `--es sound 1` (screenshot runs): the sound design drawer, with its root note key
@@ -265,7 +267,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         Studio.open(p)
         studio = StudioScreen(this, this)
         showStudio()
-        main.postDelayed({ if (screen == 1) app.foxbox.ui.TutorialDialog.firstTime(this) }, 600)
+        main.postDelayed({ if (screen == 1) welcome() }, 600)
     }
 
     private fun showStudio() {
@@ -324,6 +326,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 topMargin = Px.dp(4); rightMargin = (Px.dp(6f) + app.foxbox.ui.TopKeys.WIDTH).toInt()
             })
         } else if (Noodler.active) Noodler.stop()
+        noodleKey?.let { app.foxbox.ui.FirstSong.mark("noodler", it) }
+        app.foxbox.ui.FirstSong.attach(this, screen in 1..3)
     }
 
     private fun openNotebook() {
@@ -653,7 +657,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     // removed until the relay is run by 5iY studios. Restore it here with JamPanel.show(this).
     override fun mainMenu() = choose("Menu", listOf("File…", "Songbook…", "Audio settings…", "MIDI…", "Tuner", "Tutorial", "Credits & licences", "Privacy policy", "Terms of use", "Support",
         if (app.foxbox.data.Entitlements.full) "Full version: unlocked ✓" else "Get the full version…")) { i ->
-        when (i) { 0 -> fileMenu(); 1 -> app.foxbox.ui.SongbookDialog.show(this); 2 -> audioSettings(); 3 -> midiMenu(); 4 -> showTuner(2); 5 -> app.foxbox.ui.TutorialDialog.show(this); 6 -> app.foxbox.ui.Licences.show(this); 7 -> openWeb(PRIVACY_URL); 8 -> openWeb(TERMS_URL); 9 -> openWeb(SUPPORT_URL); 10 -> app.foxbox.ui.UpgradeDialog.show(this) }
+        when (i) { 0 -> fileMenu(); 1 -> app.foxbox.ui.SongbookDialog.show(this); 2 -> audioSettings(); 3 -> midiMenu(); 4 -> showTuner(2); 5 -> tutorialMenu(); 6 -> app.foxbox.ui.Licences.show(this); 7 -> openWeb(PRIVACY_URL); 8 -> openWeb(TERMS_URL); 9 -> openWeb(SUPPORT_URL); 10 -> app.foxbox.ui.UpgradeDialog.show(this) }
     }
 
     override fun showTuner(source: Int) = app.foxbox.ui.Tuner.show(this, source)
@@ -663,6 +667,26 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     private var noodleKey: app.foxbox.ui.NoodlerKey? = null
     /** The metronome warning is given once a session. */
     private var warnedMetronome = false
+
+    /**
+     * The first time a song opens: offer the guided first song (made by actually making it), the tour of the
+     * studio, or neither. It's asked once; both are in ☰ › Tutorial afterwards.
+     */
+    private fun welcome() {
+        val prefs = getSharedPreferences("tutorial", MODE_PRIVATE)
+        if (prefs.getBoolean("seen", false)) return
+        prefs.edit().putBoolean("seen", true).apply()
+        SnesDialog(this, "Welcome to 5 Eye Yeti", wide = 0.7f)
+            .message("Want to make your first song? It takes about two minutes: play, record two parts, hum a tune and see it as sheet music. Or take the tour of the studio first.")
+            .key("Explore", app.foxbox.ui.Pal.BROWN_L, then = null)
+            .key("Tour", app.foxbox.ui.Snes.PURPLE) { app.foxbox.ui.TutorialDialog.show(this) }
+            .key("First song ▶", app.foxbox.ui.Snes.GREEN) { app.foxbox.ui.FirstSong.start(this) }
+            .show()
+    }
+
+    private fun tutorialMenu() = choose("Tutorial", listOf("Make your first song (guided)", "Tour of the studio")) { i ->
+        if (i == 0) app.foxbox.ui.FirstSong.start(this) else { app.foxbox.ui.FirstSong.stop(); app.foxbox.ui.TutorialDialog.show(this) }
+    }
 
     private fun noodlerPressed() {
         if (Noodler.active) {
@@ -764,6 +788,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     /** What Capture caught, said plainly, with a way to hear it. */
     private fun noodlerCaught(clip: app.foxbox.seq.Clip?, msg: String) {
         workingDialog?.dismiss(); workingDialog = null
+        if (clip != null && clip.notes.isNotEmpty()) app.foxbox.ui.FirstSong.event("noodled")
         val d = SnesDialog(this, if (clip != null) "Noodler caught your idea" else "Noodler", wide = 0.7f).message(msg)
         if (clip != null && clip.notes.isNotEmpty()) d.key("▶ Play it", app.foxbox.ui.Snes.YELLOW, close = false) { playIdea(clip) }
         if (clip != null && Noodler.mode == Noodler.Mode.CHORDS && Noodler.lastChords.isNotEmpty()) d.key("To palette", app.foxbox.ui.Snes.PURPLE) { chordsToPalette() }

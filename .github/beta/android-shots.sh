@@ -59,6 +59,8 @@ grep FAIL "$OUT/selftest.txt" >> "$OUT/problems.txt"
 grep -q "DONE" "$OUT/selftest.txt" || echo "SELFTEST did not finish" >> "$OUT/problems.txt"
 start --es screen notebook; shot 05-notebook 6
 for t in 0 1 2 3 4 5 6 13 14 15 16 18; do start --es screen studio --es page gusts --es tutorial $t; shot 05t-tutorial-$t 5; done
+# the guided first song: each coach step over the studio
+for k in 0 1 2 3 4 5; do start --es screen studio --es page gusts --es coach $k; shot 05f-firstsong-$k 5; done
 # Noodle Forge (each step) and the Noodler's settings
 start --es screen forge --es forge intro; shot 08a-forge-intro 6
 for st in ready count idea working result done fail; do

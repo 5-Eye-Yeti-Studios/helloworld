@@ -5,7 +5,8 @@ import app.foxbox.session.Tutorial
 
 /**
  * The tour of the studio (the same pages as on iPhone, from the shared [Tutorial]): one SNES dialog a
- * page, with Back, Next and Skip. It opens by itself the first time a project opens, and from ☰ › Tutorial.
+ * page, with Back, Next and Skip. The first time a project opens it's offered beside the guided first song
+ * ([FirstSong]); both are in ☰ › Tutorial.
  * Where a page is about a screen, that screen is shown behind it (through a lighter dim).
  */
 object TutorialDialog {
@@ -17,13 +18,6 @@ object TutorialDialog {
 
     private fun prefs(a: Activity) = a.getSharedPreferences("tutorial", Activity.MODE_PRIVATE)
     private var current: SnesDialog? = null
-
-    /** The first time the studio opens: show the tour once. */
-    fun firstTime(a: Activity) {
-        if (prefs(a).getBoolean("seen", false)) return
-        prefs(a).edit().putBoolean("seen", true).apply()
-        show(a)
-    }
 
     fun show(a: Activity, i: Int = 0) {
         val n = Tutorial.count()

@@ -184,6 +184,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
         // the chord column's width is worked out in onMeasure (it gives way on short, narrow screens)
         addView(col, lp(Px.dp(210), MATCH).apply { leftMargin = Px.dp(6) })
         chordCol = col
+        if (board == null) FirstSong.mark("chords", col)
         val right = FrameLayout(c)
         strum = StrumPad(c, chords.chords).apply { this.accent = accent }
         right.addView(strum, FrameLayout.LayoutParams(MATCH, MATCH))
