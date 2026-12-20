@@ -31,7 +31,7 @@ object Tutorial {
             "Minds: generative drums. Start from a plain beat and turn up Generative, mutation and chaos to let it evolve. " +
                 "Hollows: modelled drums and percussion where every hit lands on what's still ringing, so fast rides build into a wash. " +
                 "Any pad can be any sound. " +
-                "Pickup: a vintage 16-pad sampler. Load or record into pads, chop one long sample across all 16 (it finds the tempo for you, and can stretch it to the song's tempo), " +
+                "Pickup: a vintage 16-pad sampler. Load or record into pads, chop one long sample across all 16 (it finds the tempo and key for you, and can stretch it to the song's tempo), " +
                 "and sequence them in its grid.", icon = "hollows"),
 
         // ---- the workflow

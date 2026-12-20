@@ -82,7 +82,8 @@ object ChopPopup {
             val r = Studio.chopTempo ?: return
             val a = context as Activity
             val d = SnesDialog(a, "Tempo", wide = 0.7f)
-            fun text(): String {
+            fun text() = tempoText() + (Studio.chopKey?.let { k -> "\n\nKey: " + Studio.keyName(k.root, k.minor) + if (k.confidence < 0.25f) " (or its relative " + (if (k.minor) "major" else "minor") + ")" else "" } ?: "")
+            fun tempoText(): String {
                 val bpm = r.bpm * Studio.chopTempoScale
                 val sure = if (r.sure) "The beat is clear" else "The beat is faint here, so this is a best guess"
                 val loop = if (r.loopBars > 0 && Studio.chopTempoScale == 1f) " It's a ${r.loopBars}-bar loop, which pins the tempo exactly." else ""
@@ -99,6 +100,7 @@ object ChopPopup {
             d.key("2×", Pal.BROWN_L, close = false) { if (Studio.chopTempoScale < 2f) Studio.chopTempoScale *= 2f; d.message(text()); refresh() }
             d.key("Set song to this", Snes.PURPLE) { Studio.chopBpm?.let { Studio.setBpm(it); Studio.message("Song tempo set to %.1f BPM".format(it)) } }
             d.key("Stretch to song", Snes.YELLOW) { Studio.matchChopToSong { refresh() } }
+            Studio.chopKey?.let { k -> d.key("Set song key", Pal.BROWN_L) { Studio.useKey(k.root, k.minor) } }
             if (Studio.canUnstretchChop) d.key("Original tempo", Pal.BROWN_L) { Studio.unstretchChop(); refresh() }
             d.key("Chop to pads", Snes.GREEN) { Studio.chopByBeats() }
             d.show()

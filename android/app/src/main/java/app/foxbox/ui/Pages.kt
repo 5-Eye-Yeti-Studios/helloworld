@@ -613,11 +613,33 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
         d.view(editor)
         d.key("Hit it", Snes.YELLOW, close = false) { val p = builtFor; Studio.hitPad(p, 0.85f); Studio.releasePad(p) }
         d.key("Match BPM", Pal.BROWN_L, close = false) { matchPadBpm(a, builtFor) }
+        d.key("Find key", Pal.BROWN_L, close = false) { findPadKey(a, builtFor) }
         d.key("Save to files", Snes.PURPLE, close = false) { val p = builtFor; Studio.saveSample?.invoke("pickup", pu.shapedPad(p), "Pad ${p + 1} ${pu.names[p]}") }
         d.key("Done", Snes.GREEN) { }
         d.onDismiss { popupOpen = false; recBtn = null; tuner = null; builtFor = -1; Studio.save(); refresh() }
         d.show()
         refresh()
+    }
+
+    /** Find the pad's key; offer to set the song to it, or tune the pad into the song's key (with its Tune knob). */
+    private fun findPadKey(a: android.app.Activity, i: Int) {
+        if (i < 0) return
+        Studio.message("Listening for pad ${i + 1}'s key…")
+        Studio.findPadKey(i) { r ->
+            if (r == null) {
+                SnesDialog.ask(a, "Find key", "Pad ${i + 1} doesn't have enough pitched sound to tell its key (drums, or too short).", "OK" to null)
+                return@findPadKey
+            }
+            val found = Studio.keyName(r.root, r.minor)
+            val song = Studio.keyName(Studio.keyRoot, Studio.songMinor)
+            val st = app.foxbox.audio.Analysis.shiftToKey(r.root, r.minor, Studio.keyRoot, Studio.songMinor)
+            val unsure = if (r.confidence < 0.25f) " (not certain: it could be its relative " + (if (r.minor) "major" else "minor") + ")" else ""
+            val move = when (st) { 0 -> "It already fits the song ($song)."; else -> "Tune to song moves it " + (if (st > 0) "up" else "down") + " ${kotlin.math.abs(st)} semitone" + (if (kotlin.math.abs(st) == 1) "" else "s") + " to fit the song ($song), with the pad's Tune knob, so nothing is lost." }
+            SnesDialog.ask(a, "Pad ${i + 1} · $found", "Pad ${i + 1} is in $found$unsure.\n\n$move",
+                "Close" to null,
+                "Set song key" to { Studio.useKey(r.root, r.minor) },
+                "Tune to song" to { val s = Studio.tunePadToSong(i, r.root, r.minor); if (builtFor == i) buildEditor(i); Studio.message("Pad ${i + 1} tuned " + (if (s >= 0) "+" else "") + "$s semitones into $song") })
+        }
     }
 
     /**

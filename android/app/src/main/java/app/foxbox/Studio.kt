@@ -5,6 +5,7 @@ import app.foxbox.data.Library
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import app.foxbox.audio.Analysis
 import app.foxbox.audio.Audio
 import app.foxbox.audio.AudioPrefs
 import app.foxbox.audio.Core
@@ -1623,7 +1624,9 @@ object Studio : Transport.Listener, MidiInput.Sink {
         val a = pu.chopTrimStart; val b = pu.chopTrimEnd
         Thread {
             val r = runCatching { TempoFinder.find(src, SR, a, b) }.getOrNull()
+            val k = runCatching { Analysis.keyOf(src, SR, a, b) }.getOrNull()
             main.post {
+                if (pu.chopSrc === src) chopKey = k
                 if (r != null && pu.chopSrc === src) {
                     chopTempo = r; chopTempoFor = src; chopTempoScale = 1f
                     setChopTrim(r.soundStart, r.soundEnd)
@@ -1647,6 +1650,37 @@ object Studio : Transport.Listener, MidiInput.Sink {
         val base = pu.chopSrcName.take(8)
         fillPads(0, slices.mapIndexed { k, s -> "$base ${k * per + 1}" to s })
         message("Chopped onto ${minOf(slices.size, Pickup.PADS)} pads, " + (if (per == 1) "a beat each" else "$per beats each") + " at %.1f BPM".format(r.bpm))
+    }
+
+    // ---- key detect: what key a sample is in, and moving it into the song's
+
+    /** The chop source's key, found along with its tempo (null when it has too little pitched sound). */
+    var chopKey: Analysis.Result? = null
+        private set
+    /** The song's scale has a minor third. */
+    val songMinor get() = Theory.SCALES[keyScale.coerceIn(0, Theory.SCALES.size - 1)].steps.contains(3)
+    /** A key's name, e.g. "F# minor". */
+    fun keyName(root: Int, minor: Boolean) = Theory.noteName(root) + if (minor) " minor" else " major"
+    /** Set the song's key to a found one (its Major or Minor scale). */
+    fun useKey(root: Int, minor: Boolean) {
+        val s = Theory.SCALES.indexOfFirst { it.name == if (minor) "Minor" else "Major" }.coerceAtLeast(0)
+        setKey(root = root, scale = s)
+        message("Song key set to " + keyName(root, minor))
+    }
+
+    /** Find a pad's key off the main thread (from where the pad starts); [done] gets it, or null, on the main thread. */
+    fun findPadKey(i: Int, done: (Analysis.Result?) -> Unit) {
+        val pu = Audio.pickup
+        val d = pu.samples[i]; val from = (pu.pads[i].start.value * d.size).toInt()
+        Thread { val r = runCatching { Analysis.keyOf(d, SR, from, d.size) }.getOrNull(); main.post { done(r) } }.start()
+    }
+
+    /** Tune pad [i] (its Tune knob, so nothing is lost) from the key it was found in to the song's. Returns the semitones. */
+    fun tunePadToSong(i: Int, root: Int, minor: Boolean): Int {
+        val st = Analysis.shiftToKey(root, minor, keyRoot, songMinor)
+        Audio.pickup.pads[i].tune.set(st.toFloat())
+        save(); changed()
+        return st
     }
 
     // ---- BPM match: stretch a sound to the song's tempo, its pitch kept

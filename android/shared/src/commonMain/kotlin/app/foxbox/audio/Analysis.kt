@@ -88,6 +88,25 @@ object Analysis {
         return 60f * fps / (best + shift.coerceIn(-0.5f, 0.5f))
     }
 
+    /** The key of part of a sound (frames [from] to [to]), or null when there's too little pitched sound to tell. */
+    fun keyOf(d: FloatArray, rate: Int, from: Int = 0, to: Int = d.size): Result? {
+        val a = from.coerceIn(0, d.size); val b = to.coerceIn(a, d.size)
+        if (b - a < rate / 2) return null
+        var e = 0.0; for (i in a until b) e += d[i] * d[i]
+        if (sqrt(e / (b - a)) < 0.003) return null
+        return analyze(d.copyOfRange(a, b), rate)
+    }
+
+    /**
+     * Semitones (−5..+6) that move a sound in one key onto another: major onto the song's major, minor onto its
+     * minor (a minor sample in a major song goes to the relative minor, and the other way round).
+     */
+    fun shiftToKey(root: Int, minor: Boolean, songRoot: Int, songMinor: Boolean): Int {
+        val target = when { minor == songMinor -> songRoot; minor -> songRoot + 9; else -> songRoot + 3 }
+        val d = Math.floorMod(target - root, 12)
+        return if (d > 6) d - 12 else d
+    }
+
     // Krumhansl–Kessler key profiles
     private val MAJOR = doubleArrayOf(6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88)
     private val MINOR = doubleArrayOf(6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17)

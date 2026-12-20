@@ -302,6 +302,9 @@ drum synthesis; nothing is recorded):
   song's tempo without changing its pitch. Match BPM listens for the pad's tempo first and offers the reading
   nearest the song's (half or double time when that's closer); Undo puts the pad back, and **Original tempo**
   puts the chop sample back
+- **Find key** (in a pad's Sample Edit): tells you the pad's key, sets the song to it, or **tunes the pad into the
+  song's key** with its Tune knob (major to major, minor to minor, the shortest way). The chop tab's tempo box shows
+  the key of the chop sample too, with **Set song key**
 - **Sample Edit** (on the page; the top bar's Sound Design is the whole sampler) opens the selected pad's sound in a pop-up, with **Hit it**
 - **Seq**: the pad sequencer takes the pads' place, big enough to play on: a scrolling grid with a row for every pad, 16, 32, 48 or 64 steps
   (tap off → hit → accent, drag along a row to paint), plus a
