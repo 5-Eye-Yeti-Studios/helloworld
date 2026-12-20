@@ -23,7 +23,7 @@ import app.foxbox.seq.Transport
 interface Host {
     fun showProjects()
     fun showClibbins()
-    /** The Fire Escape: the song laid out in time. */
+    /** The Arrangement view: the song laid out in time. */
     fun showFireEscape()
     /** Hold the tempo: tap tempo, metronome settings and tempo / key detection from a file. */
     fun tempoTools()
@@ -119,10 +119,9 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
                 onDrag = { x, y, phase -> dragBlock(id, x, y, phase) }
             }
             tabBtns[id] = b
-            FirstSong.mark("tab:$id", b)
             rail.addView(b, lp(Px.dp(56), 0, 1f))
         }
-        if (Studio.canAddBlock) rail.addView(Btn(context, "+", Pal.AQUA).apply { onClick = { host.addBlockMenu() }; FirstSong.mark("add", this) }, lp(Px.dp(56), 0, 1f))
+        if (Studio.canAddBlock) rail.addView(Btn(context, "+", Pal.AQUA).apply { onClick = { host.addBlockMenu() } }, lp(Px.dp(56), 0, 1f))
         val fl = Btn(context, "", Pal.accent(Studio.FLOWERS)).apply { icon = Sprites.icon(Studio.FLOWERS); onClick = { select(Studio.FLOWERS) } }
         tabBtns[Studio.FLOWERS] = fl
         rail.addView(fl, lp(Px.dp(56), 0, 1f))
@@ -185,7 +184,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         (if (narrow) listOf(Position(c), bpm) else listOf(Position(c), bpm, metroBtn)).forEach { left.addView(it, lp(WRAP, Px.dp(KEY))) }
         left.addView(View(c), lp(Px.dp(if (narrow) 1 else 10), 1))
         left.addView(instr, lp(WRAP, Px.dp(KEY)))
-        val menu = Btn(c, if (narrow) "☰" else "☰ Menu", Snes.PURPLE, if (narrow) 44 else 0).apply { onClick = { host.mainMenu() }; FirstSong.mark("menu", this) }
+        val menu = Btn(c, if (narrow) "☰" else "☰ Menu", Snes.PURPLE, if (narrow) 44 else 0).apply { onClick = { host.mainMenu() } }
         return LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
             addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(left) }, lp(0, Px.dp(BAR), 1f))
@@ -298,7 +297,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         if (!narrow) tool(Btn(c, "Presets", Pal.accent(e.id)).apply { onClick = { host.presetMenu(e.id) } })
         // (samplers' Load and Mic live on the instrument page itself, above the chords, always in view)
         // record clips for the block in front; they go straight into the Clip Launcher
-        procRec = Btn(c, "● Record clip", Snes.RED).apply { onClick = { Studio.recordMidi() }; FirstSong.mark("rec", this) }.also { bar(it) }
+        procRec = Btn(c, "● Record clip", Snes.RED).apply { onClick = { Studio.recordMidi() } }.also { bar(it) }
         bar(Stepper(c, "Clip length", 104, { "${Studio.barsFor(e)} bar" + if (Studio.barsFor(e) > 1) "s" else "" }) { Studio.setBarsFor(e, Studio.barsFor(e) + it) })
         chips.orientation = LinearLayout.HORIZONTAL
         clipBar.addView(HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(chips) }, lp(0, Px.dp(KEY), 1f))
@@ -409,10 +408,13 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
             params.forEach { flow.addView(Knob(context, it, col)) }
             panel.addView(flow, lp(Px.dp(74) * ((params.size + 1) / 2), WRAP))
             strip.addView(panel, lp(WRAP, WRAP).apply { rightMargin = Px.dp(6) })
-            // Reflections: a tuner beside its Sample settings, switched on and off like Pickup's pad tuner
-            if (name == "Sample" && e.id == "reflections" && e is SampleEngine) {
+            // Reflections and Leaves: a tuner beside the Sample settings, switched on and off like Pickup's pad tuner
+            // (Leaves playing Reflections' sample is tuned from that sample)
+            if (name == "Sample" && (e.id == "reflections" || e.id == "leaves") && e is SampleEngine) {
                 val tp = Panel(context, "Tuner", accent = col)
-                val t = SampleTuner(context, e)
+                val t = SampleTuner(context, e) {
+                    if (e is app.foxbox.engines.Leaves && e.source.value.toInt() == 1) (Audio.engine("reflections") as? SampleEngine ?: e) else e
+                }
                 tp.addView(t, lp(Px.dp(190), Px.dp(76)))
                 tp.addView(PickupPage.SlideSwitch(context, { SampleTuner.on }) { SampleTuner.on = it; t.invalidate() }, lp(Px.dp(190), Px.dp(30)).apply { topMargin = Px.dp(3) })
                 strip.addView(tp, lp(WRAP, WRAP).apply { rightMargin = Px.dp(6) })

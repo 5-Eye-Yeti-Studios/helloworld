@@ -204,7 +204,7 @@ object Iso {
         mapOf('y' to Pal.BOARD_Y, 'l' to Pal.BOARD_YL, 'o' to Pal.ORANGE, 'k' to Pal.FIN)) }
     val iconFlower by lazy { Sprite(listOf("..o.o..", ".oOoOo.", "oOOWOOo", ".oOoOo.", "..oGo..", "...G...", "..GG...")) }
     /** The rail button for Clibbins: a few black boxes in the grass. */
-    /** The Fire Escape: a little window with iron stairs across a brick wall. */
+    /** The Arrangement view: a little window with iron stairs across a brick wall. */
     val iconFireEscape by lazy { Sprite(listOf(
         "rrrrrrrrrr", "rbbrrrrbbr", "rWWkkkkWWr", "rWWk..kWWr", "rkkkkkkkkr", "rr.k..k..r", "rrk..k..rr", "rkkkkkkkkr"),
         mapOf('r' to 0xFFA04634.toInt(), 'b' to 0xFF7C3428.toInt(), 'W' to 0xFFF6C26B.toInt(), 'k' to 0xFF1E1C26.toInt(), '.' to 0xFFA04634.toInt()), outline = null) }

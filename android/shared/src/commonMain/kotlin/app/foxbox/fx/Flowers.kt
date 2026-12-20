@@ -126,7 +126,7 @@ class Flower(val id: String = app.foxbox.audio.newId(), var name: String = "Flow
     @Volatile var bloom = 0.6f
     /** The flower's bus volume (0..1): how loud everything on its bus is. */
     @Volatile var grow = 1f
-    /** On the Fire Escape: the bus silenced, or the only buses heard (with everything else silenced). */
+    /** On the Arrangement view: the bus silenced, or the only buses heard (with everything else silenced). */
     @Volatile var mute = false
     @Volatile var solo = false
     var inClibbins = false
@@ -365,14 +365,14 @@ class FlowerDsp(private val f: Flower) {
 /**
  * Runs the flowers: the one being auditioned in the studio over the master
  * mix, and up to five buses (three daisy chains in the Clip Launcher, or one
- * bus per flower on the Fire Escape), each with its own copy of a flower
+ * bus per flower on the Arrangement view), each with its own copy of a flower
  * applied to the blocks and audio channels routed to it.
  */
 class FlowerRack {
     companion object { const val BUSES = 5 }
-    /** True on the Fire Escape: flower mutes and solos count. */
+    /** True on the Arrangement view: flower mutes and solos count. */
     @Volatile var mixing = false
-    /** Set at the start of each block: is any bus soloed (on the Fire Escape)? */
+    /** Set at the start of each block: is any bus soloed (on the Arrangement view)? */
     var soloAny = false; private set
     fun startBlock() { var s = false; if (mixing) for (c in chains) if (c != null && c.flower.solo) s = true; soloAny = s }
     /** What a bus is heard at: its grow, unless it's muted or another bus is soloed. */

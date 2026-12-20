@@ -12,7 +12,7 @@ import app.foxbox.seq.Ticks
 import app.foxbox.seq.Transport
 
 /**
- * The Fire Escape on the shared code (the iPhone's arranger; the same rules as Android's): where a song
+ * The Arrangement view on the shared code (the iPhone's arranger; the same rules as Android's): where a song
  * is laid out in time. Each block in the session and each audio track added to it has a lane; clips and
  * takes go on the lanes from the crate (or are recorded straight in, any length), and can be moved,
  * stretched, trimmed, split, copied and pasted, snapping to quarter notes, half notes or bars.

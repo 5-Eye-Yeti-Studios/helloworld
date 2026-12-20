@@ -41,7 +41,7 @@ The synths and samplers come with 20+ presets each, the drum machines with start
 SEQUENCE, RECORD, PERFORM
 • Step sequencers up to 64 steps
 • Record clips straight into the Clip Launcher and switch scenes on the beat
-• Lay out your song on the Fire Escape, with undo and redo
+• Lay out your song on the Arrangement view, with undo and redo
 • Flowers: grow your own effects and plant them in your lil' clip garden. Draw lines through the clips you want the flower's magic to bloom into, then automate the bloom
 • An XY pad on every instrument
 • Three audio tracks with pitch quantize, NAM, dynamics and effects
@@ -66,7 +66,7 @@ First release. Welcome to 5 Eye Yeti Studios, 5iY Studios for short! A little to
   4. Pickup,
   5. the Clip Launcher,
   6. Flowers,
-  7. the fire escape mixer.
+  7. the Arrangement view mixer.
   Take them on a phone with Power + Volume-down, or use the beta check's emulator shots.
 
 ## App content answers

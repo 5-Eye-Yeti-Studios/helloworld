@@ -109,7 +109,7 @@ the behaviour match. Projects use the same `project.json` as Android.
   record one, chop it across the pads (equal, at each hit, by beat, half beat or
   bar) or go back to the kit.
 
-Also on iPhone: the Fire Escape arrangement (ARRANGE), the tuner (TUNER), the
+Also on iPhone: the Arrangement view (ARRANGE), the tuner (TUNER), the
 radio (RADIO: stations, search, REC off the air into a sampler), Noodler and
 Noodle Forge (NOODLE: sing an idea into a clip, or set tempo and scale from it), and
 Pickup's banks (Banks… beside the pads: save, load, import and share .foxbank

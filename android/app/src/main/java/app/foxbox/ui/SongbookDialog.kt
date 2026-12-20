@@ -39,7 +39,7 @@ class SongbookDialog(private val a: Activity) {
     private fun melodic(id: String) = Blocks.type(id)?.kind == BlockKind.MELODIC
     private fun clipOf(id: String) = p.clips.firstOrNull { it.id == id }
 
-    /** Melodic instruments with notes on the Fire Escape, in rail order. */
+    /** Melodic instruments with notes on the Arrangement view, in rail order. */
     private fun songLanes(): List<String> {
         val used = p.arrangement.items.filter { clipOf(it.ref)?.notes?.isNotEmpty() == true }.map { it.lane }.toSet()
         return (p.blocks + used).distinct().filter { it in used && melodic(it) }
@@ -52,7 +52,7 @@ class SongbookDialog(private val a: Activity) {
         val clips = noteClips()
         if (!whole && (clipId == null || clips.none { it.id == clipId })) clipId = clips.firstOrNull()?.id
         if (lanes.isEmpty() && clips.isEmpty()) {
-            SnesDialog.ask(a, "Songbook", "Nothing to print yet. Record some notes on a melodic instrument (a clip, or the song on the Fire Escape) and the Songbook can turn them into sheet music.", "OK" to null)
+            SnesDialog.ask(a, "Songbook", "Nothing to print yet. Record some notes on a melodic instrument (a clip, or the song on the Arrangement view) and the Songbook can turn them into sheet music.", "OK" to null)
             return
         }
         if (whole) { chosen.retainAll(lanes.toSet()); if (chosen.isEmpty()) chosen.addAll(lanes) }
@@ -62,7 +62,7 @@ class SongbookDialog(private val a: Activity) {
         val d = SnesDialog(a, "Songbook", 0.8f)
             .message("Print your idea as sheet music to hold onto and share: a PDF you can save, print or send.")
         d.item("Title: $title", Snes.PURPLE) { SnesDialog.text(a, "Title", title) { t -> if (t.isNotBlank()) title = t.trim(); show() } }
-        d.item("Print: " + if (whole) "the whole song (Fire Escape)" else "one clip: ${clipOf(clipId ?: "")?.name ?: "-"}", Snes.GREEN) { pickScope(lanes.isNotEmpty(), clips.isNotEmpty()) }
+        d.item("Print: " + if (whole) "the whole song (Arrangement view)" else "one clip: ${clipOf(clipId ?: "")?.name ?: "-"}", Snes.GREEN) { pickScope(lanes.isNotEmpty(), clips.isNotEmpty()) }
         d.item("As: ${format.label}" + (if (!app.foxbox.data.Entitlements.full && format != Songbook.Format.FAKE_BOOK) " (full version)" else ""), Snes.YELLOW) { pickFormat() }
         if (whole) d.item("Instruments: " + chosen.joinToString(", ") { title(it) }, Snes.RED) { pickInstruments(lanes) }
         if (format == Songbook.Format.FAKE_BOOK && parts.size > 1) d.item("Melody: ${title(melody ?: "")}", Snes.PURPLE) { pickMelody(parts) }
@@ -94,7 +94,7 @@ class SongbookDialog(private val a: Activity) {
 
     private fun pickScope(song: Boolean, clip: Boolean) {
         val opts = ArrayList<Pair<String, () -> Unit>>()
-        if (song) opts += "The whole song, in Fire Escape order" to { whole = true; show() }
+        if (song) opts += "The whole song, in Arrangement view order" to { whole = true; show() }
         if (clip) opts += "One clip…" to { pickClip() }
         SnesDialog.choose(a, "What to print", opts.map { it.first }) { opts[it].second() }
     }
@@ -350,7 +350,7 @@ class SongbookDialog(private val a: Activity) {
     }
 
     companion object {
-        fun show(a: Activity) { if (Studio.isOpen) { FirstSong.event("songbook"); SongbookDialog(a).show() } }
+        fun show(a: Activity) { if (Studio.isOpen) SongbookDialog(a).show() }
 
         private val DIAGRAMS = listOf("None", "Guitar", "Ukulele", "Mandolin", "Piano")
         private val NOTE_IN = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")

@@ -26,7 +26,7 @@ class Transport {
         fun onAudioTakeEnded() {}
         /** A sampler mic take finished (audio thread); ticks are where it started and ended. */
         fun onSamplerTakeEnded(startTick: Double, endTick: Double) {}
-        /** A free-length performance finished on the Fire Escape: the clips and the tick they started at. */
+        /** A free-length performance finished on the Arrangement view: the clips and the tick they started at. */
         fun onPerformance(clips: List<Clip>, startTick: Double) {}
     }
 
@@ -77,7 +77,7 @@ class Transport {
     private val players = ArrayList<ClipPlayer>()
     /** Audio thread: playing clips take up their notes again (after a key change). */
     fun refreshClips() { for (i in players.indices) players[i].refresh() }
-    /** Audio thread: playing clips and the Fire Escape take up these new notes (a key change; sorted by time). */
+    /** Audio thread: playing clips and the Arrangement view take up these new notes (a key change; sorted by time). */
     fun retune(moved: Map<Clip, List<Clip.Note>>) { for (i in players.indices) { val p = players[i]; moved[p.clip]?.let { p.refresh(it) } }; arrangement?.retune(moved) }
 
     // jobs waiting for a moment in the song: a key change at the next bar (so it can modulate an arrangement in
@@ -153,26 +153,26 @@ class Transport {
         tick = -Ticks.BAR.toDouble(); playing = true; padCount = true; changed()
     }
 
-    // ---------------------------------------------------------------- the Fire Escape (arrangement)
+    // ---------------------------------------------------------------- the Arrangement view
 
-    /** The arrangement being played (the Fire Escape is open), or null. Set through the host's post. */
+    /** The arrangement being played (the Arrangement view is open), or null. Set through the host's post. */
     var arrangement: ArrangementPlayer? = null
         set(v) { field?.releaseAll(); field = v }
-    /** Flower automation on the Fire Escape, or null. Set through the host's post. */
+    /** Flower automation on the Arrangement view, or null. Set through the host's post. */
     var flowerAuto: FlowerAutoPlayer? = null
-    /** The Fire Escape's loop region, in ticks (loops while [loopOn]). */
+    /** The Arrangement view's loop region, in ticks (loops while [loopOn]). */
     @Volatile var loopOn = false
     @Volatile var loopStart = 0.0
     @Volatile var loopEnd = 0.0
 
-    /** Start playing from tick `t` (the Fire Escape's playhead). */
+    /** Start playing from tick `t` (the Arrangement view's playhead). */
     fun playFrom(t: Double) {
         if (playing) return
         arrangement?.releaseAll()
         tick = t; playing = true; changed()
     }
 
-    /** Move the playhead while playing (a tap on the Fire Escape's ruler). */
+    /** Move the playhead while playing (a tap on the Arrangement view's ruler). */
     fun seek(t: Double) {
         arrangement?.releaseAll()
         engines.forEach { it.allOff() }
@@ -184,7 +184,7 @@ class Transport {
     @Volatile var freeRec = false; private set
 
     /**
-     * Record a performance of any length on the Fire Escape: from `from` (with one
+     * Record a performance of any length on the Arrangement view: from `from` (with one
      * bar of count-in if stopped) or from now if already playing, until pressed again
      * or stopped. Its length is exactly as long as it was played.
      */
@@ -215,7 +215,7 @@ class Transport {
         changed()
     }
 
-    /** Audio recorded on the Fire Escape: no count-in rounding, no bar rounding. */
+    /** Audio recorded on the Arrangement view: no count-in rounding, no bar rounding. */
     @Volatile var audioFree = false; private set
 
     /** Record the armed audio tracks from `from` (one bar of count-in if stopped), or from now if playing. Again to stop. */
@@ -450,7 +450,7 @@ class Transport {
             if (!freeRec && t1 >= recStart + recLen) finish()
         }
         tick = t1
-        // the Fire Escape's loop region (not while recording, so a take runs on)
+        // the Arrangement view's loop region (not while recording, so a take runs on)
         if (arr != null && loopOn && loopEnd > loopStart && t1 >= loopEnd && rec == Rec.OFF && audioRec == Rec.OFF) {
             arr.releaseAll()
             tick = loopStart + (t1 - loopEnd)
@@ -458,7 +458,7 @@ class Transport {
     }
 
     private fun step(s: Long) {
-        // the Studio's sequencers (step patterns, drum patterns) stay quiet while the Fire Escape plays the song
+        // the Studio's sequencers (step patterns, drum patterns) stay quiet while the Arrangement view plays the song
         if (s >= 0 && arrangement == null) for (i in engines.indices) engines[i].onStep(s)
         if (s >= 0) padCount = false
         val counting = audioRec == Rec.ARMED || rec == Rec.ARMED || (sampRec == Rec.ARMED && s < 0) || chopRec == Rec.ARMED || (padCount && s < 0)

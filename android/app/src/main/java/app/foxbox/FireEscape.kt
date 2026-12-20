@@ -16,7 +16,7 @@ import android.os.Handler
 import android.os.Looper
 
 /**
- * The Fire Escape: where a song is laid out in time. Each block in the session
+ * The Arrangement view: where a song is laid out in time. Each block in the session
  * and each audio track has a lane; clips and takes are laid on the lanes from the
  * crate (or recorded straight in, any length), moved, stretched, copied and pasted,
  * snapping to quarter notes, half notes or bars. Volume and pan are the very same
@@ -31,7 +31,7 @@ object FireEscape {
     private val t get() = Audio.transport
     private val main = Handler(Looper.getMainLooper())
     val arr: Arrangement get() = Studio.project.arrangement
-    /** True while the Fire Escape is on screen (its arrangement is what plays). */
+    /** True while the Arrangement view is on screen (its arrangement is what plays). */
     var open = false; private set
 
     /** Lanes, top to bottom: the session's blocks, then the audio tracks. */
@@ -46,7 +46,7 @@ object FireEscape {
         changed()
     }
 
-    /** Take an audio track off the Fire Escape (its takes stay in the project). */
+    /** Take an audio track off the Arrangement view (its takes stay in the project). */
     fun removeTrack(ch: Int) {
         arr.tracks -= ch; arr.items.removeAll { it.lane == "track$ch" }; arr.armed -= "track$ch"; arr.muted -= "track$ch"
         Audio.laneFx("track$ch").reset(); Audio.amps[ch].on.set(0f)
@@ -263,7 +263,7 @@ object FireEscape {
 
     // ------------------------------------------------------------------ flower buses and automation
 
-    /** The flowers in the garden: each one a bus on the Fire Escape. */
+    /** The flowers in the garden: each one a bus on the Arrangement view. */
     fun flowers(): List<app.foxbox.fx.Flower> = Studio.clibbinsFlowers.take(app.foxbox.fx.FlowerRack.BUSES)
     fun busOf(laneId: String): app.foxbox.fx.Flower? = arr.flowerBus[laneId]?.let { id -> flowers().firstOrNull { it.id == id } }
 
@@ -320,7 +320,7 @@ object FireEscape {
     /** Automate Flower: four counts in, then the whole song plays once while flower moves are recorded. Again to stop. */
     fun automate() {
         if (autoPass) { endPass(); return }
-        if (arr.items.isEmpty()) return Studio.message("Lay some clips on the Fire Escape first: the whole song plays while you automate")
+        if (arr.items.isEmpty()) return Studio.message("Lay some clips on the Arrangement view first: the whole song plays while you automate")
         if (flowers().isEmpty()) return Studio.message("Grow a flower first")
         if (recording) return Studio.message("Stop recording first")
         autoPass = true; passStarted = false; passAt = System.currentTimeMillis(); passRec.clear(); passStart.clear(); countInMoves.clear()
@@ -330,7 +330,7 @@ object FireEscape {
         Studio.changed()
     }
 
-    /** Called every frame while the Fire Escape is on screen: starts and ends the automation pass. */
+    /** Called every frame while the Arrangement view is on screen: starts and ends the automation pass. */
     fun pollAuto() {
         if (!autoPass || System.currentTimeMillis() - passAt < 250) return
         if (!passStarted) {
@@ -498,7 +498,7 @@ object FireEscape {
         changed()
     } }
 
-    /** An audio take on the Fire Escape finished: kept whole (no rounding to bars) and laid where it started. */
+    /** An audio take on the Arrangement view finished: kept whole (no rounding to bars) and laid where it started. */
     fun takeEnded(input: AudioIn, chans: List<Int>, startTick: Double) {
         val tpf = ticksPerFrame
         Thread {

@@ -76,9 +76,9 @@ class Project(val dir: File) {
     val spots = mutableMapOf<String, FloatArray>()
     /** Level of the master audio track. */
     var audioMaster = 0.75f
-    /** The song laid out on the Fire Escape. */
+    /** The song laid out on the Arrangement view. */
     val arrangement = app.foxbox.seq.Arrangement()
-    /** Lyrics for the Songbook: "lane:<block>" (the song's part on the Fire Escape) or "clip:<id>" → words (see score.Lyrics). */
+    /** Lyrics for the Songbook: "lane:<block>" (the song's part on the Arrangement view) or "clip:<id>" → words (see score.Lyrics). */
     val lyrics = mutableMapOf<String, String>()
 
     val samplesDir get() = File(dir, "samples")
@@ -106,7 +106,7 @@ class Project(val dir: File) {
         put("masterFx", Audio.masterFx.p.save())
         put("arrangement", arrangement.toJson())
         put("lyrics", JSONObject().apply { lyrics.forEach { (k, v) -> put(k, v) } })
-        // the Fire Escape's lane inserts (Wraith's settings with them), and the tracks' amps
+        // the Arrangement view's lane inserts (Wraith's settings with them), and the tracks' amps
         put("laneFx", JSONObject().apply { Audio.laneIds.forEachIndexed { i, id -> val f = Audio.laneFx[i]; put(id, f.p.save().put("wraith", f.wraith.p.save()).put("flower", f.flower.p.save())) } })
         put("amps", JSONArray().apply { Audio.amps.forEach { put(it.save()) } })
     }

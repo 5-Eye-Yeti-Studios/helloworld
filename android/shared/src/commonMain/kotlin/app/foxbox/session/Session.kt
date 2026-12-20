@@ -105,7 +105,7 @@ class Session(internal val host: SessionHost) : Transport.Listener {
     val flowers = mutableListOf<Flower>()
     var audioMaster = 0.75f; private set
     private var layoutSeed = 0
-    /** The arranger (the Fire Escape): the song laid out in time. */
+    /** The arranger (the Arrangement view): the song laid out in time. */
     val arranger = Arranger(this, host)
 
     fun toJson(): JSONObject = JSONObject().apply {

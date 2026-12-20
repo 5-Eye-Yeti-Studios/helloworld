@@ -19,7 +19,7 @@ class AudioClip(
     @Volatile var muted = false
     /** Stereo position, -1 (left) .. 1 (right). */
     @Volatile var pan = 0f
-    /** Recorded on the Fire Escape (a long take, kept out of Clibbins' loops). */
+    /** Recorded on the Arrangement view (a long take, kept out of Clibbins' loops). */
     var arr = false
     val seconds get() = data.size / SR.toFloat()
 

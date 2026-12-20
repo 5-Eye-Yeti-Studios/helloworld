@@ -44,7 +44,7 @@ object Audio {
     }
     val flowers = Core.flowers
 
-    // ---------------------------------------------------------------- the Fire Escape's lane inserts
+    // ---------------------------------------------------------------- the Arrangement view's lane inserts
     /** Every lane: each block type (in [engines] order), then the three audio tracks. */
     val laneIds: List<String> = engines.map { it.id } + listOf("track0", "track1", "track2")
     private val laneNames = engines.map { it.title } + listOf("Red track", "Yellow track", "Blue track")
@@ -55,7 +55,7 @@ object Audio {
     val amps = Array(3) { AmpRig(it) }
     /** Pitch classes in the project's scale (bit n = pitch class n), for Wraith. */
     @Volatile var scaleMask = 0xAB5
-    /** Lanes muted on the Fire Escape (and its mixer): silenced at their fader. */
+    /** Lanes muted on the Arrangement view (and its mixer): silenced at their fader. */
     val laneMuted = BooleanArray(laneIds.size)
 
     // ---------------------------------------------------------------- the tuner's ear

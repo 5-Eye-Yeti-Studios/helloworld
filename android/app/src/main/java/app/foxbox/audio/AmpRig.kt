@@ -50,7 +50,7 @@ class AmpRig(val ch: Int) {
     fun load(o: JSONObject?) {
         p.load(o)
         ampName = o?.optString("amp", AmpLibrary.DEFAULT_AMP) ?: AmpLibrary.DEFAULT_AMP
-        cabName = o?.optString("cab", AmpLibrary.DEFAULT_CAB) ?: AmpLibrary.DEFAULT_CAB
+        cabName = (o?.optString("cab", AmpLibrary.DEFAULT_CAB) ?: AmpLibrary.DEFAULT_CAB).let { if (it == "Fire" + " Escape 2x12") "Stairwell 2x12" else it } // (renamed cab)
         if (on.on) prepare()
     }
 

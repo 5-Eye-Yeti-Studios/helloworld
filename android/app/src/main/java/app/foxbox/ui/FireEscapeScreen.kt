@@ -24,7 +24,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/** What the Fire Escape needs from the activity (dialogs and file pickers). */
+/** What the Arrangement view needs from the activity (dialogs and file pickers). */
 interface FireHost {
     fun choose(title: String, items: List<String>, checked: Int = -1, pick: (Int) -> Unit)
     fun textDialog(title: String, initial: String, numeric: Boolean = false, done: (String) -> Unit)
@@ -40,7 +40,7 @@ interface FireHost {
 }
 
 /**
- * The Fire Escape: the song laid out along a brick wall at night. Lanes run
+ * The Arrangement view: the song laid out along a brick wall at night. Lanes run
  * left to right (one per block, one per audio track); clips are posters pasted
  * on the wall. The top bar plays, records and loops; the bottom bar edits. A
  * selected clip shows a card with its volume and pan (the same ones as in
@@ -1272,7 +1272,7 @@ fun mixColor(a: Int, b: Int, t: Float): Int {
 /** A touchable spot on the mixer: what kind of control, on which lane (null = master). */
 private class MixHit(val l: Float, val t: Float, val r: Float, val b: Float, val kind: Int, val lane: FireEscape.Lane?, val flower: app.foxbox.fx.Flower? = null)
 
-/** Each flower's colour on the Fire Escape (by its look in the garden). */
+/** Each flower's colour on the Arrangement view (by its look in the garden). */
 fun flowerColor(f: app.foxbox.fx.Flower): Int = intArrayOf(0xFFE0533F.toInt(), 0xFFF0C23B.toInt(), 0xFF4A8FD8.toInt(), 0xFFB060F0.toInt(), 0xFF3FB8AF.toInt())[Math.floorMod(f.variant, 5)]
 
 /** The compressor's readouts: input and output level and gain reduction, in dB. */

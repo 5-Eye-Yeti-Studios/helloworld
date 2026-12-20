@@ -297,7 +297,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
 
     /**
      * Change the key, scale, 7ths or octave. A new key or scale takes the melodic clips with it (in the Clip Launcher,
-     * on the blocks and on the Fire Escape; drum clips and audio takes stay), and while the music plays it waits for
+     * on the blocks and on the Arrangement view; drum clips and audio takes stay), and while the music plays it waits for
      * the next bar line, so it can modulate an arrangement in time. Changing it back before then cancels it.
      */
     fun setKey(root: Int = keyRoot, scale: Int = keyScale, seventh: Boolean = project.seventh) {
@@ -1117,7 +1117,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         Audio.liveIn = null
         val chans = armed.indices.filter { armed[it] && project.planes[it] }
         val bpm = project.bpm
-        // a take on the Fire Escape: as long as it was played, laid where it started
+        // a take on the Arrangement view: as long as it was played, laid where it started
         if (t.audioFree) { FireEscape.takeEnded(input, chans, t.audioRecStart); return }
         Thread {
             val takes = input.finish()
@@ -1316,7 +1316,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
      */
     /**
      * Sends the daisy chains to the audio thread. They belong to the Clip Launcher: while the arranger
-     * (Fire Escape) is open they rest, so everything there plays through its lane's own FX only.
+     * (Arrangement view) is open they rest, so everything there plays through its lane's own FX only.
      */
     fun syncRack() {
         val rack = Audio.flowers
@@ -1328,7 +1328,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         val blockRoute = HashMap<String, Int>()
         val mixing = FireEscape.open
         if (mixing) {
-            // on the Fire Escape every flower is a bus, and each lane plays through the one it's put on
+            // on the Arrangement view every flower is a bus, and each lane plays through the one it's put on
             val buses = project.flowers.filter { it.inClibbins }.take(FlowerRack.BUSES)
             buses.forEachIndexed { k, f -> chains[k] = old.firstOrNull { it?.flower === f } ?: FlowerRack.Chain(f) }
             for ((lane, fid) in project.arrangement.flowerBus) {
@@ -1579,6 +1579,53 @@ object Studio : Transport.Listener, MidiInput.Sink {
         val base = pu.names[pad].take(10)
         fillPads(pad, slices.mapIndexed { k, s -> "$base ${k + 1}" to s })
         message("Chopped into ${minOf(slices.size, room)} pads from pad ${pad + 1}" + if (slices.size > room) " (${slices.size - room} didn't fit)" else "")
+    }
+
+    // ---- the BPM finder: the chop source's tempo, its dead air, and chopping it onto the pads by the beat
+
+    /** The last tempo found for the chop source (null when none, or the source changed since). */
+    var chopTempo: app.foxbox.engines.TempoFinder.Result? = null
+        private set
+    private var chopTempoFor: FloatArray? = null
+    /** Half or double time, when the person hears it that way (1 = as found). */
+    var chopTempoScale = 1f
+    val chopBpm: Float? get() = chopTempo?.takeIf { chopTempoFor === Audio.pickup.chopSrc }?.let { it.bpm * chopTempoScale }
+
+    /**
+     * Find the chop source's tempo between S and E, off the main thread; S and E then move in to where the sound
+     * starts and ends. [done] gets the result on the main thread (null: not enough sound to tell).
+     */
+    fun findChopTempo(done: (app.foxbox.engines.TempoFinder.Result?) -> Unit) {
+        val pu = Audio.pickup
+        val src = pu.chopSrc
+        if (src.isEmpty()) { message("Load a sample (or use a pad's sound) first"); return }
+        val a = pu.chopTrimStart; val b = pu.chopTrimEnd
+        Thread {
+            val r = runCatching { app.foxbox.engines.TempoFinder.find(src, SR, a, b) }.getOrNull()
+            main.post {
+                if (r != null && pu.chopSrc === src) {
+                    chopTempo = r; chopTempoFor = src; chopTempoScale = 1f
+                    setChopTrim(r.soundStart, r.soundEnd)
+                    changed()
+                }
+                done(r)
+            }
+        }.start()
+    }
+
+    /** Cut the chop source onto pads 1–16 from its first beat, a slice every 1, 2, 4 or 8 beats (as few as fit). */
+    fun chopByBeats() {
+        val pu = Audio.pickup
+        val r0 = chopTempo?.takeIf { chopTempoFor === pu.chopSrc } ?: return message("Find the tempo first")
+        val r = app.foxbox.engines.TempoFinder.Result(r0.bpm * chopTempoScale, r0.confidence, r0.soundStart, r0.soundEnd,
+            r0.firstBeat, r0.beatFrames / chopTempoScale, r0.loopBars)
+        val (starts, per) = app.foxbox.engines.TempoFinder.beatStarts(r, Pickup.PADS)
+        val slices = Chop.slices(pu.chopSrc.copyOfRange(0, r.soundEnd.coerceAtMost(pu.chopSrc.size)), starts)
+        if (slices.isEmpty()) return message("Couldn't cut that sound by the beat")
+        chopUndo = pu.samples.copyOf() to pu.names.copyOf()
+        val base = pu.chopSrcName.take(8)
+        fillPads(0, slices.mapIndexed { k, s -> "$base ${k * per + 1}" to s })
+        message("Chopped onto ${minOf(slices.size, Pickup.PADS)} pads, " + (if (per == 1) "a beat each" else "$per beats each") + " at %.1f BPM".format(r.bpm))
     }
 
     // ---- rhythm chop: tap pads in time while the source plays to place chops

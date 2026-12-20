@@ -7,7 +7,7 @@ import app.foxbox.audio.Audio
 import app.foxbox.seq.Ticks
 
 /**
- * For the beta check only (`--es selftest 1` on the Fire Escape): drives the arranger's newer features
+ * For the beta check only (`--es selftest 1` on the Arrangement view): drives the arranger's newer features
  * through the real app (scene to song, undo and redo, flower buses, mute and solo, an automation pass
  * with a recorded move, the overdub lock, clear and undoing the clear) and logs each result under the
  * tag "app.foxbox.selftest" ("PASS ..." or "FAIL ..."). Nothing else uses it.
@@ -65,7 +65,7 @@ object SelfTest {
             },
             400L to {
                 val rack = Audio.flowers
-                check("the rack mixes on the Fire Escape", rack.mixing)
+                check("the rack mixes on the Arrangement view", rack.mixing)
                 val lane = FireEscape.lanes().first { !it.isTrack }
                 val k = rack.blockRoute[lane.id] ?: -1
                 check("the block is routed to its bus", k >= 0 && rack.chains[k]?.flower === fs.last(), "k=$k")

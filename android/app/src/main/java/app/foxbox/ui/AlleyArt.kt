@@ -1,8 +1,8 @@
 package app.foxbox.ui
 
 /**
- * The Fire Escape's backdrop: a 16-bit style pixel painting of a brick wall at
- * night, with an iron fire escape zig-zagging up it, lit windows, a drainpipe, an
+ * The Arrangement view's backdrop: a 16-bit style pixel painting of a brick wall at
+ * night, with iron stairs zig-zagging up it, lit windows, a drainpipe, an
  * air conditioner, string lights, plants and a cat. Painted once into a small
  * pixel buffer (no Android types, so it can be checked off the phone) and scaled
  * up with hard edges.
@@ -475,7 +475,7 @@ object AlleyArt {
         for (yy in y + h until y + h + 60) if (hash(x, yy) % 3 != 0) blend(x + 26, yy, rgb(70, 50, 46), 0.25f * (1f - (yy - y - h) / 60f))
     }
 
-    // ------------------------------------------------------------------ the fire escape, close up
+    // ------------------------------------------------------------------ the iron stairs, close up
 
     private fun ironSet(x: Int, y: Int, c: Int) {
         if (!shadowing) { set(x, y, c); return }

@@ -59,7 +59,7 @@ class TrackAmp(val ch: Int) {
     fun load(o: JSONObject?) {
         p.load(o)
         ampName = o?.optString("amp", DEFAULT_AMP) ?: DEFAULT_AMP
-        cabName = o?.optString("cab", DEFAULT_CAB) ?: DEFAULT_CAB
+        cabName = (o?.optString("cab", DEFAULT_CAB) ?: DEFAULT_CAB).let { if (it == "Fire" + " Escape 2x12") "Stairwell 2x12" else it } // (renamed cab)
     }
     fun choose(amp: String? = null, cab: String? = null) { if (amp != null) ampName = amp; if (cab != null) cabName = cab }
 
@@ -116,7 +116,7 @@ class TrackAmp(val ch: Int) {
         const val ABOUT = "No amp captures come with 5 Eye Yeti: the amp plays Neural Amp Modeler (.nam) captures you add yourself. " +
             "Capture your own rig with the free NAM trainer, or download captures that their makers share online, " +
             "keeping to each capture's licence. Import adds one or several at once; Save a copy writes one back out to your files.\n\n" +
-            "The cabinet impulses (Brick 4x12, Fire Escape 2x12, Basement 1x10, Boiler Room 4x12) are original to 5 Eye Yeti, " +
+            "The cabinet impulses (Brick 4x12, Stairwell 2x12, Basement 1x10, Boiler Room 4x12) are original to 5 Eye Yeti, " +
             "designed from a speaker model rather than captured.\n\n" +
             "Neural Amp Modeler is by Steven Atkinson: 5 Eye Yeti's own capture player follows its design (MIT licence; the full notice is in Credits & licences)."
         private const val MAX_TAPS = 2048

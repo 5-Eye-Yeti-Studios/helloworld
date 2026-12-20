@@ -12,7 +12,7 @@ import app.foxbox.seq.Theory
 
 /**
  * The Noodler key: beside the radio and notebook keys, in the same place on the
- * studio, Clibbins and the Fire Escape. Tap to start or stop, hold for its settings.
+ * studio, Clibbins and the Arrangement view. Tap to start or stop, hold for its settings.
  * While it listens its name flickers like an exotic's in the great hall, and it
  * shows the note it hears.
  */

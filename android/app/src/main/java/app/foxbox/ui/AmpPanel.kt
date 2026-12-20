@@ -10,7 +10,7 @@ import app.foxbox.data.AmpLibrary
 /**
  * The amp on an audio track, as an effect you add when you want it: until then
  * just "+ Add amp (NAM)"; once added, the capture and cabinet pickers, its
- * knobs, and Remove. Used by the Fire Escape's lane effects and by Clibbins'
+ * knobs, and Remove. Used by the Arrangement view's lane effects and by Clibbins'
  * track effects.
  */
 @SuppressLint("ViewConstructor")

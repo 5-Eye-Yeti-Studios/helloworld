@@ -26,7 +26,7 @@ no subscription and no catches. A later **$9.99** tier adds a sample library. An
 | Every instrument block, played live, all presets | ✓ | ✓ | ✓ |
 | Blocks in a song | 2 | 5 | 5 |
 | Saved songs | 3 | unlimited | unlimited |
-| Clips, Fire Escape arrangement, undo | ✓ | ✓ | ✓ |
+| Clips, Arrangement view, undo | ✓ | ✓ | ✓ |
 | Flowers (effects) | 1 per song | all | all |
 | Macros (Follow, Pick-up, Shift, Melt) | 1 per song | ✓ | ✓ |
 | Noodler capture and Noodle Forge | ✓ | ✓ | ✓ |
@@ -81,14 +81,12 @@ skippable.
 
 It extends the existing tutorial dialogs. It runs once on first launch and is replayable from the menu.
 
-**Built (December 2026), Android:** `ui/FirstSong.kt`. The first time a song opens, a welcome offers *First song*,
-*Tour* or *Explore*; both walkthroughs are in ☰ › Tutorial afterwards. A pulsing ring marks the control and a
-bubble says what to do, while every touch outside the bubble reaches the real studio. Steps: play Gusts (chords,
-then the pad); record a clip (moves on when a clip appears); record a second part on the other block (Minds in a
-new song, so the free 2-block limit is never hit); hum into the Noodler (moves on when it catches notes); open the
-Songbook; a closing note on the Clip Launcher and Fire Escape. Latch was dropped from step 2: it keeps the step
-sequencer running, which isn't what a first clip needs. Each step has Skip step and End tour. Still to do: the
-same walkthrough on iPhone.
+**Changed (December 2026):** a guided first song with coach marks was built, then removed at the owner's request.
+Instead, the shared tutorial (`session/Tutorial.kt`) is now a quick guide: what each instrument is, the workflow (Noodle
+Forge, Studio → clips → Clip Launcher → Arrangement view, Latch), the special features (chords into strings, Macros,
+the Noodler, the Songbook) and the extras. The obvious pages (play/stop/tempo, tapping a block, presets) were cut.
+**The paywall is off until release:** `Entitlements.PAYWALL = false` unlocks everything, hides the purchase menu item
+and doesn't connect Play Billing. Set it true at launch.
 
 ## New block ideas (not yet covered)
 

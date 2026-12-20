@@ -6,7 +6,7 @@ import app.foxbox.json.JSONArray
 import app.foxbox.json.JSONObject
 
 /**
- * One clip laid on the Fire Escape: which lane it's on (a block's id, or
+ * One clip laid on the Arrangement view: which lane it's on (a block's id, or
  * "track0".."track2" for the audio tracks), what it plays (a clip or take id),
  * where it starts, how long it runs and how far into its source it begins.
  * A MIDI clip repeats to fill its length; an audio take plays once.
@@ -28,7 +28,7 @@ class ArrItem(
     }
 }
 
-/** A song laid out along the Fire Escape, with an optional loop region and the grid it snaps to. */
+/** A song laid out along the Arrangement view, with an optional loop region and the grid it snaps to. */
 class Arrangement {
     val items = mutableListOf<ArrItem>()
     var loopOn = false
@@ -38,11 +38,11 @@ class Arrangement {
     var snap = 3
     /** Where ▶ starts from. */
     var playhead = 0
-    /** Lanes muted on the Fire Escape. */
+    /** Lanes muted on the Arrangement view. */
     val muted = mutableSetOf<String>()
     /** Lanes armed for recording. */
     val armed = mutableSetOf<String>()
-    /** The audio tracks added to the Fire Escape (0..2): only these get lanes. */
+    /** The audio tracks added to the Arrangement view (0..2): only these get lanes. */
     val tracks = mutableSetOf<Int>()
     /** Which flower's bus each lane plays through (lane id → flower id); the master never does. */
     val flowerBus = mutableMapOf<String, String>()
@@ -121,7 +121,7 @@ class FlowerAutoPlayer(private val lanes: Array<Lane>) {
 }
 
 /**
- * Plays the Fire Escape on the audio thread: notes from the MIDI items into their
+ * Plays the Arrangement view on the audio thread: notes from the MIDI items into their
  * blocks, and the audio items into their tracks. Holds an immutable snapshot (a new
  * player is built whenever the arrangement changes).
  */

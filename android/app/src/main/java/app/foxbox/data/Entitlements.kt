@@ -28,6 +28,12 @@ object Entitlements {
     const val LIBRARY = "library"
     const val BUNDLE = "full_library"
 
+    /**
+     * The paywall is off until the app is released: everything is unlocked, no purchase screen or menu item shows,
+     * and Play Billing isn't even connected. Set true at launch (and create the `full` product in Play Console).
+     */
+    const val PAYWALL = false
+
     const val FREE_BLOCKS = 2
     const val FREE_SONGS = 3
     const val FREE_FLOWERS = 1
@@ -42,13 +48,13 @@ object Entitlements {
     /** Called (on the main thread) when what's owned or the prices change. */
     val listeners = ArrayList<() -> Unit>()
 
-    val full: Boolean get() = betaUnlock || prefs?.getBoolean("full", false) == true
-    val library: Boolean get() = betaUnlock || prefs?.getBoolean("library", false) == true
+    val full: Boolean get() = !PAYWALL || betaUnlock || prefs?.getBoolean("full", false) == true
+    val library: Boolean get() = !PAYWALL || betaUnlock || prefs?.getBoolean("library", false) == true
 
     fun init(c: Context) {
         prefs = c.getSharedPreferences("owned", Context.MODE_PRIVATE)
         betaUnlock = runCatching { c.resources.getBoolean(app.foxbox.R.bool.beta_unlock) }.getOrDefault(false)
-        if (client != null) return
+        if (client != null || !PAYWALL) return
         client = BillingClient.newBuilder(c.applicationContext)
             .setListener { r, purchases -> if (r.responseCode == BillingClient.BillingResponseCode.OK && purchases != null) take(purchases, fromQuery = false) }
             .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())

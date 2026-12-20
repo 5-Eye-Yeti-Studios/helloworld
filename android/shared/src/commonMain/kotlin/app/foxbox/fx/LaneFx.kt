@@ -14,7 +14,7 @@ import kotlin.math.sin
 import kotlin.math.tan
 
 /**
- * The inserts on one lane of the Fire Escape (a block, or an audio track): a
+ * The inserts on one lane of the Arrangement view (a block, or an audio track): a
  * filter (low, high or band pass), a compressor, a three-band compressor and
  * Wraith. The two compressors can listen to another lane (`sources` names them,
  * after "Self") so that lane's sound pushes this one down: a sidechain.

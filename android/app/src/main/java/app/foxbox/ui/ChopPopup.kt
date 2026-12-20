@@ -61,6 +61,46 @@ object ChopPopup {
         private val nameP = Px.text(13f, Snes.INK)
         private val chopBtn = Btn(c, "● Chop", Snes.RED)
         private val useBtn = Btn(c, "Use pad", Snes.PURPLE)
+        /** The BPM finder: shows the tempo once found; tap for the details and what to do with it. */
+        private val bpmBtn = Btn(c, "Find BPM", Snes.YELLOW)
+        private var finding = false
+
+        private fun findTempo() {
+            if (finding || Audio.transport.chopRec != app.foxbox.seq.Transport.Rec.OFF) return
+            if (Studio.chopBpm != null) return tempoDialog()
+            finding = true; bpmBtn.text = "Listening…"; bpmBtn.blink = true
+            Studio.findChopTempo { r ->
+                finding = false; bpmBtn.blink = false; refresh()
+                if (r == null) SnesDialog.ask(context as Activity, "Find BPM", "Not enough rhythm to go on: the sound needs a second or more of hits " +
+                    "(drums, plucks, chords played in time). Try a longer stretch between S and E.", "OK" to null)
+                else tempoDialog()
+            }
+        }
+
+        /** What was found: the tempo (with half and double time), the dead air taken off, and what to do with it. */
+        private fun tempoDialog() {
+            val r = Studio.chopTempo ?: return
+            val a = context as Activity
+            val d = SnesDialog(a, "Tempo", wide = 0.7f)
+            fun text(): String {
+                val bpm = r.bpm * Studio.chopTempoScale
+                val sure = if (r.sure) "The beat is clear" else "The beat is faint here, so this is a best guess"
+                val loop = if (r.loopBars > 0 && Studio.chopTempoScale == 1f) " It's a ${r.loopBars}-bar loop, which pins the tempo exactly." else ""
+                val src = pu.chopSrc
+                val before = r.soundStart / app.foxbox.audio.SRF; val after = (src.size - r.soundEnd).coerceAtLeast(0) / app.foxbox.audio.SRF
+                val air = if (before + after < 0.05f) "No dead air to trim." else "Dead air left out: %.2f s before, %.2f s after (S and E moved in).".format(before, after)
+                val per = app.foxbox.engines.TempoFinder.beatStarts(app.foxbox.engines.TempoFinder.Result(bpm, r.confidence, r.soundStart, r.soundEnd,
+                    r.firstBeat, r.beatFrames / Studio.chopTempoScale, r.loopBars), app.foxbox.engines.Pickup.PADS).second
+                return "%.1f BPM\n\n$sure.$loop $air\n\nIf it feels twice as fast or half as fast, use ½× or 2×. Chop to pads cuts it from its first beat onto all 16 pads, ".format(bpm) +
+                    (if (per == 1) "a beat each." else "$per beats each, so it fits.")
+            }
+            d.message(text())
+            d.key("½×", Pal.BROWN_L, close = false) { if (Studio.chopTempoScale > 0.5f) Studio.chopTempoScale /= 2f; d.message(text()); refresh() }
+            d.key("2×", Pal.BROWN_L, close = false) { if (Studio.chopTempoScale < 2f) Studio.chopTempoScale *= 2f; d.message(text()); refresh() }
+            d.key("Song tempo", Snes.PURPLE) { Studio.chopBpm?.let { Studio.setBpm(it); Studio.message("Song tempo set to %.1f BPM".format(it)) } }
+            d.key("Chop to pads", Snes.GREEN) { Studio.chopByBeats() }
+            d.show()
+        }
         private val snap = Stepper(c, "Snap", 84, { when (Studio.chopSnap) { 1 -> "1/16"; 2 -> "1/8"; 4 -> "1/4"; else -> "Off" } }) { d ->
             val opts = intArrayOf(0, 1, 2, 4); val k = (opts.indexOf(Studio.chopSnap) + d).coerceIn(0, opts.size - 1); Studio.setChopSnap(opts[k])
         }
@@ -135,7 +175,8 @@ object ChopPopup {
             addView(wave, lp(MATCH, 0, 1f))
             val load = Btn(c, "Load sample…", Snes.GREEN).apply { onClick = { host.pickAudio("chopsrc") } }
             useBtn.onClick = { val i = Studio.selectedPad; Studio.setChopSource(pu.samples[i], pu.names[i]) }
-            addView(row(c, load, useBtn).apply { load.layoutParams = lp(0, Px.dp(40), 1f); useBtn.layoutParams = lp(0, Px.dp(40), 1f) }, lp(MATCH, WRAP))
+            bpmBtn.onClick = { findTempo() }
+            addView(row(c, load, useBtn, bpmBtn).apply { load.layoutParams = lp(0, Px.dp(40), 1f); useBtn.layoutParams = lp(0, Px.dp(40), 1f); bpmBtn.layoutParams = lp(0, Px.dp(40), 1f) }, lp(MATCH, WRAP))
             chopBtn.onClick = { Studio.rhythmChop() }
             val undo = Btn(c, "Undo").apply { onClick = { Studio.undoChop() } }
             addView(row(c, chopBtn, snap, undo).apply { chopBtn.layoutParams = lp(0, Px.dp(44), 1.3f); snap.layoutParams = lp(0, Px.dp(44), 1f); undo.layoutParams = lp(Px.dp(64), Px.dp(44)) }, lp(MATCH, WRAP))
@@ -146,7 +187,8 @@ object ChopPopup {
             chopBtn.text = when (t.chopRec) { app.foxbox.seq.Transport.Rec.ARMED -> "count-in…"; app.foxbox.seq.Transport.Rec.RECORDING -> "■ Done"; else -> "● Chop" }
             chopBtn.on = t.chopRec != app.foxbox.seq.Transport.Rec.OFF; chopBtn.blink = t.chopRec == app.foxbox.seq.Transport.Rec.ARMED
             useBtn.text = "Use pad ${Studio.selectedPad + 1}"
-            listOf(chopBtn, useBtn).forEach { it.requestLayout(); it.invalidate() }
+            if (!finding) bpmBtn.text = Studio.chopBpm?.let { "%.1f BPM".format(it) } ?: "Find BPM"
+            listOf(chopBtn, useBtn, bpmBtn).forEach { it.requestLayout(); it.invalidate() }
             snap.invalidate()
             for (i in 0 until childCount) getChildAt(i).invalidate()
         }

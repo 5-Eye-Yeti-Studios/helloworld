@@ -78,7 +78,7 @@ class RootKey(c: Context, private val engine: Engine) : PixelView(c) {
  * Note key (its pitch plus Fine Tune), with a needle in cents, and whether Root Note matches it.
  */
 @SuppressLint("ViewConstructor")
-class SampleTuner(c: Context, private val s: SampleEngine) : PixelView(c) {
+class SampleTuner(c: Context, private val s: SampleEngine, private val heard: () -> SampleEngine = { s }) : PixelView(c) {
     private val big = Px.text(15f, 0xFF20302A.toInt(), headFont = true)
     private val small = Px.text(9f, 0xFF20302A.toInt())
     init { animated = true }
@@ -90,7 +90,7 @@ class SampleTuner(c: Context, private val s: SampleEngine) : PixelView(c) {
         c.fill(u * 2, u * 2, w - u * 2, h - u * 2, if (on) 0xFF9FD8B0.toInt() else 0xFF2E3A33.toInt())
         if (!on) { small.color = 0xFF5E7466.toInt(); c.textCentered("TUNER OFF", w / 2, h / 2, small); return }
         small.color = 0xFF20302A.toInt()
-        val base = s.samplePitch()
+        val base = heard().samplePitch()
         if (base <= 0f) { c.textCentered("no clear pitch", w / 2, h / 2, small); return }
         // what the Root Note key plays: the recording at its own pitch, moved by Fine Tune
         val m = base + s.fineTune

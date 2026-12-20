@@ -23,7 +23,7 @@ class Clip(
     var inClibbins = false
     /** A jam loop: recorded in the Studio's Jam mode, loops right away, and stays out of Clibbins until kept. */
     var jam = false
-    /** A free-length performance recorded on the Fire Escape (not a loop: stays out of the Studio trays and Clibbins). */
+    /** A free-length performance recorded on the Arrangement view (not a loop: stays out of the Studio trays and Clibbins). */
     var arr = false
     var variant = 0
     /** Clibbins mixer: clip volume (scales note velocity) and mute. */

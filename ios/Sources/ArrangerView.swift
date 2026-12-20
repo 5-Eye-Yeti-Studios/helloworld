@@ -1,7 +1,7 @@
 import SwiftUI
 import Shared
 
-/// The arranger (the Fire Escape): the song laid out in time, on the shared arranger (the same rules as
+/// The arranger (the Arrangement view): the song laid out in time, on the shared arranger (the same rules as
 /// Android). A lane per block and per added audio track. Tap the ruler or an empty spot to put the
 /// playhead there; tap a clip to select it, drag it to move it (to another of its lanes too), drag its
 /// right edge to stretch it or its left edge to trim it; hold it for duplicate, split, copy and delete.
