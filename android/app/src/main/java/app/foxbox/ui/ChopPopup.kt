@@ -82,7 +82,6 @@ object ChopPopup {
             val r = Studio.chopTempo ?: return
             val a = context as Activity
             val d = SnesDialog(a, "Tempo", wide = 0.7f)
-            fun text() = tempoText() + (Studio.chopKey?.let { k -> "\n\nKey: " + Studio.keyName(k.root, k.minor) + if (k.confidence < 0.25f) " (or its relative " + (if (k.minor) "major" else "minor") + ")" else "" } ?: "")
             fun tempoText(): String {
                 val bpm = r.bpm * Studio.chopTempoScale
                 val sure = if (r.sure) "The beat is clear" else "The beat is faint here, so this is a best guess"
@@ -95,6 +94,7 @@ object ChopPopup {
                 return "%.1f BPM\n\n$sure.$loop $air\n\nIf it feels twice as fast or half as fast, use ½× or 2×. Stretch to song makes it %.1f BPM, the song's tempo, without changing its pitch. Chop to pads cuts it from its first beat onto all 16 pads, ".format(bpm, Studio.project.bpm) +
                     (if (per == 1) "a beat each." else "$per beats each, so it fits.")
             }
+            fun text() = tempoText() + (Studio.chopKey?.let { k -> "\n\nKey: " + Studio.keyName(k.root, k.minor) + if (k.confidence < 0.25f) " (or its relative " + (if (k.minor) "major" else "minor") + ")" else "" } ?: "")
             d.message(text())
             d.key("½×", Pal.BROWN_L, close = false) { if (Studio.chopTempoScale > 0.5f) Studio.chopTempoScale /= 2f; d.message(text()); refresh() }
             d.key("2×", Pal.BROWN_L, close = false) { if (Studio.chopTempoScale < 2f) Studio.chopTempoScale *= 2f; d.message(text()); refresh() }
