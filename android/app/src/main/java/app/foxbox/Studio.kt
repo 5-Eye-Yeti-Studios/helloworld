@@ -16,6 +16,7 @@ import app.foxbox.data.AudioFiles
 import app.foxbox.data.AudioIn
 import app.foxbox.data.Banks
 import app.foxbox.engines.Chop
+import app.foxbox.engines.TempoFinder
 import app.foxbox.data.DaisyChain
 import app.foxbox.data.Macro
 import app.foxbox.data.Project
@@ -1584,7 +1585,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
     // ---- the BPM finder: the chop source's tempo, its dead air, and chopping it onto the pads by the beat
 
     /** The last tempo found for the chop source (null when none, or the source changed since). */
-    var chopTempo: app.foxbox.engines.TempoFinder.Result? = null
+    var chopTempo: TempoFinder.Result? = null
         private set
     private var chopTempoFor: FloatArray? = null
     /** Half or double time, when the person hears it that way (1 = as found). */
@@ -1595,13 +1596,13 @@ object Studio : Transport.Listener, MidiInput.Sink {
      * Find the chop source's tempo between S and E, off the main thread; S and E then move in to where the sound
      * starts and ends. [done] gets the result on the main thread (null: not enough sound to tell).
      */
-    fun findChopTempo(done: (app.foxbox.engines.TempoFinder.Result?) -> Unit) {
+    fun findChopTempo(done: (TempoFinder.Result?) -> Unit) {
         val pu = Audio.pickup
         val src = pu.chopSrc
         if (src.isEmpty()) { message("Load a sample (or use a pad's sound) first"); return }
         val a = pu.chopTrimStart; val b = pu.chopTrimEnd
         Thread {
-            val r = runCatching { app.foxbox.engines.TempoFinder.find(src, SR, a, b) }.getOrNull()
+            val r = runCatching { TempoFinder.find(src, SR, a, b) }.getOrNull()
             main.post {
                 if (r != null && pu.chopSrc === src) {
                     chopTempo = r; chopTempoFor = src; chopTempoScale = 1f
@@ -1617,9 +1618,9 @@ object Studio : Transport.Listener, MidiInput.Sink {
     fun chopByBeats() {
         val pu = Audio.pickup
         val r0 = chopTempo?.takeIf { chopTempoFor === pu.chopSrc } ?: return message("Find the tempo first")
-        val r = app.foxbox.engines.TempoFinder.Result(r0.bpm * chopTempoScale, r0.confidence, r0.soundStart, r0.soundEnd,
+        val r = TempoFinder.Result(r0.bpm * chopTempoScale, r0.confidence, r0.soundStart, r0.soundEnd,
             r0.firstBeat, r0.beatFrames / chopTempoScale, r0.loopBars)
-        val (starts, per) = app.foxbox.engines.TempoFinder.beatStarts(r, Pickup.PADS)
+        val (starts, per) = TempoFinder.beatStarts(r, Pickup.PADS)
         val slices = Chop.slices(pu.chopSrc.copyOfRange(0, r.soundEnd.coerceAtMost(pu.chopSrc.size)), starts)
         if (slices.isEmpty()) return message("Couldn't cut that sound by the beat")
         chopUndo = pu.samples.copyOf() to pu.names.copyOf()
