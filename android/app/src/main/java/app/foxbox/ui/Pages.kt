@@ -612,11 +612,43 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
         val d = SnesDialog(a, "Sample Edit · Pad ${i + 1}", wide = 0.94f)
         d.view(editor)
         d.key("Hit it", Snes.YELLOW, close = false) { val p = builtFor; Studio.hitPad(p, 0.85f); Studio.releasePad(p) }
+        d.key("Match BPM", Pal.BROWN_L, close = false) { matchPadBpm(a, builtFor) }
         d.key("Save to files", Snes.PURPLE, close = false) { val p = builtFor; Studio.saveSample?.invoke("pickup", pu.shapedPad(p), "Pad ${p + 1} ${pu.names[p]}") }
         d.key("Done", Snes.GREEN) { }
         d.onDismiss { popupOpen = false; recBtn = null; tuner = null; builtFor = -1; Studio.save(); refresh() }
         d.show()
         refresh()
+    }
+
+    /**
+     * Stretch the pad's sound to the song's tempo, pitch kept: find its tempo, offer the reading nearest the song's
+     * (half or double time when that's closer), stretch, and offer Undo.
+     */
+    private fun matchPadBpm(a: android.app.Activity, i: Int) {
+        if (i < 0) return
+        val song = Studio.project.bpm
+        Studio.message("Listening for pad ${i + 1}'s tempo…")
+        Studio.findPadTempo(i) { r ->
+            if (r == null) {
+                SnesDialog.ask(a, "Match BPM", "Pad ${i + 1} has no steady beat to match (a single hit, or too short). BPM match is for loops and phrases.", "OK" to null)
+                return@findPadTempo
+            }
+            var from = app.foxbox.engines.TimeStretch.nearestFeel(r.bpm, song)
+            val d = SnesDialog(a, "Match BPM · Pad ${i + 1}", wide = 0.7f)
+            fun text() = "Pad ${i + 1} sounds like %.1f BPM".format(from) + (if (r.sure) "." else " (the beat is faint, so this is a best guess).") +
+                "\n\nStretch it to the song's %.1f BPM? Its pitch stays the same. If it feels twice or half as fast, use ½× or 2× first.".format(song)
+            d.message(text())
+            d.key("½×", Pal.BROWN_L, close = false) { if (from / 2 >= song / 4) { from /= 2; d.message(text()) } }
+            d.key("2×", Pal.BROWN_L, close = false) { if (from * 2 <= song * 4) { from *= 2; d.message(text()) } }
+            d.key("Cancel", Snes.RED) { }
+            d.key("Stretch", Snes.GREEN) {
+                Studio.message("Stretching pad ${i + 1}…")
+                Studio.stretchPadToSong(i, from) { undo ->
+                    SnesDialog.ask(a, "Match BPM", "Pad ${i + 1} now plays at %.1f BPM, the song's tempo.".format(song), "Undo" to undo, "Keep" to null)
+                }
+            }
+            d.show()
+        }
     }
 
     /** True while a rhythm chop pass is counting in or playing (its pop-up steps aside): pad taps place chops instead of playing. */

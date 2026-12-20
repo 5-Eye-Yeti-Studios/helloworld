@@ -298,6 +298,10 @@ drum synthesis; nothing is recorded):
   whether the beat was clear or a best guess, offers **½×** and **2×** for half or double time, sets the
   **song tempo** to it, or **chops it onto all 16 pads** from its first beat (a slice every 1, 2, 4 or 8 beats,
   as few as fit)
+- **Stretch to song** (in the tempo box) and **Match BPM** (in a pad's Sample Edit): stretch the sample to the
+  song's tempo without changing its pitch. Match BPM listens for the pad's tempo first and offers the reading
+  nearest the song's (half or double time when that's closer); Undo puts the pad back, and **Original tempo**
+  puts the chop sample back
 - **Sample Edit** (on the page; the top bar's Sound Design is the whole sampler) opens the selected pad's sound in a pop-up, with **Hit it**
 - **Seq**: the pad sequencer takes the pads' place, big enough to play on: a scrolling grid with a row for every pad, 16, 32, 48 or 64 steps
   (tap off → hit → accent, drag along a row to paint), plus a

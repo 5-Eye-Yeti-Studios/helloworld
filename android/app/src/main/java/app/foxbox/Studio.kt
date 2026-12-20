@@ -18,6 +18,7 @@ import app.foxbox.data.AudioIn
 import app.foxbox.data.Banks
 import app.foxbox.engines.Chop
 import app.foxbox.engines.TempoFinder
+import app.foxbox.engines.TimeStretch
 import app.foxbox.data.DaisyChain
 import app.foxbox.data.Macro
 import app.foxbox.data.Project
@@ -1646,6 +1647,79 @@ object Studio : Transport.Listener, MidiInput.Sink {
         val base = pu.chopSrcName.take(8)
         fillPads(0, slices.mapIndexed { k, s -> "$base ${k * per + 1}" to s })
         message("Chopped onto ${minOf(slices.size, Pickup.PADS)} pads, " + (if (per == 1) "a beat each" else "$per beats each") + " at %.1f BPM".format(r.bpm))
+    }
+
+    // ---- BPM match: stretch a sound to the song's tempo, its pitch kept
+
+    /** The chop source before it was stretched to the song (for "Original tempo"). */
+    private var chopUnstretched: Triple<FloatArray, String, Pair<TempoFinder.Result, Float>>? = null
+    /** The stretched source, so "Original tempo" only shows while it's still the one loaded. */
+    private var chopStretched: FloatArray? = null
+    val canUnstretchChop get() = chopUnstretched != null && chopStretched != null && Audio.pickup.chopSrc === chopStretched
+
+    /** Stretch the chop source from its found tempo (with ½× or 2×) to the song's, then keep chopping as before. */
+    fun matchChopToSong(done: () -> Unit = {}) {
+        val pu = Audio.pickup
+        val r0 = chopTempo?.takeIf { chopTempoFor === pu.chopSrc } ?: return message("Find the tempo first")
+        val src = pu.chopSrc; val name = pu.chopSrcName; val scale = chopTempoScale
+        val from = r0.bpm * scale; val to = project.bpm
+        val ratio = from.toDouble() / to
+        if (kotlin.math.abs(ratio - 1) < 0.002) return message("It's already at the song's tempo")
+        message("Stretching from %.1f to %.1f BPM…".format(from, to))
+        Thread {
+            val y = TimeStretch.stretch(src, SR, ratio)
+            main.post {
+                if (pu.chopSrc !== src) return@post
+                // stretching again keeps the very first original
+                if (!canUnstretchChop) chopUnstretched = Triple(src, name, r0 to scale)
+                chopStretched = y
+                fun f(x: Int) = (x * ratio).toInt()
+                pu.setChopSource(y, name.replace(Regex(" @[0-9.]+$"), "") + " @%.0f".format(to))
+                synchronized(chopMarks) { chopMarks.clear() }; chopFirstPad = -1
+                chopTempo = TempoFinder.Result(to, r0.confidence, f(r0.soundStart), f(r0.soundEnd), f(r0.firstBeat), r0.beatFrames / scale * ratio, r0.loopBars)
+                chopTempoFor = y; chopTempoScale = 1f
+                setChopTrim(f(r0.soundStart), f(r0.soundEnd))
+                message("Stretched to the song's %.1f BPM, same pitch. Chop to pads still works.".format(to))
+                changed(); done()
+            }
+        }.start()
+    }
+
+    /** Put the chop source back as it was before [matchChopToSong]. */
+    fun unstretchChop() {
+        val (src, name, t0) = chopUnstretched ?: return
+        chopUnstretched = null; chopStretched = null
+        val pu = Audio.pickup
+        pu.setChopSource(src, name)
+        synchronized(chopMarks) { chopMarks.clear() }; chopFirstPad = -1
+        chopTempo = t0.first; chopTempoFor = src; chopTempoScale = t0.second
+        setChopTrim(t0.first.soundStart, t0.first.soundEnd)
+        message("Back to the original tempo"); changed()
+    }
+
+    /** Find a pad's tempo off the main thread; [done] gets it (or null) on the main thread. */
+    fun findPadTempo(i: Int, done: (TempoFinder.Result?) -> Unit) {
+        val d = Audio.pickup.samples[i]
+        if (d.size < SR / 2) { done(null); return }
+        Thread { val r = runCatching { TempoFinder.find(d, SR, 0, d.size) }.getOrNull(); main.post { done(r) } }.start()
+    }
+
+    /** Stretch pad [i] from [fromBpm] to the song's tempo, pitch kept. [done] gets the undo on the main thread. */
+    fun stretchPadToSong(i: Int, fromBpm: Float, done: (undo: () -> Unit) -> Unit) {
+        val pu = Audio.pickup
+        val d = pu.samples[i]; val name = pu.names[i]; val to = project.bpm
+        Thread {
+            val y = TimeStretch.stretch(d, SR, fromBpm.toDouble() / to)
+            main.post {
+                if (pu.samples[i] !== d) return@post
+                pu.setPadSample(i, y, name)
+                Thread { storePad(i, y) }.start()
+                save(); changed()
+                done {
+                    if (pu.samples[i] === y) { pu.setPadSample(i, d, name); Thread { storePad(i, d) }.start(); save(); changed(); message("Pad ${i + 1} is back as it was") }
+                }
+            }
+        }.start()
     }
 
     // ---- rhythm chop: tap pads in time while the source plays to place chops

@@ -14,7 +14,7 @@ class TempoFinderTest {
     private val rate = 48000
 
     /** A drum pattern at [bpm] for [beats] beats, with [lead] and [tail] seconds of near silence around it. */
-    private fun loop(bpm: Double, beats: Double, lead: Double, tail: Double, seed: Int, swing: Double = 0.0, style: Int = 0): FloatArray {
+    internal fun loop(bpm: Double, beats: Double, lead: Double, tail: Double, seed: Int, swing: Double = 0.0, style: Int = 0): FloatArray {
         val rnd = Random(seed)
         val beat = 60.0 / bpm * rate
         val body = (beats * beat).toInt()

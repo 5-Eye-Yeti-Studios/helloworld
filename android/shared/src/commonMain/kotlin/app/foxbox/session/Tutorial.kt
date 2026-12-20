@@ -31,7 +31,7 @@ object Tutorial {
             "Minds: generative drums. Start from a plain beat and turn up Generative, mutation and chaos to let it evolve. " +
                 "Hollows: modelled drums and percussion where every hit lands on what's still ringing, so fast rides build into a wash. " +
                 "Any pad can be any sound. " +
-                "Pickup: a vintage 16-pad sampler. Load or record into pads, chop one long sample across all 16 (it finds the tempo for you), " +
+                "Pickup: a vintage 16-pad sampler. Load or record into pads, chop one long sample across all 16 (it finds the tempo for you, and can stretch it to the song's tempo), " +
                 "and sequence them in its grid.", icon = "hollows"),
 
         // ---- the workflow
@@ -90,7 +90,8 @@ object Tutorial {
             "Tuner (in ☰) for your guitar or voice; Reflections, Leaves and every Pickup pad have one built in too. " +
                 "Radio plays internet stations (and can record into a sampler, for your own use). The notebook holds lyrics and sketches. " +
                 "Presets, banks, Minds and Hollows sounds all import and export to share. Plug in a MIDI keyboard or pad controller and it just plays. " +
-                "Changing key moves every melodic clip with it.", screen = "studio"),
+                "Changing key moves every melodic clip with it. " +
+                "Nothing lands in your storage unless you save it: takes, songs, samples and sheet music go to a 5iY folder (Documents, unless you pick another place in File), each named for you first.", screen = "studio"),
     )
 
     fun count() = STEPS.size

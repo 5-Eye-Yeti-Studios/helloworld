@@ -91,13 +91,15 @@ object ChopPopup {
                 val air = if (before + after < 0.05f) "No dead air to trim." else "Dead air left out: %.2f s before, %.2f s after (S and E moved in).".format(before, after)
                 val per = app.foxbox.engines.TempoFinder.beatStarts(app.foxbox.engines.TempoFinder.Result(bpm, r.confidence, r.soundStart, r.soundEnd,
                     r.firstBeat, r.beatFrames / Studio.chopTempoScale, r.loopBars), app.foxbox.engines.Pickup.PADS).second
-                return "%.1f BPM\n\n$sure.$loop $air\n\nIf it feels twice as fast or half as fast, use ½× or 2×. Chop to pads cuts it from its first beat onto all 16 pads, ".format(bpm) +
+                return "%.1f BPM\n\n$sure.$loop $air\n\nIf it feels twice as fast or half as fast, use ½× or 2×. Stretch to song makes it %.1f BPM, the song's tempo, without changing its pitch. Chop to pads cuts it from its first beat onto all 16 pads, ".format(bpm, Studio.project.bpm) +
                     (if (per == 1) "a beat each." else "$per beats each, so it fits.")
             }
             d.message(text())
             d.key("½×", Pal.BROWN_L, close = false) { if (Studio.chopTempoScale > 0.5f) Studio.chopTempoScale /= 2f; d.message(text()); refresh() }
             d.key("2×", Pal.BROWN_L, close = false) { if (Studio.chopTempoScale < 2f) Studio.chopTempoScale *= 2f; d.message(text()); refresh() }
-            d.key("Song tempo", Snes.PURPLE) { Studio.chopBpm?.let { Studio.setBpm(it); Studio.message("Song tempo set to %.1f BPM".format(it)) } }
+            d.key("Set song to this", Snes.PURPLE) { Studio.chopBpm?.let { Studio.setBpm(it); Studio.message("Song tempo set to %.1f BPM".format(it)) } }
+            d.key("Stretch to song", Snes.YELLOW) { Studio.matchChopToSong { refresh() } }
+            if (Studio.canUnstretchChop) d.key("Original tempo", Pal.BROWN_L) { Studio.unstretchChop(); refresh() }
             d.key("Chop to pads", Snes.GREEN) { Studio.chopByBeats() }
             d.show()
         }
