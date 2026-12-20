@@ -298,7 +298,7 @@ drum synthesis; nothing is recorded):
   whether the beat was clear or a best guess, offers **½×** and **2×** for half or double time, sets the
   **song tempo** to it, or **chops it onto all 16 pads** from its first beat (a slice every 1, 2, 4 or 8 beats,
   as few as fit)
-- **Sound Design** opens the selected pad's sound in a pop-up, with **Hit it**
+- **Sample Edit** (on the page; the top bar's Sound Design is the whole sampler) opens the selected pad's sound in a pop-up, with **Hit it**
 - **Seq**: the pad sequencer takes the pads' place, big enough to play on: a scrolling grid with a row for every pad, 16, 32, 48 or 64 steps
   (tap off → hit → accent, drag along a row to paint), plus a
   **Sequencer ON/OFF** switch and **Latch**

@@ -457,7 +457,7 @@ class SeqPanel(c: Context, private val seq: NoteSeq, private val accent: Int) : 
 
 /**
  * Pickup: truck-dashboard XY pad | 16 pads (classic 4x4 sampler layout, pad 1 bottom left), or in Seq mode the
- * pad sequencer in their place, as big as the page allows | the switches. Sound Design opens the selected
+ * pad sequencer in their place, as big as the page allows | the switches. Sample Edit opens the selected
  * pad's sound (on a grey slab) in a pop-up, with Hit it.
  */
 @SuppressLint("ViewConstructor")
@@ -467,7 +467,7 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
     private var editor = GreySlab(c)
     private var popupOpen = false
     private val seqPanel = PadSeqPanel(c)
-    private val soundTab = Btn(c, "Sound Design", Pal.ROSE).apply { stacked = true }
+    private val soundTab = Btn(c, "Sample Edit", Pal.ROSE).apply { stacked = true }
     private val seqTab = Btn(c, "Seq", Pal.ROSE)
     /** 0 the pads, 1 the pad sequencer in their place. */
     private var mode = 0
@@ -609,7 +609,7 @@ class PickupPage(c: Context, private val host: Host) : LinearLayout(c) {
         editor = GreySlab(context)
         buildEditor(i)
         popupOpen = true
-        val d = SnesDialog(a, "Pickup · Pad ${i + 1}", wide = 0.94f)
+        val d = SnesDialog(a, "Sample Edit · Pad ${i + 1}", wide = 0.94f)
         d.view(editor)
         d.key("Hit it", Snes.YELLOW, close = false) { val p = builtFor; Studio.hitPad(p, 0.85f); Studio.releasePad(p) }
         d.key("Done", Snes.GREEN) { }
