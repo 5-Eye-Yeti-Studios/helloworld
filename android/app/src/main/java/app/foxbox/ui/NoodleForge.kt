@@ -95,6 +95,7 @@ class NoodleForge(private val a: Activity, private val tour: Boolean = false) {
                     "1. Knock or tap 4 steady beats. That sets the tempo.\n" +
                     "2. Straight after, sing or play your idea, one note at a time, and tap Done.\n" +
                     "3. Pick the scale that sounds right and tap Keep it.\n\n" +
+                    "Tip: keep it short and simple. A few bars of clear, separate notes works best: hum a hook, not the whole song. You can always forge another idea later.\n\n" +
                     "Nothing in your song changes until you tap Keep it.")
                 .key("Let's forge", Snes.GREEN, then = null).show()
         }
@@ -309,7 +310,7 @@ class NoodleForge(private val a: Activity, private val tour: Boolean = false) {
 
         private fun ready(c: Canvas, w: Float, top: Float, bottom: Float) { with(Snes) {
             headline(c, "Set up your song from a quick idea", w / 2, top + Px.dp(22f), w - Px.dp(40f))
-            val steps = listOf("Knock or tap\n4 steady beats", "Sing or play\nyour idea", "Pick the scale\nand keep it")
+            val steps = listOf("Knock or tap\n4 steady beats", "Sing or play a\nshort, simple idea", "Pick the scale\nand keep it")
             val gap = Px.dp(14f)
             val bw = minOf(Px.dp(200f), (w - Px.dp(64f) - gap * 2) / 3f)
             val total = bw * 3 + gap * 2
@@ -369,6 +370,7 @@ class NoodleForge(private val a: Activity, private val tour: Boolean = false) {
             if (trail.isEmpty()) { small.color = DEEP; c.textCentered("Notes you sing or play show up here", w / 2, ty + Px.dp(14f), small); small.color = INK }
             val hint = quietHint(since)
             if (hint.isNotEmpty()) { body.color = PURPLE_D; c.textFit(hint, w / 2, ty + Px.dp(50f), w - Px.dp(40f), body); body.color = INK }
+            else { small.color = DEEP; c.textFit("Short and simple works best: a few bars, one clear note at a time.", w / 2, ty + Px.dp(50f), w - Px.dp(40f), small); small.color = INK }
             meter(c, w, bottom)
         } }
 

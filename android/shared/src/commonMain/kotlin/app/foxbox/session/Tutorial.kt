@@ -38,7 +38,8 @@ object Tutorial {
         Step("Start from an idea: Noodle Forge",
             "Don't know the tempo or key? Noodle Forge works them out. Tap four steady beats on the phone or the table (that's the tempo), " +
                 "then sing, hum or play your idea one note at a time and tap Done. It lists the scales your idea fits, best first; " +
-                "Keep it sets the song's tempo and key and saves the idea as a clip. Nothing changes until you tap Keep it.",
+                "Keep it sets the song's tempo and key and saves the idea as a clip. Nothing changes until you tap Keep it. " +
+                "Keep it short and simple: a few bars of clear notes (a hook, not the whole song) gives the best result.",
             android = "It's offered when you start a new song, and from your song's name (top left) › ⚒ Set up this song with Noodle Forge.",
             screen = "forge:ready"),
         Step("The workflow",

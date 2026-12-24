@@ -24,7 +24,7 @@ no subscription and no catches. A later **$9.99** tier adds a sample library. An
 | | Free | Full, $5.99 once | Full + Library, $9.99 once |
 |---|---|---|---|
 | Every instrument block, played live, all presets | ✓ | ✓ | ✓ |
-| Blocks in a song | 2 | 5 | 5 |
+| Instruments (blocks) in a song | 3 | 6 | 6 |
 | Saved songs | 3 | unlimited | unlimited |
 | Clips, Arrangement view, undo | ✓ | ✓ | ✓ |
 | Flowers (effects) | 1 per song | all | all |
@@ -85,8 +85,8 @@ It extends the existing tutorial dialogs. It runs once on first launch and is re
 Instead, the shared tutorial (`session/Tutorial.kt`) is now a quick guide: what each instrument is, the workflow (Noodle
 Forge, Studio → clips → Clip Launcher → Arrangement view, Latch), the special features (chords into strings, Macros,
 the Noodler, the Songbook) and the extras. The obvious pages (play/stop/tempo, tapping a block, presets) were cut.
-**The paywall is off until release:** `Entitlements.PAYWALL = false` unlocks everything, hides the purchase menu item
-and doesn't connect Play Billing. Set it true at launch.
+**The paywall is on for the early release (December 2026):** `Entitlements.PAYWALL = true`, and the free version plays
+3 instruments in a song (`FREE_BLOCKS = 3`; Full plays up to 6). Setting `PAYWALL = false` unlocks everything again.
 
 ## New block ideas (not yet covered)
 

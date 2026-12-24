@@ -29,12 +29,13 @@ object Entitlements {
     const val BUNDLE = "full_library"
 
     /**
-     * The paywall is off until the app is released: everything is unlocked, no purchase screen or menu item shows,
-     * and Play Billing isn't even connected. Set true at launch (and create the `full` product in Play Console).
+     * The paywall is on (early release): the free version plays [FREE_BLOCKS] instruments in a song, and Full
+     * unlocks the rest. Needs the `full` one-time product in Play Console. Set false to unlock everything again
+     * (no purchase screen or menu item, and Play Billing isn't connected).
      */
-    const val PAYWALL = false
+    const val PAYWALL = true
 
-    const val FREE_BLOCKS = 2
+    const val FREE_BLOCKS = 3
     const val FREE_SONGS = 3
     const val FREE_FLOWERS = 1
     const val FREE_MACROS = 1
