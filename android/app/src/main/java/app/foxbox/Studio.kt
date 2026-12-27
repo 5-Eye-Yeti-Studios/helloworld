@@ -139,7 +139,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
             runCatching { ProjectStore.saveClipMidi(p, c) }
         }
         flower = p.flowers.first()
-        armed.fill(false); monitor.fill(false)
+        armed.fill(false); monitor.fill(false); cued.clear()
         // The three audio tracks always exist (like tracks in a DAW).
         p.planes.fill(true)
         applyKey()
@@ -905,7 +905,15 @@ object Studio : Transport.Listener, MidiInput.Sink {
 
     // ------------------------------------------------------------------ transport
 
-    fun play() = Audio.post { if (!t.playing) t.play() }
+    /** ▶ in the Studio: starts the clock and, together with it, every highlighted clip (see [cueClip]). */
+    fun play() {
+        val go = cuedClips()
+        Audio.post {
+            val start = !t.playing
+            if (start) t.play()
+            if (t.arrangement == null) for ((c, e) in go) t.launch(c, e, if (start) 0.0 else null)
+        }
+    }
     fun stop() = Audio.post { t.stop() }
     fun togglePlay() = Audio.post { if (t.playing) t.stop() else t.play() }
 
@@ -917,6 +925,23 @@ object Studio : Transport.Listener, MidiInput.Sink {
         private set
     fun selectClip(c: Clip?) { selectedClip = c; changed() }
 
+    /**
+     * Highlighted clips on the Studio screen, one per instrument (instrument id → clip id). Tapping a clip highlights
+     * it (in place of another on the same instrument) and tapping it again lets it go. Play and ● Record clip start
+     * every highlighted clip at once: with Record, they wait out the count-in and start as the recording does.
+     */
+    private val cued = LinkedHashMap<String, String>()
+    fun isCued(c: Clip) = cued[c.engine] == c.id
+    fun cueClip(c: Clip) {
+        if (cued[c.engine] == c.id) cued.remove(c.engine) else cued[c.engine] = c.id
+        selectedClip = c; changed()
+    }
+    /** The highlighted clips still in the song, with the instrument each plays on. */
+    private fun cuedClips(): List<Pair<Clip, Engine>> {
+        cued.entries.removeAll { (eng, id) -> eng !in project.blocks || project.clips.none { it.id == id } }
+        return cued.values.mapNotNull { id -> project.clips.firstOrNull { it.id == id } }.map { it to engine(it.engine) }
+    }
+
     /** ● in the Studio: records the block in front into a clip. Again to finish early. */
     fun recordMidi() {
         val e = if (page == FLOWERS) melodic else current
@@ -924,7 +949,13 @@ object Studio : Transport.Listener, MidiInput.Sink {
         if (!recording) {
             if (clipsFor(e).size >= MAX_CLIPS) return message("${e.title} holds $MAX_CLIPS clips. Delete one (hold it) to record another.")
         }
-        Audio.post { t.record(e, barsFor(e) * Ticks.BAR) }
+        val go = if (recording) emptyList() else cuedClips()
+        Audio.post {
+            val was = t.rec
+            t.record(e, barsFor(e) * Ticks.BAR)
+            // highlighted clips wait out the count-in and start with the recording
+            if (was == Transport.Rec.OFF && t.rec == Transport.Rec.ARMED && t.arrangement == null) for ((c, ce) in go) t.launch(c, ce, t.recStart)
+        }
     }
     fun barsFor(e: Engine) = clipBars[e.id] ?: 2
     fun setBarsFor(e: Engine, bars: Int) { clipBars[e.id] = bars.coerceIn(1, 16); changed() }
@@ -1184,6 +1215,7 @@ object Studio : Transport.Listener, MidiInput.Sink {
         Audio.post { t.stopClip(c.id) }
         project.clips.remove(c); dropFromClibbins(c.id)
         if (selectedClip === c) selectedClip = null
+        if (cued[c.engine] == c.id) cued.remove(c.engine)
         save(); changed()
     }
 

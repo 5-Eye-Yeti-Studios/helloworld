@@ -309,18 +309,19 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         val e = Studio.current
         val clips = Studio.clipsFor(e)
         val sel = Studio.selectedClip
-        val sig = e.id + clips.joinToString { it.id + it.name + it.bars + Studio.isPlaying(it) + it.muted } + sel?.id
+        val sig = e.id + clips.joinToString { it.id + it.name + it.bars + Studio.isPlaying(it) + Studio.isCued(it) + it.muted } + sel?.id
         if (sig == chipSig) return
         chipSig = sig
         chips.removeAllViews()
         if (clips.isEmpty()) chips.addView(Btn(context, "No clips yet: ● Record clip", Pal.BROWN), lp(WRAP, Px.dp(KEY)))
         clips.forEach { clip ->
             val playing = Studio.isPlaying(clip)
-            val label = (if (playing) "▶ " else "") + clip.name + " · ${fmtBars(clip)}" + (if (clip === sel) " ◀" else "")
+            val cued = Studio.isCued(clip)
+            val label = (if (playing) "▶ " else if (cued) "◆ " else "") + clip.name + " · ${fmtBars(clip)}"
             chips.addView(Btn(context, label, Pal.accent(clip.engine)).apply {
-                on = playing; icon = Sprites.icon(clip.engine)
-                // tap previews it
-                onClick = { Studio.selectClip(clip); Studio.toggleClip(clip) }
+                on = cued || playing; icon = Sprites.icon(clip.engine)
+                // tap highlights it (one per instrument); Play or ● Record clip starts every highlighted clip together
+                onClick = { Studio.cueClip(clip) }
                 onLong = { host.clipMenu(clip) }
             }, lp(WRAP, Px.dp(KEY)))
         }

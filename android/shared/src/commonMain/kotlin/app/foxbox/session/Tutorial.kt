@@ -45,7 +45,8 @@ object Tutorial {
         Step("The workflow",
             "Studio → clips → Clip Launcher → Arrangement view. In the Studio, play a block and tap ● Record clip: after a count-in, " +
                 "what you play becomes a clip (nothing is snapped to a grid, so your feel stays). Record a part on a second block the same way, " +
-                "and tap clips in the bottom bar to hear them together. Every clip goes straight into the Clip Launcher, which plays clips as scenes, " +
+                "and tap clips in the bottom bar to highlight them (one per instrument; tap again to let go): ▶ plays every highlighted clip together, " +
+                "and ● Record clip starts them after the count-in, so you can play along. Every clip goes straight into the Clip Launcher, which plays clips as scenes, " +
                 "and the Arrangement view lays scenes out into a whole song.", screen = "studio"),
         Step("Sequencers and Latch",
             "Seq swaps the strum pad for a step grid (single notes in your scale, up to 64 steps) while the chord keys play over it. " +

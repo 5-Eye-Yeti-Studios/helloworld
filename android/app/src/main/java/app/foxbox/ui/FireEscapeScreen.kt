@@ -857,6 +857,7 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
             row.addView(Btn(a, "● Arm", Snes.RED).apply { on = FireEscape.isArmed(lane.id); onClick = { FireEscape.toggleArm(lane.id); rebuild() } }, lp(0, Px.dp(42), 1f))
             row.addView(Btn(a, "Mute", Snes.YELLOW).apply { on = FireEscape.isMuted(lane.id); onClick = { FireEscape.toggleMute(lane.id); rebuild() } }, lp(0, Px.dp(42), 1f).apply { leftMargin = Px.dp(4) })
             if (lane.isTrack) row.addView(Btn(a, if (fx.stereo.on) "Stereo" else "Mono", Pal.AQUA).apply { on = fx.stereo.on; onClick = { FireEscape.toggleStereo(lane.channel); rebuild() } }, lp(0, Px.dp(42), 1f).apply { leftMargin = Px.dp(4) })
+            if (lane.isTrack) row.addView(Btn(a, "Mon", Snes.GREEN).apply { on = Studio.monitor[lane.channel]; onClick = { Studio.toggleMonitor(lane.channel); rebuild() } }, lp(0, Px.dp(42), 1f).apply { leftMargin = Px.dp(4) })
             box.addView(row, lp(MATCH, Px.dp(44)))
             // a block: play it full screen over the alley, armed, to record a performance
             if (!lane.isTrack) box.addView(Btn(a, "▶ Play surface: perform & record", laneColor(lane.id)).apply {
@@ -1096,10 +1097,19 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
                 y += Px.dp(23f)
                 // effects and sidechain
                 val n = fx.effects.count { it.second.on } + if (lane.isTrack && Audio.amps[lane.channel].on.on) 1 else 0
-                c.pixelBox(l + Px.dp(3f), y, r - Px.dp(3f), y + Px.dp(20f), if (n > 0) Snes.PURPLE else 0xFF4A4256.toInt())
+                // a track: Mon (hear its input live, playing or not) beside FX
+                val fl = if (lane.isTrack) (l + r) / 2 + Px.dp(1f) else l + Px.dp(3f)
+                if (lane.isTrack) {
+                    val mon = Studio.monitor[lane.channel]
+                    c.pixelBox(l + Px.dp(3f), y, fl - Px.dp(2f), y + Px.dp(20f), if (mon) Snes.GREEN else 0xFF4A4256.toInt())
+                    tp.color = if (mon) textOn(Snes.GREEN) else Pal.CREAM; tp.textSize = Px.dp(9f)
+                    c.textFit("Mon", (l + fl) / 2, y + Px.dp(10f), fl - l - Px.dp(8f), tp)
+                    hits += MixHit(l, y, fl - Px.dp(1f), y + Px.dp(20f), 16, lane)
+                }
+                c.pixelBox(fl, y, r - Px.dp(3f), y + Px.dp(20f), if (n > 0) Snes.PURPLE else 0xFF4A4256.toInt())
                 tp.color = Pal.CREAM; tp.textSize = Px.dp(9f)
-                c.textFit(if (n > 0) "FX ($n)" else "FX +", (l + r) / 2, y + Px.dp(10f), r - l - Px.dp(10f), tp)
-                hits += MixHit(l, y, r, y + Px.dp(20f), 4, lane); y += Px.dp(23f)
+                c.textFit(if (n > 0) "FX ($n)" else "FX +", (fl + r) / 2, y + Px.dp(10f), r - fl - Px.dp(6f), tp)
+                hits += MixHit(fl, y, r, y + Px.dp(20f), 4, lane); y += Px.dp(23f)
                 val sc = sidechainName(lane)
                 c.pixelBox(l + Px.dp(3f), y, r - Px.dp(3f), y + Px.dp(20f), if (sc != "Off") 0xFF5A4A8A.toInt() else 0xFF4A4256.toInt())
                 c.textFit("SC: $sc", (l + r) / 2, y + Px.dp(10f), r - l - Px.dp(10f), tp)
@@ -1198,6 +1208,7 @@ class FireEscapeScreen(c: Context, private val host: Host, private val fire: Fir
                         11 -> hh.flower?.let { FireEscape.flowerSet(it, "mute", if (it.mute) 0f else 1f) }
                         12 -> hh.flower?.let { FireEscape.flowerSet(it, "solo", if (it.solo) 0f else 1f) }
                         13 -> FireEscape.automate()
+                        16 -> hh.lane?.let { Studio.toggleMonitor(it.channel) }
                         14 -> if (FireEscape.hasAutomation) FireEscape.toggleAuto() else Studio.message("Nothing automated yet: tap Automate Flower")
                         15 -> if (FireEscape.hasAutomation) SnesDialog.ask(context as android.app.Activity, "Clear automation?",
                             "Are you sure you want to clear all flower automation? Every recorded bloom, grow, mute and solo move goes.",

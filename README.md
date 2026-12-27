@@ -23,6 +23,16 @@ cut & stitch and the game maker (with its script language and file format), and 
      **R.I.P.** tombstone. Its clips are kept and come back if you add the
      block again.
    - **Flowers** (effects) and the **Clip Launcher** are always on the rail.
+   - **Clips in the Studio:** the bottom bar lists the block's clips. Tap one to
+     **highlight** it (◆, one per block; another tap on the same block moves the
+     highlight, a tap on the highlighted clip lets it go). **▶** starts every
+     highlighted clip on every block together, and **● Record clip** starts them
+     after the count-in, as the recording begins, so you can play along. Hold a
+     clip for Play/Stop, length, rename, MIDI and delete.
+   - **Mon** on an audio track (Red, Yellow, Blue) lets you hear its input live,
+     playing or stopped, recording or not. It's off to begin with. It's on the
+     Clip Launcher strips, the track's effects window, and the Arrangement view's
+     mixer strips and track window. Use headphones so the speaker doesn't feed back.
 3. **Melodic blocks** (Gusts, Reflections, Leaves, Bumble) have:
    - an **XY pad**. Tap **X ▾ / Y ▾** to choose what each axis controls. Tap
      **STAY / HOME** to switch modes. **Stay** keeps the values where you

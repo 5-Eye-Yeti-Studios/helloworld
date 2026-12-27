@@ -686,6 +686,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         // the amp: an effect a track has only once it's added
         if (ch < 3) strip.addView(app.foxbox.ui.AmpPanel(this, ch, this), 0, android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = Px.dp(6) })
         d.view(android.widget.HorizontalScrollView(this).apply { addView(strip) })
+        if (ch < 3) d.toggleKey("Mon", app.foxbox.ui.Snes.GREEN, { Studio.monitor[ch] }) { Studio.toggleMonitor(ch) }
         if (ch < 3) d.key("Tuner", app.foxbox.ui.Snes.YELLOW, close = false) { showTuner(AudioPrefs.planeInput(ch).coerceIn(0, 2)) }
         d.key("Reset", app.foxbox.ui.Snes.RED, close = false) { fx.reset(); Studio.save() }
         d.key("Done", app.foxbox.ui.Snes.GREEN) { Studio.save() }

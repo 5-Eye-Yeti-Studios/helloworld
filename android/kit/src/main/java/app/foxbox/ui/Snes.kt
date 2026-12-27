@@ -126,7 +126,7 @@ class SnesItem(c: Context, var text: String, private val lamp: Int, private val 
 
 /** A dialog button: a coloured key on the grey plate (`tall` pixels high; 0 is the usual 42 dp). */
 @SuppressLint("ViewConstructor")
-class SnesKey(c: Context, var text: String, private val color: Int, private val tall: Int = 0) : PixelView(c) {
+class SnesKey(c: Context, var text: String, var color: Int, private val tall: Int = 0) : PixelView(c) {
     var onClick: (() -> Unit)? = null
     private var pressed = false
     private val tp = Px.text(14f, Snes.INK)
@@ -214,6 +214,15 @@ class SnesDialog(private val a: Activity, title: String, private val wide: Float
     fun key(text: String, color: Int, close: Boolean = true, then: (() -> Unit)?): SnesDialog {
         keys.addView(SnesKey(a, text, color).apply { onClick = { if (close) dialog.dismiss(); then?.invoke() } },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Px.dp(42)).apply { leftMargin = Px.dp(8) })
+        return this
+    }
+
+    /** A key that switches something on and off without closing: lit in [color] while [isOn], grey while off. */
+    fun toggleKey(text: String, color: Int, isOn: () -> Boolean, toggle: () -> Unit): SnesDialog {
+        val off = 0xFF9A94A4.toInt()
+        val k = SnesKey(a, text, if (isOn()) color else off)
+        k.onClick = { toggle(); k.color = if (isOn()) color else off; k.invalidate() }
+        keys.addView(k, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Px.dp(42)).apply { leftMargin = Px.dp(8) })
         return this
     }
 
