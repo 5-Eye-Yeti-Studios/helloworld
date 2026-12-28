@@ -14,7 +14,7 @@ object UpgradeDialog {
 
     fun show(a: Activity, reason: String? = null) {
         if (Entitlements.full && (!LIBRARY_READY || Entitlements.library)) {
-            SnesDialog.ask(a, "5 Eye Yeti", "You have the full version: everything is unlocked. Thank you for supporting it!", "OK" to null)
+            SnesDialog.ask(a, "Leshy Groove Studio", "You have the full version: everything is unlocked. Thank you for supporting it!", "OK" to null)
             return
         }
         val d = SnesDialog(a, if (Entitlements.full) "The sample library" else "The full version", 0.8f)

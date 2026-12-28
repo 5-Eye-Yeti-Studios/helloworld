@@ -17,7 +17,7 @@ interface LiveInput {
 }
 
 /**
- * The whole mix, as 5 Eye Yeti plays it on Android (shared, so the iPhone sounds the same): every block
+ * The whole mix, as Leshy Groove Studio plays it on Android (shared, so the iPhone sounds the same): every block
  * through its lane inserts (pitch correct, filter, compressor and multiband with sidechains from any
  * lane, Wraith, flower effects), its volume, pan and reverb send, the daisy chains' flowers; the three
  * audio tracks (their takes and live input) through their inserts, strip and fader; the reverb, the

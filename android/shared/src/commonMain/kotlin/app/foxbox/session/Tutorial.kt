@@ -14,7 +14,7 @@ object Tutorial {
 
     val STEPS = listOf(
         Step("A quick guide",
-            "5 Eye Yeti is a pocket studio: up to six instruments (blocks) playing together in time, in your song's key, so " +
+            "Leshy Groove Studio is a pocket studio: up to six instruments (blocks) playing together in time, in your song's key, so " +
                 "chords and notes always fit. This guide covers what each instrument is, how a song comes together, the special " +
                 "features and the handy extras. Skip what you know; it's in ☰ › Tutorial any time.", screen = "studio"),
 
@@ -24,7 +24,7 @@ object Tutorial {
                 "Reflections: a sampler that plays any sound across the keys, loaded or recorded, with time stretch. " +
                 "Leaves: a granular synth that scatters a sustained tone into grains; Focus pulls them into one clear note. " +
                 "Bumble: a mono wavetable bass with a harmonic fuzz that can grow the chord you tapped. " +
-                "Surf: tapped strings like a harpejji. Strike a string to hammer on, slide to glide note to note; Chromatic " +
+                "Surf: tapped strings on a fretboard. Strike a string to hammer on, slide to glide note to note; Chromatic " +
                 "turns it into a real instrument, with a chord chart of the shapes.",
             ios = "Surf is on Android for now.", icon = "gusts"),
         Step("The drum and pad blocks",

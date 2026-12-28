@@ -17,8 +17,8 @@ android {
         applicationId = "app.foxbox"
         minSdk = 29
         targetSdk = 36
-        versionCode = 19
-        versionName = "1.8.0"
+        versionCode = 20
+        versionName = "1.9.0"
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static", "-DFOXBOX_WHISPER=ON") } }
         // The beta check's screenshot runs (`-PbetaCheck`) need every screen, so that build has Full unlocked.
         // Store builds never set it.

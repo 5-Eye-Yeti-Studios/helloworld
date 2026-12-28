@@ -269,7 +269,7 @@ class Noodler(private val s: Session) {
     fun nothingHeard(): String {
         val pk = peakDb
         return when {
-            pk < -90f -> "The input was silent the whole time. Check that 5 Eye Yeti may use the microphone."
+            pk < -90f -> "The input was silent the whole time. Check that Leshy Groove Studio may use the microphone."
             pk < sensitivity -> "The loudest sound was ${pk.toInt()} dB, but Noodler only listens above ${sensitivity.toInt()} dB. Sing closer, or lower the threshold."
             else -> "It heard sound but no clear notes. Sing or play one note at a time, held steady, without chords or lots of noise."
         }

@@ -219,12 +219,12 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     /** If FoxBox crashed last time, offer to share the details (nothing is sent automatically). */
     private fun offerCrashReport() {
         val report = CrashLog.pending() ?: return
-        SnesDialog.ask(this, "5 Eye Yeti closed unexpectedly", "Sorry about that. You can share the crash details with the developer to help fix it.",
+        SnesDialog.ask(this, "Leshy Groove Studio closed unexpectedly", "Sorry about that. You can share the crash details with the developer to help fix it.",
             "Not now" to { CrashLog.clear() },
             "Share details" to {
                 CrashLog.clear()
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, "5 Eye Yeti crash report"); putExtra(Intent.EXTRA_TEXT, report)
+                    type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, "Leshy Groove Studio crash report"); putExtra(Intent.EXTRA_TEXT, report)
                 }, "Share crash details"))
             })
     }
@@ -1180,7 +1180,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                             type = "application/zip"; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_SUBJECT, "${block.title} presets (5IY)")
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }, "Share ${block.title} presets"))
-                        Studio.message("Saved $mine presets in one file: import it under Presets on any 5 Eye Yeti")
+                        Studio.message("Saved $mine presets in one file: import it under Presets on any Leshy Groove Studio")
                     }
                 }.start()
                 else -> {
@@ -1389,7 +1389,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     }
 
     private fun askRestart() {
-        ask("Restart 5 Eye Yeti?", "The new sample rate takes effect when 5 Eye Yeti restarts. Your project is saved first.", "Later" to null, "Restart now" to { restartApp() })
+        ask("Restart Leshy Groove Studio?", "The new sample rate takes effect when Leshy Groove Studio restarts. Your project is saved first.", "Later" to null, "Restart now" to { restartApp() })
     }
 
     private fun restartApp() {
@@ -1402,7 +1402,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     }
 
     private fun runAudioTest() {
-        val d = SnesDialog(this, "Audio test").message("You'll hear a quiet tone for about 12 seconds while 5 Eye Yeti tries each buffer size…").cancelable(false).show()
+        val d = SnesDialog(this, "Audio test").message("You'll hear a quiet tone for about 12 seconds while Leshy Groove Studio tries each buffer size…").cancelable(false).show()
         Thread {
             val report = AudioTest.run { msg -> runOnUiThread { d.message(msg) } }
             runOnUiThread {
@@ -1420,8 +1420,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         fun ask(title: String, msg: String, yes: String, no: String, onYes: () -> Unit, onNo: () -> Unit) =
             ask(title, msg, "Stop" to null, no to onNo, yes to onYes)
         when (step) {
-            0 -> { Audio.testTone = true; ask("1 · Can you hear a tone?", "5 Eye Yeti is playing a quiet 440 Hz tone now.", "Yes", "No", { Audio.testTone = false; wizard(2) }, { Audio.testTone = false; wizard(1) }) }
-            1 -> ask("No sound", "• Turn the media volume up (use the volume keys while 5 Eye Yeti is open).\n• If you use a USB interface, check its monitor / headphone level and that it is class-compliant (it should work without drivers).\n• Bluetooth headphones work but add a long delay; wired or USB is best.\n\n5 Eye Yeti will now switch output back to the system default.",
+            0 -> { Audio.testTone = true; ask("1 · Can you hear a tone?", "Leshy Groove Studio is playing a quiet 440 Hz tone now.", "Yes", "No", { Audio.testTone = false; wizard(2) }, { Audio.testTone = false; wizard(1) }) }
+            1 -> ask("No sound", "• Turn the media volume up (use the volume keys while Leshy Groove Studio is open).\n• If you use a USB interface, check its monitor / headphone level and that it is class-compliant (it should work without drivers).\n• Bluetooth headphones work but add a long delay; wired or USB is best.\n\nLeshy Groove Studio will now switch output back to the system default.",
                 "Try again", "Skip", { AudioPrefs.outputDevice = 0; Audio.restart(); wizard(0) }, { wizard(2) })
             2 -> ask("2 · Crackles or dropouts?", "Do you hear clicks, crackles or gaps while playing?", "Yes", "No", {
                 Studio.message("Running the audio test to find a safe buffer…"); runAudioTest()
@@ -1434,7 +1434,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 textDialog("Recording offset in ms (try 20–60 if takes land late)", AudioPrefs.offsetMs.toString(), numeric = true) { s -> s.toIntOrNull()?.let { AudioPrefs.offsetMs = it.coerceIn(-500, 500) }; wizard(5) }
             }, { wizard(5) })
             5 -> ask("5 · Interface not showing up?", "Is your USB audio interface or MIDI controller missing from the lists?", "Yes", "No", {
-                ask("Connecting USB gear", "• Use a USB-C OTG adapter or hub; bus-powered interfaces may need a powered hub.\n• Class-compliant devices need no drivers. Some have a \"class compliant\" or \"iOS\" mode switch.\n• Unplug and replug after 5 Eye Yeti is open; it picks devices up live.\n• Choose it under Audio → Output / Input, and MIDI devices appear under MIDI.", "Done" to null)
+                ask("Connecting USB gear", "• Use a USB-C OTG adapter or hub; bus-powered interfaces may need a powered hub.\n• Class-compliant devices need no drivers. Some have a \"class compliant\" or \"iOS\" mode switch.\n• Unplug and replug after Leshy Groove Studio is open; it picks devices up live.\n• Choose it under Audio → Output / Input, and MIDI devices appear under MIDI.", "Done" to null)
             }, { Studio.message("All good. Happy music making!") })
         }
     }
@@ -1634,8 +1634,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         val ok = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
         when (requestCode) {
-            REQ_MIC -> { val f = afterMic; afterMic = null; if (ok) f?.invoke() else Studio.message("5 Eye Yeti needs the microphone / audio input to record") }
-            REQ_BT -> if (ok) midi.pairBluetooth() else Studio.message("5 Eye Yeti needs Bluetooth permission to find controllers")
+            REQ_MIC -> { val f = afterMic; afterMic = null; if (ok) f?.invoke() else Studio.message("Leshy Groove Studio needs the microphone / audio input to record") }
+            REQ_BT -> if (ok) midi.pairBluetooth() else Studio.message("Leshy Groove Studio needs Bluetooth permission to find controllers")
         }
     }
 

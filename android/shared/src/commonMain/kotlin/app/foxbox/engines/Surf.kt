@@ -19,7 +19,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * Surf: a tapped-string instrument played like a harpejji (eight strings, tapped on the frets rather than plucked).
+ * Surf: a tapped-string instrument tapped on a fretboard (eight strings, tapped on the frets rather than plucked).
  * Each note is a modelled string (a tuned delay loop, Karplus–Strong style) set ringing by a hammer tap: it rings
  * while held and dies away when let go.
  *

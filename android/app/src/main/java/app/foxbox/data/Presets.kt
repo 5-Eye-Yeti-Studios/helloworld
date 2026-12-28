@@ -122,7 +122,7 @@ object Presets {
         val found = readAny(bytes)
         if (found.isEmpty()) throw IllegalArgumentException("No 5IY presets in that file")
         val known = found.filter { p -> Audio.engines.any { it.id == p.blockId } }
-        if (known.isEmpty()) throw IllegalArgumentException("Those presets are for a block 5 Eye Yeti doesn't have")
+        if (known.isEmpty()) throw IllegalArgumentException("Those presets are for a block Leshy Groove Studio doesn't have")
         return known.map { store(it) }
     }
 

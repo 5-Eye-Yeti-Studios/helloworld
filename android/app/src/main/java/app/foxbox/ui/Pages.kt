@@ -53,7 +53,7 @@ class InstrumentPage(c: Context, id: String, host: Host) : LinearLayout(c) {
     /** The arpeggiator key (melodic blocks): tap for on/off, hold for its settings. */
     private val arpBtn: Btn? = if (seq != null) ArpUi.button(c, engine) else null
     /** Strum on/off (melodic blocks): on, holding a chord turns the note pad into its strings. */
-    /** Surf: its harpejji-style board takes the note pad's place (and it has no strum). */
+    /** Surf: its tapped-string board takes the note pad's place (and it has no strum). */
     private val board: SurfBoard? = if (id == "surf") SurfBoard(c) else null
     /**
      * Surf has no chord buttons: its Key and Octave sit over its XY pad and its Scale under it, a bend wheel set

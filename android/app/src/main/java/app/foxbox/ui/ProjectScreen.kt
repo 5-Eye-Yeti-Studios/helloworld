@@ -90,7 +90,7 @@ class ProjectScreen(c: Context, private val onOpen: (Project) -> Unit, private v
         val fx = sx(yetiX); val fy = sy(yetiFeet)
         dst.set(fx - yw / 2, fy - yh, fx + yw / 2, fy)
         c.drawBitmap(yeti, null, dst, smooth)
-        title(c, "5 EYE YETI", Px.dp(28f), Px.dp(64f))
+        title(c, "LESHY GROOVE STUDIO", Px.dp(28f), Px.dp(64f))
         postInvalidateDelayed(33)
     }
 
@@ -98,6 +98,10 @@ class ProjectScreen(c: Context, private val onOpen: (Project) -> Unit, private v
     private fun title(c: Canvas, text: String, x: Float, base: Float) {
         val p = headP
         p.textAlign = Paint.Align.LEFT; p.shader = null; p.style = Paint.Style.FILL
+        // the name shrinks to fit narrow screens (at most 60% of the width), never grows past its design size
+        p.textSize = Px.dp(34f)
+        val maxW = width * 0.6f
+        if (maxW > 0 && p.measureText(text) > maxW) p.textSize *= maxW / p.measureText(text)
         p.color = 0xCC0C1610.toInt()
         val o = Px.dp(2f)
         for (dx in -1..1) for (dy in -1..2) c.drawText(text, x + dx * o, base + dy * o + o, p)

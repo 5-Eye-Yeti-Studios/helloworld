@@ -1,20 +1,20 @@
-# 5 Eye Yeti: Terms of Use
+# Leshy Groove Studio: Terms of Use
 
-_Last updated: December 2026. Applies to 5 Eye Yeti by 5iY studios, on Android (and iPhone and iPad when released)._
+_Last updated: December 2026. Applies to Leshy Groove Studio by 5iY studios, on Android (and iPhone and iPad when released)._
 
-These terms are between you and 5iY studios ("we", "us"). By installing or using 5 Eye Yeti you
+These terms are between you and 5iY studios ("we", "us"). By installing or using Leshy Groove Studio you
 agree to them. The terms of the store you bought it from (such as Google Play's) also apply.
 
 ## Your licence
 
-When you buy 5 Eye Yeti you get a personal, non-exclusive, non-transferable licence to use it on
+When you buy Leshy Groove Studio you get a personal, non-exclusive, non-transferable licence to use it on
 devices you own or control, as the store's rules allow. You may not copy, resell, rent or
 redistribute the app, or reverse-engineer it except where the law allows. The app's open-source
 parts stay under their own licences (see ☰ › Credits & licences).
 
 ## What you make is yours
 
-Songs, recordings, presets, notes and sketches you make with 5 Eye Yeti belong to you. We don't
+Songs, recordings, presets, notes and sketches you make with Leshy Groove Studio belong to you. We don't
 receive them and claim no rights in them. You're free to sell or share your music.
 
 ## Use other people's work fairly
@@ -34,7 +34,7 @@ handwriting model, the voice model on Hugging Face) that we don't control and th
 
 ## No warranty
 
-5 Eye Yeti is provided "as is". We work hard to make it reliable, but we can't promise it will be
+Leshy Groove Studio is provided "as is". We work hard to make it reliable, but we can't promise it will be
 free of bugs or never lose data, so keep copies of work that matters to you (Export saves songs and
 MIDI to your device). Nothing in these terms limits rights you have under consumer law that can't
 be limited.

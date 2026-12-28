@@ -1,4 +1,4 @@
-# 5 Eye Yeti: Support
+# Leshy Groove Studio: Support
 
 - **Getting started:** open any project and the tutorial runs once; open it again any time from
   ☰ (top right) › Tutorial.

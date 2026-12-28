@@ -23,7 +23,7 @@ import platform.darwin.dispatch_get_main_queue
 import platform.posix.memcpy
 
 /**
- * 5 Eye Yeti's studio on the iPhone: the shared [Session] (the same controller logic as Android's),
+ * Leshy Groove Studio's studio on the iPhone: the shared [Session] (the same controller logic as Android's),
  * with this phone's files, threads and microphone. Projects are folders in Documents/Projects (each
  * with project.json, samples/ and takes/); songs go to Documents/Songs as WAV files.
  */

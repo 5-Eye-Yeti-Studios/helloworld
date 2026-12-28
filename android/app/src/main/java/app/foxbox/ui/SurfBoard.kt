@@ -12,13 +12,13 @@ import app.foxbox.seq.Theory
 import kotlin.math.sin
 
 /**
- * Surf's board, played like a harpejji: eight strings standing up the board (low on the left) and five frets
+ * Surf's board, a tapped-string fretboard: eight strings standing up the board (low on the left) and five frets
  * running across it. Each string is one voice, as on a real fretboard: it sounds the highest fret held on it, so
  * a lower fret struck under a higher one does nothing. Going higher while the string still sounds (held or ringing
  * out) is legato: tap a higher fret for a hammer-on. Sliding is legato both ways, gliding up or down. Striking
  * lower is a fresh strike, unless a lower finger is still holding when the higher one lifts: that's a pull-off. Lift every finger and it rings out.
  * In key (the default), each fret up is the next note of the scale, and each string starts two scale notes above the
- * one to its left (as a harpejji's strings are a whole step apart), so the same shape plays the same anywhere.
+ * one to its left (strings a whole step apart), so the same shape plays the same anywhere.
  * Chromatic, each fret is a semitone and each string a fourth above the last (see [Surf.chromaNote]): the key's notes
  * stay bright and the others dim, and a chord picked in the chord chart shows its shape as rings to tap.
  */

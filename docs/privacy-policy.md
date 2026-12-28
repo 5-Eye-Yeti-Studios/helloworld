@@ -1,8 +1,8 @@
-# 5 Eye Yeti: Privacy Policy
+# Leshy Groove Studio: Privacy Policy
 
-_Last updated: December 2026. Applies to 5 Eye Yeti by 5iY studios, on Android (and iPhone and iPad when released)._
+_Last updated: December 2026. Applies to Leshy Groove Studio by 5iY studios, on Android (and iPhone and iPad when released)._
 
-**Short version: 5 Eye Yeti doesn't collect your personal data. There are no accounts, ads,
+**Short version: Leshy Groove Studio doesn't collect your personal data. There are no accounts, ads,
 analytics or tracking, and your music stays on your device.**
 
 ## What stays on your device
@@ -36,7 +36,7 @@ analytics or tracking, and your music stays on your device.**
 
 ## Children
 
-5 Eye Yeti is a general-audience app and isn't directed at children under 13.
+Leshy Groove Studio is a general-audience app and isn't directed at children under 13.
 
 ## Sharing, selling and deleting
 

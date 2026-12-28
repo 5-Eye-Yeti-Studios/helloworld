@@ -20,7 +20,7 @@ object MusicXml {
         sb.append("""<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">""").append('\n')
         sb.append("""<score-partwise version="3.1">""").append('\n')
         sb.append("  <work><work-title>").append(esc(first.title)).append("</work-title></work>\n")
-        sb.append("  <identification><encoding><software>5 Eye Yeti Songbook</software></encoding></identification>\n")
+        sb.append("  <identification><encoding><software>Leshy Groove Studio Songbook</software></encoding></identification>\n")
         sb.append("  <part-list>\n")
         for ((i, pd) in parts.withIndex()) sb.append("    <score-part id=\"P${i + 1}\"><part-name>").append(esc(pd.second.name)).append("</part-name></score-part>\n")
         if (parts.isEmpty()) sb.append("    <score-part id=\"P1\"><part-name>Chords</part-name></score-part>\n")

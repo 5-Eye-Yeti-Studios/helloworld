@@ -27,7 +27,7 @@ import kotlin.math.sqrt
 /**
  * Little Eye Yeti's sound, shared by the Android and iPhone apps: a synth, eight drum pads and a
  * sampler. Everything a child can change is kept inside ranges that always sound musical, and the
- * output goes through the same transparent limiter as 5 Eye Yeti, so nothing is ever too loud (it
+ * output goes through the same transparent limiter as Leshy Groove Studio, so nothing is ever too loud (it
  * never turns anything up either). Each platform drives [render] from its own audio output.
  */
 object KidsSound {

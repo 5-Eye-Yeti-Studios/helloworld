@@ -1,4 +1,4 @@
-"""Play Store graphics for 5 Eye Yeti (5IY).
+"""Play Store graphics for Leshy Groove Studio (5IY).
 The app icon is built from the blue yeti line drawing (see concepts/icon.py);
 this script makes the 1024x500 feature graphic from the pixel-art title scene
 (the clearing and the yeti holding a firefly he has just caught) with just the name.
@@ -30,10 +30,11 @@ d = ImageDraw.Draw(img)
 fonts = os.path.join(here, '..', 'app', 'src', 'main', 'assets', 'fonts')
 head = ImageFont.truetype(os.path.join(fonts, 'PressStart2P-Regular.ttf'), 54)
 body = ImageFont.truetype(os.path.join(fonts, 'PixelifySans.ttf'), 34)
-x, y = 44, 96
-for dx in (-4, 0, 4):
-    for dy in (-4, 0, 4, 8):
-        d.text((x + dx, y + dy), "5 EYE YETI", font=head, fill=(18, 12, 10))
-d.text((x, y), "5 EYE YETI", font=head, fill=(255, 210, 122))
+# the name on two lines, left of the yeti
+for (x, y), line in (((44, 70), "LESHY GROOVE"), ((44, 146), "STUDIO")):
+    for dx in (-4, 0, 4):
+        for dy in (-4, 0, 4, 8):
+            d.text((x + dx, y + dy), line, font=head, fill=(18, 12, 10))
+    d.text((x, y), line, font=head, fill=(255, 210, 122))
 img.save(os.path.join(here, 'feature-graphic-1024x500.png'))
 print('ok')

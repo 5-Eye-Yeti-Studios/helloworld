@@ -113,12 +113,12 @@ class TrackAmp(val ch: Int) {
         const val DEFAULT_AMP = ""
         const val DEFAULT_CAB = "Brick 4x12"
         /** Shown on both phones: where captures come from, and the cabs' and NAM's credits. */
-        const val ABOUT = "No amp captures come with 5 Eye Yeti: the amp plays Neural Amp Modeler (.nam) captures you add yourself. " +
+        const val ABOUT = "No amp captures come with Leshy Groove Studio: the amp plays Neural Amp Modeler (.nam) captures you add yourself. " +
             "Capture your own rig with the free NAM trainer, or download captures that their makers share online, " +
             "keeping to each capture's licence. Import adds one or several at once; Save a copy writes one back out to your files.\n\n" +
-            "The cabinet impulses (Brick 4x12, Stairwell 2x12, Basement 1x10, Boiler Room 4x12) are original to 5 Eye Yeti, " +
+            "The cabinet impulses (Brick 4x12, Stairwell 2x12, Basement 1x10, Boiler Room 4x12) are original to Leshy Groove Studio, " +
             "designed from a speaker model rather than captured.\n\n" +
-            "Neural Amp Modeler is by Steven Atkinson: 5 Eye Yeti's own capture player follows its design (MIT licence; the full notice is in Credits & licences)."
+            "Neural Amp Modeler is by Steven Atkinson: Leshy Groove Studio's own capture player follows its design (MIT licence; the full notice is in Credits & licences)."
         private const val MAX_TAPS = 2048
 
         /** A .nam file's shape and weights, as the C runner takes them (classic WaveNet and LSTM). */

@@ -18,7 +18,7 @@ object JamPanel {
     private const val STEPS = "SETTING UP A RELAY (once, about 10 minutes, free)\n" +
         "Jams pass through a tiny relay server that you run yourself, so nobody else sees your music.\n" +
         "1. On a computer, make a free Cloudflare account at dash.cloudflare.com.\n" +
-        "2. Install Node.js (nodejs.org), then download the relay folder from the 5 Eye Yeti support page.\n" +
+        "2. Install Node.js (nodejs.org), then download the relay folder from the Leshy Groove Studio support page.\n" +
         "3. In that folder, run: npx wrangler login, then: npx wrangler deploy\n" +
         "4. It prints an address like https://5iy-jam.yourname.workers.dev. Copy it.\n" +
         "5. On both phones, tap Set relay address and paste it.\n" +
@@ -82,7 +82,7 @@ object JamPanel {
                 add(row(a,
                     btn(a, "Share code", Snes.GREEN, true) {
                         a.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "Jam with me in 5 Eye Yeti: open the jam panel and join with code ${c.take(4)}-${c.drop(4)} (works once, for 10 minutes).")
+                            type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "Jam with me in Leshy Groove Studio: open the jam panel and join with code ${c.take(4)}-${c.drop(4)} (works once, for 10 minutes).")
                         }, "Share the jam code"))
                     },
                     btn(a, "Cancel", Snes.RED) { Jam.leave() }))

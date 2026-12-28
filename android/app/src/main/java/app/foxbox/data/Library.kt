@@ -14,7 +14,7 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 
 /**
- * Everything 5 Eye Yeti saves where the person can see it, in one folder:
+ * Everything Leshy Groove Studio saves where the person can see it, in one folder:
  *
  *     5iY/ Audio/{Songs, Audio takes, Samples/{User, Reflections, Leaves, Pickup}}
  *          Sheet music/{Chord charts, Fake books, Staff, Tablature}
