@@ -87,6 +87,15 @@ object Tutorial {
                 "with any tuning. Type lyrics, or let it hear the words from a sung take. Export MusicXML for other notation apps.",
             android = "☰ Menu › Songbook…", ios = "The Songbook is on Android for now.", icon = "pickup"),
 
+        // ---- the notebook's drawing board and animations
+        Step("Draw and animate in the notebook",
+            "The notebook is a memo pad for lyrics and ideas, and it hides a drawing board for pictures and little animations. " +
+                "Open the notebook and draw a box on a page: it becomes a sketch window (wide, square or tall). Tap it to open the drawing board, " +
+                "with brushes, fill, shapes, layers, pictures and a lasso. Add frames to animate: onion skin shows the frame before, ▶ plays it back, " +
+                "and you can export it as a video, a PNG sequence or a sprite sheet. Back in the notebook, the sketch plays on the page as you scroll.",
+            android = "The notebook key is at the top right of every screen, beside the radio. In the notebook, the memo-book menu (top left) also has " +
+                "New drawing board… and Insert a picture on this page….", screen = "studio"),
+
         // ---- the extras
         Step("Handy extras",
             "Tuner (in ☰) for your guitar or voice; Reflections, Leaves and every Pickup pad have one built in too. " +
