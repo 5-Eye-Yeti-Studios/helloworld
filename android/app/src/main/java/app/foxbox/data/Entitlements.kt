@@ -16,7 +16,7 @@ import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 
 /**
- * What the person owns: the free app, **Full** (everything, $5.99 once) and the **Library** (the sample packs).
+ * What the person owns: the free app, **Full** (everything, one purchase; the price is set in Play Console) and the **Library** (the sample packs).
  * The one-time products are sold through Google Play. What is owned is checked with Play on every start and resume,
  * and kept on the phone so the app works offline. A refunded or revoked purchase stops counting at the next check.
  *

@@ -11,10 +11,11 @@ presence → Store listings → Default store listing.
 "free", "best", "#1" or "new" in the title, icon or developer name.)
 **Developer name:** 5iY studios
 **Category:** Music & Audio · **Tags:** Music creation, Synthesizer, Sequencer
-**Price:** Free to try · **Contains ads:** No · **In-app purchases:** Yes (one-time "Full version", US$5.99; no subscriptions)
+**Price:** Free to try · **Contains ads:** No · **In-app purchases:** Yes (one-time "Full version"; no subscriptions)
 
 In-app product to create in Play Console → Monetize with Play → Products → One-time products: product ID `full`
-(it must be exactly `full`, the ID the app asks Play for), price US$5.99, active. Later, when the sample library is
+(it must be exactly `full`, the ID the app asks Play for), price US$4.99 or US$5.99 (your choice: the app always shows the price Play has, in the buyer's currency, so
+nothing in the app needs to change if you pick or change it later), active. Later, when the sample library is
 ready: `library` (US$3.99, an add-on for Full owners) and `full_library` (US$9.99 bundle).
 The free version plays 3 instruments in a song and keeps 3 songs. Full plays up to 6 and unlocks everything else.
 

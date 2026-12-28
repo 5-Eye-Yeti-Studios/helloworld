@@ -22,7 +22,7 @@ object UpgradeDialog {
         val text = StringBuilder()
         if (reason != null) text.append(reason).append("\n\n")
         if (!Entitlements.full) {
-            text.append("One purchase, ${price ?: "\$5.99"}, unlocks everything, for good: no ads, no subscription.\n\n")
+            text.append((if (price != null) "One purchase, $price, unlocks" else "One purchase unlocks") + " everything, for good: no ads, no subscription.\n\n")
             text.append("• Up to ${app.foxbox.blocks.Blocks.MAX} instruments in a song (free: ${Entitlements.FREE_BLOCKS})\n")
             text.append("• As many songs as you like (free: ${Entitlements.FREE_SONGS})\n")
             text.append("• Every Flower and macro you want in a song\n")
