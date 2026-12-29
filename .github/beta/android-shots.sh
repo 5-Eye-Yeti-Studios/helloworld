@@ -75,7 +75,7 @@ adb shell input keyevent KEYCODE_BACK
 
 # Store listing screenshots (L-*), on a song with a real-looking name and some clips; the workflow puts them in the log at full size
 if [ "${LISTING:-0}" = 1 ]; then
-  P=(--es project "Forest Groove")
+  P=(--es project Forest_Groove)
   start --es screen studio --es page gusts "${P[@]}" --es demo clips --es hold 2; shot L01-chord-harp 7
   start --es screen fireescape "${P[@]}" --es demo song; shot L02-arrangement 7
   start --es screen fireescape "${P[@]}" --es demo song --es mix 1; shot L03-mixer 7

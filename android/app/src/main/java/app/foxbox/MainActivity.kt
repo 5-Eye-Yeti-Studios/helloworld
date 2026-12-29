@@ -161,8 +161,9 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
 
     private fun openForCheck(): Boolean {
         val target = intent?.getStringExtra("screen") ?: return false
-        // `--es project "Forest Groove"`: the store-listing screenshots use a song name rather than "Beta check"
-        val pname = intent.getStringExtra("project") ?: "Beta check"
+        // `--es project Forest_Groove`: the store-listing screenshots use a song name rather than "Beta check"
+        // (underscores for spaces: adb's shell would split the name)
+        val pname = intent.getStringExtra("project")?.replace('_', ' ') ?: "Beta check"
         val p = ProjectStore.list().firstOrNull { it.name == pname } ?: ProjectStore.create(pname)
         when (target) {
             "studio", "clibbins", "fireescape" -> {
