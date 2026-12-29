@@ -35,20 +35,51 @@ jobs:
       - name: Prepare upload key
         env:
           KEYSTORE_B64: ${{ secrets.FOXBOX_UPLOAD_KEYSTORE_BASE64 }}
+          SP: ${{ secrets.FOXBOX_UPLOAD_STORE_PASSWORD }}
+          KP: ${{ secrets.FOXBOX_UPLOAD_KEY_PASSWORD }}
+          KA: ${{ secrets.FOXBOX_UPLOAD_KEY_ALIAS }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
-            echo "FOXBOX_UPLOAD_STORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+          # Checks the key before the build, and says what is wrong without showing any secret. Stray spaces and line
+          # breaks pasted into a secret are forgiven. If the key can't be opened, the APKs are signed with the test key
+          # and no Play bundle is made.
+          if [ -z "$KEYSTORE_B64" ]; then echo "No upload key secret: signing with the test key"; exit 0; fi
+          f="$RUNNER_TEMP/upload.jks"
+          printf '%s' "$KEYSTORE_B64" | grep -v -- '-----' | tr -d ' \r\n\t' | base64 -d > "$f" 2> "$RUNNER_TEMP/b64err" || { echo "KEY CHECK: the FOXBOX_UPLOAD_KEYSTORE_BASE64 text isn't valid: $(cat $RUNNER_TEMP/b64err)"; }
+          echo "KEY CHECK: key file is $(stat -c %s "$f") bytes (the .jks on your computer should be the same size)"
+          trim() { printf '%s' "$1" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+          SP2=$(trim "$SP"); KP2=$(trim "$KP"); KA2=$(trim "$KA"); [ -n "$KA2" ] || KA2=upload
+          echo "::add-mask::$SP2"; echo "::add-mask::$KP2"
+          [ "$SP2" != "$SP" ] && echo "KEY CHECK: the store password secret had spaces or a line break at an end (ignored)"
+          [ "$SP2" = "$KP2" ] && echo "KEY CHECK: the two password secrets match" || echo "KEY CHECK: the two password secrets are different"
+          echo "KEY CHECK: store password secret is ${#SP2} characters"
+          if out=$(keytool -list -keystore "$f" -storepass "$SP2" 2>&1); then
+            echo "KEY CHECK: store password opens the key ✓"
+            echo "KEY CHECK: names inside: $(echo "$out" | grep PrivateKeyEntry | cut -d, -f1 | tr '\n' ' ')"
+            if ! echo "$out" | grep -q "^$KA2,"; then echo "KEY CHECK: no key called '$KA2' in it: set FOXBOX_UPLOAD_KEY_ALIAS to one of the names above"; echo "No upload key: signing with the test key"; exit 0; fi
+            echo "FOXBOX_UPLOAD_STORE_FILE=$f" >> "$GITHUB_ENV"
+            echo "FOXBOX_UPLOAD_STORE_PASSWORD=$SP2" >> "$GITHUB_ENV"
+            # a PKCS12 key (the keytool default) has one password: the store password then opens the key too
+            if echo "$out" | grep -qi "keystore type: PKCS12"; then
+              echo "FOXBOX_UPLOAD_KEY_PASSWORD=$SP2" >> "$GITHUB_ENV"
+            elif keytool -keypasswd -keystore "$f" -storepass "$SP2" -alias "$KA2" -keypass "$KP2" -new "$KP2" >/dev/null 2>&1 || [ -z "$KP2" ]; then
+              echo "FOXBOX_UPLOAD_KEY_PASSWORD=${KP2:-$SP2}" >> "$GITHUB_ENV"
+            else
+              echo "KEY CHECK: the key password secret didn't work: using the store password for the key"
+              echo "FOXBOX_UPLOAD_KEY_PASSWORD=$SP2" >> "$GITHUB_ENV"
+            fi
+            echo "FOXBOX_UPLOAD_KEY_ALIAS=$KA2" >> "$GITHUB_ENV"
             echo "Signing with the upload key"
           else
-            echo "No upload key secret: signing with the test key"
+            echo "KEY CHECK: keytool says: $(echo "$out" | grep -i 'error\|incorrect\|invalid' | head -1)"
+            if keytool -list -keystore "$f" -storepass "$KP2" >/dev/null 2>&1; then
+              echo "KEY CHECK: the KEY password secret opens it, the STORE password secret doesn't: copy the key password into FOXBOX_UPLOAD_STORE_PASSWORD"
+            else
+              echo "KEY CHECK: neither password secret opens this key file. Either the password is different, or this key text came from another .jks"
+            fi
+            echo "No upload key: signing with the test key, skipping the Play bundle"
           fi
 
       - name: Build APK and App Bundle
-        env:
-          FOXBOX_UPLOAD_STORE_PASSWORD: ${{ secrets.FOXBOX_UPLOAD_STORE_PASSWORD }}
-          FOXBOX_UPLOAD_KEY_ALIAS: ${{ secrets.FOXBOX_UPLOAD_KEY_ALIAS }}
-          FOXBOX_UPLOAD_KEY_PASSWORD: ${{ secrets.FOXBOX_UPLOAD_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon :app:assembleRelease :builder:assembleRelease :game:assembleRelease :pocket:assembleRelease :kids:assembleRelease
