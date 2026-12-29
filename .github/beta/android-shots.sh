@@ -88,6 +88,8 @@ if [ "${LISTING:-0}" = 1 ]; then
   start --es screen studio --es page bumble "${P[@]}"; shot L10-wavetable 6
   start --es screen forge "${P[@]}" --es forge result; shot L11-noodle-forge 6
   start --es screen fireescape "${P[@]}" --es demo song --es perform 1; shot L12-perform 7
+  start --es screen studio --es page surf "${P[@]}"; shot L13-surf 6
+  start --es screen studio --es page surf "${P[@]}" --es hold 3; shot L14-surf-chord 6
 fi
 
 # (Wildwood Hall is still in development: not part of the beta check)
