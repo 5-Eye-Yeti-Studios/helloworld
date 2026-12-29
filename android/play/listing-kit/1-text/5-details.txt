@@ -1,0 +1,9 @@
+Category: Music & Audio
+Tags (Store settings > App tags, up to 5): Music creation, Synthesizer, Sequencer, Audio recording, Musical instrument
+Developer name: 5iY studios
+Contact email: 5iyetistudios@gmail.com
+Website: https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/support
+Privacy policy: https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/privacy-policy
+Contains ads: No
+In-app purchases: Yes (one-time "full" product; create it after the first upload)
+
