@@ -65,7 +65,7 @@ jobs:
           profile: ${{ matrix.device }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot
-          script: bash .github/beta/android-shots.sh shots
+          script: LISTING=${{ (matrix.device == 'pixel_6' || matrix.device == 'pixel_tablet') && '1' || '0' }} bash .github/beta/android-shots.sh shots
 
       - name: Screenshots and problems in the log
         if: always()
@@ -76,7 +76,13 @@ jobs:
           python3 - <<'PY'
           import glob, os, base64, io
           from PIL import Image
+          # the store listing set, at full size
+          for f in sorted(glob.glob('shots/L*.png')):
+              im = Image.open(f).convert('RGB'); b = io.BytesIO(); im.save(b, 'JPEG', quality=92)
+              n = os.path.basename(f)[:-4]
+              print(f'=====LISTING {n}=====\n' + base64.b64encode(b.getvalue()).decode() + f'\n=====ENDLISTING {n}=====', flush=True)
           for f in sorted(glob.glob('shots/*.png')):
+              if os.path.basename(f).startswith('L'): continue
               im = Image.open(f).convert('RGB'); im.thumbnail((900, 900))
               b = io.BytesIO(); im.save(b, 'JPEG', quality=60)
               n = os.path.basename(f)[:-4]

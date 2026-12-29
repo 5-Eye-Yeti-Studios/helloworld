@@ -73,6 +73,23 @@ adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell input tap $(( W - $(dp 104) - $(dp 24) )) $(dp 24); shot 07-menu 3
 adb shell input keyevent KEYCODE_BACK
 
+# Store listing screenshots (L-*), on a song with a real-looking name and some clips; the workflow puts them in the log at full size
+if [ "${LISTING:-0}" = 1 ]; then
+  P=(--es project "Forest Groove")
+  start --es screen studio --es page gusts "${P[@]}" --es demo clips --es hold 2; shot L01-chord-harp 7
+  start --es screen fireescape "${P[@]}" --es demo song; shot L02-arrangement 7
+  start --es screen fireescape "${P[@]}" --es demo song --es mix 1; shot L03-mixer 7
+  start --es screen clibbins "${P[@]}" --es demo clips; shot L04-clip-launcher 6
+  start --es screen studio --es page pickup "${P[@]}"; shot L05-sampler 6
+  start --es screen studio --es page hollows "${P[@]}"; shot L06-drums 6
+  start --es screen studio --es page gusts "${P[@]}" --es sound 1; shot L07-synth 6
+  start --es screen studio --es page leaves "${P[@]}"; shot L08-granular 6
+  start --es screen studio --es page flowers "${P[@]}"; shot L09-effects 6
+  start --es screen studio --es page bumble "${P[@]}"; shot L10-wavetable 6
+  start --es screen forge "${P[@]}" --es forge result; shot L11-noodle-forge 6
+  start --es screen fireescape "${P[@]}" --es demo song --es perform 1; shot L12-perform 7
+fi
+
 # (Wildwood Hall is still in development: not part of the beta check)
 
 # 5IY Pocket
