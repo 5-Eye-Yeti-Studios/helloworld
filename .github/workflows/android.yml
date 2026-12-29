@@ -55,7 +55,12 @@ jobs:
           if out=$(keytool -list -keystore "$f" -storepass "$SP2" 2>&1); then
             echo "KEY CHECK: store password opens the key ✓"
             echo "KEY CHECK: names inside: $(echo "$out" | grep PrivateKeyEntry | cut -d, -f1 | tr '\n' ' ')"
-            if ! echo "$out" | grep -q "^$KA2,"; then echo "KEY CHECK: no key called '$KA2' in it: set FOXBOX_UPLOAD_KEY_ALIAS to one of the names above"; echo "No upload key: signing with the test key"; exit 0; fi
+            names=$(echo "$out" | grep PrivateKeyEntry | cut -d, -f1)
+            if ! echo "$names" | grep -qix -- "$KA2"; then
+              # the alias secret doesn't name a key in it (a typo, capital letter or quotes): with just one key, use it
+              if [ "$(echo "$names" | grep -c .)" = 1 ]; then KA2=$names; echo "KEY CHECK: FOXBOX_UPLOAD_KEY_ALIAS doesn't match the key's name: using the only key, '$KA2'"
+              else echo "KEY CHECK: FOXBOX_UPLOAD_KEY_ALIAS doesn't name a key in it: set it to one of the names above"; echo "No upload key: signing with the test key"; exit 0; fi
+            fi
             echo "FOXBOX_UPLOAD_STORE_FILE=$f" >> "$GITHUB_ENV"
             echo "FOXBOX_UPLOAD_STORE_PASSWORD=$SP2" >> "$GITHUB_ENV"
             # a PKCS12 key (the keytool default) has one password: the store password then opens the key too
