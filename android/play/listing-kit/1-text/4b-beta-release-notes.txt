@@ -1,0 +1,13 @@
+<en-US>
+Welcome to the Leshy Groove Studio beta, and thank you for testing!
+
+Everything is unlocked during the beta, free.
+
+Please try:
+• Noodle Forge: hum a short idea and let it set up a song
+• The chord harp and Surf
+• Recording clips, then arranging them into a song
+• Recording vocals or guitar on the audio tracks
+
+If the app closes unexpectedly, tap "Send report" when you reopen it. To report anything else: ☰ Menu > Report a problem…
+</en-US>
