@@ -19,3 +19,6 @@
    listing from `listing.md`, the privacy policy URL from `listing.md` and the
    data-safety answers, then upload the `.aab` to *Internal testing* first.
 6. **Each update:** raise `versionCode` (and `versionName`) in `app/build.gradle.kts`.
+7. **Closed test, then production.** `CLOSED_TEST = true` at the top of `app/build.gradle.kts` unlocks the full
+   version for everyone (testers never see the paywall; the version ends in "-beta"). For the production release:
+   set it to `false`, raise `versionCode`, push, and upload the new `5IY-release.aab` to Production.

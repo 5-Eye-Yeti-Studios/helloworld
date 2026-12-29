@@ -3,6 +3,14 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+/**
+ * CLOSED TEST SWITCH. While true, every build (the Play bundle too) has the full version unlocked, so beta testers never
+ * meet the paywall, and the version name ends in "-beta". Before the production release: set it to false, raise
+ * versionCode, rebuild, and upload that bundle. Testers keep using the app; its free limits come back for them too.
+ */
+val CLOSED_TEST = true
+
+
 // Release signing comes from environment variables (or ~/.gradle/gradle.properties),
 // never from files in this repository. Without them, release builds are signed
 // with the included test key so they can still be installed for testing.
@@ -17,12 +25,12 @@ android {
         applicationId = "app.foxbox"
         minSdk = 29
         targetSdk = 36
-        versionCode = 20
-        versionName = "1.9.0"
+        versionCode = 21
+        versionName = if (CLOSED_TEST) "1.9.1-beta" else "1.9.1"
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static", "-DFOXBOX_WHISPER=ON") } }
-        // The beta check's screenshot runs (`-PbetaCheck`) need every screen, so that build has Full unlocked.
-        // Store builds never set it.
-        resValue("bool", "beta_unlock", if (project.hasProperty("betaCheck")) "true" else "false")
+        // Full is unlocked for everyone in two kinds of build: the beta check's screenshot runs (`-PbetaCheck`),
+        // and the closed test on Google Play while CLOSED_TEST (top of this file) is true.
+        resValue("bool", "beta_unlock", if (CLOSED_TEST || project.hasProperty("betaCheck")) "true" else "false")
     }
 
     signingConfigs {

@@ -49,6 +49,8 @@ object Entitlements {
     /** Called (on the main thread) when what's owned or the prices change. */
     val listeners = ArrayList<() -> Unit>()
 
+    /** A tester build (the closed test, or the beta check): everything is unlocked and nothing is for sale. */
+    val beta: Boolean get() = betaUnlock
     val full: Boolean get() = !PAYWALL || betaUnlock || prefs?.getBoolean("full", false) == true
     val library: Boolean get() = !PAYWALL || betaUnlock || prefs?.getBoolean("library", false) == true
 

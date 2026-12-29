@@ -13,6 +13,10 @@ object UpgradeDialog {
     const val LIBRARY_READY = false
 
     fun show(a: Activity, reason: String? = null) {
+        if (Entitlements.beta) {
+            SnesDialog.ask(a, "Leshy Groove Studio beta", "Thanks for testing! Everything is unlocked in the beta, free. The full version goes on sale when the app launches.", "OK" to null)
+            return
+        }
         if (Entitlements.full && (!LIBRARY_READY || Entitlements.library)) {
             SnesDialog.ask(a, "Leshy Groove Studio", "You have the full version: everything is unlocked. Thank you for supporting it!", "OK" to null)
             return

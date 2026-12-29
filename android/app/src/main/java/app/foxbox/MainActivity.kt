@@ -216,17 +216,36 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         return true
     }
 
-    /** If FoxBox crashed last time, offer to share the details (nothing is sent automatically). */
+    /**
+     * If the app crashed last time, offer to email the details to support in one tap (nothing is sent automatically).
+     * "Later" keeps the report: ☰ › Report a problem… sends it whenever the person likes.
+     */
     private fun offerCrashReport() {
-        val report = CrashLog.pending() ?: return
-        SnesDialog.ask(this, "Leshy Groove Studio closed unexpectedly", "Sorry about that. You can share the crash details with the developer to help fix it.",
-            "Not now" to { CrashLog.clear() },
-            "Share details" to {
-                CrashLog.clear()
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, "Leshy Groove Studio crash report"); putExtra(Intent.EXTRA_TEXT, report)
-                }, "Share crash details"))
-            })
+        CrashLog.pending() ?: return
+        SnesDialog.ask(this, "Leshy Groove Studio closed unexpectedly", "Sorry about that! Tap Send report to email the crash details to us " +
+            "(you'll see the email before it goes, and can add what you were doing). It really helps us fix it.\n\nNot now? It's kept: ☰ Menu › Report a problem… sends it later.",
+            "Later" to null,
+            "Send report" to { reportProblem() })
+    }
+
+    /** ☰ › Report a problem…: an email to support with the last crash (if any) and the phone's details, ready to send. */
+    private fun reportProblem() {
+        val crash = CrashLog.pending()
+        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+        val body = "What were you doing when it happened? (optional)\n\n\n" +
+            "----- details for the developer -----\n" +
+            (crash ?: "Leshy Groove Studio $version on ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})\nNo crash saved.")
+        val subject = "Leshy Groove Studio " + (if (crash != null) "crash report" else "problem report") + " ($version)"
+        val mail = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:")).apply {
+            putExtra(Intent.EXTRA_EMAIL, arrayOf(SUPPORT_EMAIL)); putExtra(Intent.EXTRA_SUBJECT, subject); putExtra(Intent.EXTRA_TEXT, body)
+        }
+        val sent = runCatching { startActivity(mail) }.isSuccess || runCatching {
+            // no email app: any app that can share text (the address is in the text, to copy)
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, subject); putExtra(Intent.EXTRA_TEXT, "To: $SUPPORT_EMAIL\n\n$body")
+            }, "Send the report"))
+        }.isSuccess
+        if (sent) CrashLog.clear() else Studio.message("No app here can send email. Write to $SUPPORT_EMAIL")
     }
 
     private fun goBack() {
@@ -697,8 +716,9 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     // Jam over the internet (app.foxbox.jam) is held back for a later free update: its menu entry is
     // removed until the relay is run by 5iY studios. Restore it here with JamPanel.show(this).
     override fun mainMenu() = choose("Menu", listOf("File…", "Songbook…", "Audio settings…", "MIDI…", "Tuner", "Tutorial", "Credits & licences", "Privacy policy", "Terms of use", "Support",
-        ) + (if (!app.foxbox.data.Entitlements.PAYWALL) emptyList() else listOf(if (app.foxbox.data.Entitlements.full) "Full version: unlocked ✓" else "Get the full version…"))) { i ->
-        when (i) { 0 -> fileMenu(); 1 -> app.foxbox.ui.SongbookDialog.show(this); 2 -> audioSettings(); 3 -> midiMenu(); 4 -> showTuner(2); 5 -> app.foxbox.ui.TutorialDialog.show(this); 6 -> app.foxbox.ui.Licences.show(this); 7 -> openWeb(PRIVACY_URL); 8 -> openWeb(TERMS_URL); 9 -> openWeb(SUPPORT_URL); 10 -> app.foxbox.ui.UpgradeDialog.show(this) }
+        "Report a problem…" + (if (CrashLog.pending() != null) " (crash saved)" else ""),
+        ) + (if (!app.foxbox.data.Entitlements.PAYWALL) emptyList() else listOf(if (app.foxbox.data.Entitlements.beta) "Beta: everything unlocked ✓" else if (app.foxbox.data.Entitlements.full) "Full version: unlocked ✓" else "Get the full version…"))) { i ->
+        when (i) { 0 -> fileMenu(); 1 -> app.foxbox.ui.SongbookDialog.show(this); 2 -> audioSettings(); 3 -> midiMenu(); 4 -> showTuner(2); 5 -> app.foxbox.ui.TutorialDialog.show(this); 6 -> app.foxbox.ui.Licences.show(this); 7 -> openWeb(PRIVACY_URL); 8 -> openWeb(TERMS_URL); 9 -> openWeb(SUPPORT_URL); 10 -> reportProblem(); 11 -> app.foxbox.ui.UpgradeDialog.show(this) }
     }
 
     override fun showTuner(source: Int) = app.foxbox.ui.Tuner.show(this, source)
@@ -1645,6 +1665,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         private const val PRIVACY_URL = "https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/privacy-policy"
         private const val TERMS_URL = "https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/terms"
         private const val SUPPORT_URL = "https://5-eye-yeti-studios.github.io/5-Eye-Yeti-Music-App/support"
+        private const val SUPPORT_EMAIL = "5iyetistudios@gmail.com"
         private const val REQ_FILE = 1
         private const val REQ_MIC = 2
         private const val REQ_BT = 3
