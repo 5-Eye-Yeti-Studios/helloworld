@@ -30,8 +30,8 @@ echo "screen ${W}x${H} @ ${dens}dpi" | tee "$OUT/device.txt"
 RX=$(( W - $(dp 4) - $(dp 100) + $(dp 24) )); RY=$(( $(dp 4) + $(dp 23) ))
 NX=$(( W - $(dp 4) - $(dp 24) ))
 
-A=app.foxbox/.MainActivity
-start() { adb shell am force-stop app.foxbox; adb shell am start -W -n $A "$@" > /dev/null; }
+A=com.FiveEyeYetiStudios.Leshy_groove_studio/app.foxbox.MainActivity
+start() { adb shell am force-stop com.FiveEyeYetiStudios.Leshy_groove_studio; adb shell am start -W -n $A "$@" > /dev/null; }
 
 # 5 Eye Yeti
 start; shot 01-title 6
@@ -116,5 +116,5 @@ adb logcat -d -b crash > "$OUT/crashes.txt"
 # every label that still didn't fit (after shrinking and abbreviating) and was cut with "…"
 adb logcat -d -s app.foxbox.textcut:E | grep -o 'cut: .*' | sort -u > "$OUT/textcut.txt" || true
 echo "cut labels: $(wc -l < "$OUT/textcut.txt")"
-adb logcat -d '*:E' | grep -E "app.foxbox|fiveiy|AndroidRuntime|FATAL" | tail -200 > "$OUT/errors.txt" || true
+adb logcat -d '*:E' | grep -E "app.foxbox|com.FiveEyeYetiStudios.Leshy_groove_studio|fiveiy|AndroidRuntime|FATAL" | tail -200 > "$OUT/errors.txt" || true
 echo "crash lines: $(wc -l < "$OUT/crashes.txt")"

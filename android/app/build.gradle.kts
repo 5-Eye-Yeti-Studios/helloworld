@@ -22,7 +22,8 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "app.foxbox"
+        // the package name Google Play has for this app: it can never change once a build is uploaded
+        applicationId = "com.FiveEyeYetiStudios.Leshy_groove_studio"
         minSdk = 29
         targetSdk = 36
         versionCode = 21

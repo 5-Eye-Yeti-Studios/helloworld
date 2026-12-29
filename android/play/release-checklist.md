@@ -11,8 +11,8 @@
    copy signed with the test key once before installing the new one.
    Without these, builds are signed with the public test key. That's fine for
    trying the app, but those builds can't be uploaded to Play.
-3. **Package name:** `app.foxbox` must be unique on Play. If it's taken, change
-   `applicationId` in `app/build.gradle.kts` (for example `com.yourname.foxbox`).
+3. **Package name:** `com.FiveEyeYetiStudios.Leshy_groove_studio` (`applicationId` in `app/build.gradle.kts`), the
+   name Play Console has for the app. It can never change after the first upload. (The code's own package stays `app.foxbox`.)
 4. **Build:** push to GitHub. The *Android app* workflow produces
    `5IY-release.aab` (upload this to Play) and `5IY.apk` (for sideloading).
 5. **Play Console:** create the app, turn on *Play App Signing*, fill in the
