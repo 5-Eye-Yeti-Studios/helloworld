@@ -73,6 +73,10 @@ adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell input tap $(( W - $(dp 104) - $(dp 24) )) $(dp 24); shot 07-menu 3
 adb shell input keyevent KEYCODE_BACK
 
+# the after-a-crash screen (a pretend crash), then "Start the app" (the lower of its two buttons)
+start --es fakecrash 1; shot 10-after-crash 5
+adb shell input keyevent KEYCODE_BACK; sleep 1
+
 # Store listing screenshots (L-*), on a song with a real-looking name and some clips; the workflow puts them in the log at full size
 if [ "${LISTING:-0}" = 1 ]; then
   P=(--es project Forest_Groove)

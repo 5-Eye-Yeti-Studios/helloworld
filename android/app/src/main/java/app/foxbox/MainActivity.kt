@@ -66,6 +66,19 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         volumeControlStream = android.media.AudioManager.STREAM_MUSIC
         CrashLog.install(this)
+        // Crashed last time? Open a plain screen first, with nothing else started (no audio, MIDI or
+        // billing), so the report can always be sent, even if the crash happens again at start-up.
+        // (`--es fakecrash 1`, beta check only: pretend there was a crash, to see this screen)
+        if (intent?.getStringExtra("fakecrash") != null) CrashLog.fake()
+        if (savedInstanceState == null && intent?.getStringExtra("screen") == null && CrashLog.pending() != null) { safeStart(); return }
+        startApp()
+    }
+
+    /** True once the app proper has started (false while the after-a-crash screen is up). */
+    private var started = false
+
+    private fun startApp() {
+        started = true
         DeviceAudio.configure(this) // before anything creates the engines
         Px.init(this)
         app.foxbox.kit.AudioBoost.init(this)
@@ -112,6 +125,28 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         }
         showProjects()
         if (!openForCheck()) offerCrashReport()
+    }
+
+    /** The after-a-crash screen: plain views only, so it can't trip over whatever crashed. */
+    private fun safeStart() {
+        val d = resources.displayMetrics.density
+        val col = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER
+            setBackgroundColor(0xFF12261B.toInt()); setPadding((32 * d).toInt(), (24 * d).toInt(), (32 * d).toInt(), (24 * d).toInt())
+        }
+        fun text(t: String, size: Float, color: Int) = android.widget.TextView(this).apply {
+            text = t; textSize = size; setTextColor(color); gravity = android.view.Gravity.CENTER; setPadding(0, 0, 0, (14 * d).toInt())
+        }
+        fun button(t: String, go: () -> Unit) = android.widget.Button(this).apply {
+            text = t; isAllCaps = false; setOnClickListener { go() }
+            layoutParams = android.widget.LinearLayout.LayoutParams((280 * d).toInt(), android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (8 * d).toInt() }
+        }
+        col.addView(text("Leshy Groove Studio closed unexpectedly", 22f, 0xFFFFD666.toInt()))
+        col.addView(text("Sorry about that! Please send the crash report: it shows exactly what went wrong so it can be fixed. " +
+            "You'll see the email before it's sent.", 16f, 0xFFF3EFE3.toInt()))
+        col.addView(button("Send crash report") { reportProblem() })
+        col.addView(button("Start the app") { CrashLog.clear(); startApp(); Audio.start(); immersive(); app.foxbox.kit.AudioBoost.sustained(this, true); app.foxbox.data.Entitlements.refresh() })
+        setContentView(android.widget.ScrollView(this).apply { isFillViewport = true; addView(col) })
     }
 
     /**
@@ -248,7 +283,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, subject); putExtra(Intent.EXTRA_TEXT, "To: $SUPPORT_EMAIL\n\n$body")
             }, "Send the report"))
         }.isSuccess
-        if (sent) CrashLog.clear() else Studio.message("No app here can send email. Write to $SUPPORT_EMAIL")
+        if (sent) { if (started) CrashLog.clear() } else Toast.makeText(this, "No app here can send email. Write to $SUPPORT_EMAIL", Toast.LENGTH_LONG).show()
     }
 
     private fun goBack() {
@@ -258,19 +293,20 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     }
 
     // a steady processor while the app is in front (where the phone supports it), so the audio never glitches as it throttles
-    override fun onResume() { super.onResume(); app.foxbox.kit.AudioBoost.sustained(this, true); app.foxbox.data.Entitlements.refresh() }
-    override fun onPause() { app.foxbox.kit.AudioBoost.sustained(this, false); super.onPause() }
+    override fun onResume() { super.onResume(); if (!started) return; app.foxbox.kit.AudioBoost.sustained(this, true); app.foxbox.data.Entitlements.refresh() }
+    override fun onPause() { if (started) app.foxbox.kit.AudioBoost.sustained(this, false); super.onPause() }
 
-    override fun onStart() { super.onStart(); Audio.start(); immersive() }
+    override fun onStart() { super.onStart(); if (!started) return; Audio.start(); immersive() }
     override fun onStop() {
+        if (!started) { super.onStop(); return }
         if (projectOpen) Studio.save(true)
         // keep the drawing safe if the app is put away mid-drawing
         sketchView?.let { v -> boardSketch?.let { savePicture(v, it) } }
         if (!Studio.taping && !Studio.audioRecording) Audio.stop()
         super.onStop()
     }
-    override fun onDestroy() { midi.stop(); super.onDestroy() }
-    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) immersive() }
+    override fun onDestroy() { if (started) midi.stop(); super.onDestroy() }
+    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus && started) immersive() }
 
     private fun immersive() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -332,6 +368,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     }
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (!started) return
         if (restorePending && newConfig.orientation != android.content.res.Configuration.ORIENTATION_PORTRAIT) restoreViews()
     }
     private var orientationBefore = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -535,7 +572,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     }
 
     @Deprecated("Back handling for Android 12 and older")
-    override fun onBackPressed() = goBack()
+    override fun onBackPressed() { if (started) goBack() else finish() }
 
     override fun textDialog(title: String, initial: String, numeric: Boolean, done: (String) -> Unit) {
         SnesDialog.text(this, title, initial, numeric, done)
@@ -1504,6 +1541,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     @Deprecated("Activity result API")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (!started) return
         if (requestCode == REQ_PADS && resultCode == RESULT_OK && data != null) {
             val uris = data.clipData?.let { cd -> (0 until cd.itemCount).map { cd.getItemAt(it).uri } } ?: listOfNotNull(data.data)
             val first = Studio.selectedPad
@@ -1655,6 +1693,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (!started) return
         val ok = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
         when (requestCode) {
             REQ_MIC -> { val f = afterMic; afterMic = null; if (ok) f?.invoke() else Studio.message("Leshy Groove Studio needs the microphone / audio input to record") }

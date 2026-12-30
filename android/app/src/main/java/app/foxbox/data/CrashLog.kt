@@ -29,5 +29,7 @@ object CrashLog {
 
     /** The saved report from the last crash, if any. */
     fun pending(): String? = if (::file.isInitialized && file.exists()) runCatching { file.readText() }.getOrNull() else null
+    /** Beta check only: a pretend report, to show the after-a-crash screen. */
+    fun fake() { if (::file.isInitialized) runCatching { file.writeText("Test report (beta check): no real crash.") } }
     fun clear() { if (::file.isInitialized) file.delete() }
 }
