@@ -95,4 +95,7 @@ dependencies {
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
     // Google Play Billing: the one-time Full and Library unlocks (no subscriptions, no ads)
     implementation("com.android.billingclient:billing:8.0.0")
+    // Not used directly: Google Play services (under ML Kit's handwriting recognizer) pulls in androidx.fragment 1.1.0,
+    // which Play Console flags as outdated. Asking for a current version here lifts the whole app onto it.
+    implementation("androidx.fragment:fragment:1.8.6")
 }
