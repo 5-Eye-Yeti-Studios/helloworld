@@ -48,6 +48,15 @@ object Tutorial {
                 "and tap clips in the bottom bar to highlight them (one per instrument; tap again to let go): ▶ plays every highlighted clip together, " +
                 "and ● Record clip starts them after the count-in, so you can play along. Every clip goes straight into the Clip Launcher, which plays clips as scenes, " +
                 "and the Arrangement view lays scenes out into a whole song.", screen = "studio"),
+        Step("Two ways to record: clips or the song",
+            "● Record clip makes a loop: a few bars on one instrument (and any armed audio track) that goes into the Clip Launcher, " +
+                "to repeat, mix and match in scenes. Use it to build up parts. " +
+                "● Song records a performance: everything you play on every instrument, plus the armed audio tracks, for as long as you like, " +
+                "laid straight onto the Arrangement view at the end of the song. Nothing loops and nothing goes in the Clip Launcher. " +
+                "Use it to play a whole verse or the whole song in one go. Highlighted clips play along with both (from a stop they start " +
+                "after the one-bar count-in), but only what you play live is recorded. Tap ■ Song (or ■) to stop.",
+            android = "● Song is in the top bar of the Studio and the Clip Launcher. Arm an audio track (Arm on its strip) to record it too.",
+            screen = "studio"),
         Step("Sequencers and Latch",
             "Seq swaps the strum pad for a step grid (single notes in your scale, up to 64 steps) while the chord keys play over it. " +
                 "Going to the Clip Launcher switches every block sequencer off so patterns don't play over your scenes, unless you Latch it: " +

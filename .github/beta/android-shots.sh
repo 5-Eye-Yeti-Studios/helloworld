@@ -58,7 +58,10 @@ adb logcat -d -s app.foxbox.selftest:E | grep -o '\(PASS\|FAIL\|START\|DONE\).*'
 grep FAIL "$OUT/selftest.txt" >> "$OUT/problems.txt"
 grep -q "DONE" "$OUT/selftest.txt" || echo "SELFTEST did not finish" >> "$OUT/problems.txt"
 start --es screen notebook; shot 05-notebook 6
-for t in 0 1 2 3 4 5 6 7 8 9 10 11 12; do start --es screen studio --es page gusts --es tutorial $t; shot 05t-tutorial-$t 5; done
+for t in 0 1 2 3 4 5 6 7 8 9 10 11 12 13; do start --es screen studio --es page gusts --es tutorial $t; shot 05t-tutorial-$t 5; done
+# the user manual: its contents and the recording chapter
+start --es screen studio --es page gusts --es manual -1; shot 05m-manual-contents 5
+start --es screen studio --es page gusts --es manual 4; shot 05m-manual-recording 5
 # Noodle Forge (each step) and the Noodler's settings
 start --es screen forge --es forge intro; shot 08a-forge-intro 6
 for st in ready count idea working result done fail; do

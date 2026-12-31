@@ -1,13 +1,15 @@
 <en-US>
-Welcome to the Leshy Groove Studio beta, and thank you for testing!
+Thank you for testing Leshy Groove Studio! As a thank-you, everything stays unlocked for you for life, with every future upgrade free.
 
-Everything is unlocked during the beta, free.
+New in this build:
+• ● Song: records everything you play, and your armed audio tracks, straight onto the Arrangement view
+• User manual: ☰ Menu > User manual
+• A safer start: if the app closed unexpectedly, it opens on a screen to send the report
 
 Please try:
 • Noodle Forge: hum a short idea and let it set up a song
-• The chord harp and Surf
-• Recording clips, then arranging them into a song
+• Recording clips, then a whole take with ● Song
 • Recording vocals or guitar on the audio tracks
 
-If the app closes unexpectedly, tap "Send report" when you reopen it. To report anything else: ☰ Menu > Report a problem…
+To report anything: ☰ Menu > Report a problem…
 </en-US>

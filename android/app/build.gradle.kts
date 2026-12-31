@@ -6,7 +6,8 @@ plugins {
 /**
  * CLOSED TEST SWITCH. While true, every build (the Play bundle too) has the full version unlocked, so beta testers never
  * meet the paywall, and the version name ends in "-beta". Before the production release: set it to false, raise
- * versionCode, rebuild, and upload that bundle. Testers keep using the app; its free limits come back for them too.
+ * versionCode, rebuild, and upload that bundle. Every phone that ran a tester build keeps Full for life, add-ons to
+ * come included (Entitlements.tester); new players meet the free limits and the upgrade.
  */
 val CLOSED_TEST = true
 
@@ -26,8 +27,8 @@ android {
         applicationId = "com.FiveEyeYetiStudios.Leshy_groove_studio"
         minSdk = 29
         targetSdk = 36
-        versionCode = 23
-        versionName = if (CLOSED_TEST) "1.9.2-beta" else "1.9.2"
+        versionCode = 24
+        versionName = if (CLOSED_TEST) "1.9.3-beta" else "1.9.3"
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static", "-DFOXBOX_WHISPER=ON") } }
         // Full is unlocked for everyone in two kinds of build: the beta check's screenshot runs (`-PbetaCheck`),
         // and the closed test on Google Play while CLOSED_TEST (top of this file) is true.
