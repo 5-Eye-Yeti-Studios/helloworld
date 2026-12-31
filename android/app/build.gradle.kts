@@ -57,6 +57,10 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Android vitals: native (audio engine, whisper) crash stacks in Play Console read as function names, not
+            // addresses. The symbols ride in the bundle; Play keeps them and they never reach phones. (R8's mapping for
+            // the Kotlin side is put in the bundle automatically.)
+            ndk { debugSymbolLevel = "FULL" }
             signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug")
         }
     }
