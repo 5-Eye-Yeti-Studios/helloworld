@@ -59,24 +59,44 @@ class MidiInput(private val activity: Activity, private val sink: Sink) {
     val devices: List<Dev> get() = opened.values.map { it.dev }
 
     private val callback = object : MidiManager.DeviceCallback() {
-        override fun onDeviceAdded(info: MidiDeviceInfo) { if (!isPendingBt(info)) open(info) }
-        override fun onDeviceRemoved(info: MidiDeviceInfo) { close(info.id) }
+        override fun onDeviceAdded(info: MidiDeviceInfo) { runCatching { if (!isPendingBt(info) && auto(info)) open(info) } }
+        override fun onDeviceRemoved(info: MidiDeviceInfo) { runCatching { close(info.id) } }
     }
+
+    /**
+     * Only real controllers connect by themselves: USB and Bluetooth. MIDI ports that other apps or the phone itself
+     * publish (virtual devices: some phones list several) wait in ☰ › MIDI until the player connects one, so the app
+     * never opens something it doesn't need at start.
+     */
+    private fun auto(info: MidiDeviceInfo) = info.type == MidiDeviceInfo.TYPE_USB || info.type == MidiDeviceInfo.TYPE_BLUETOOTH
+
+    /** Devices that can be connected from the MIDI menu: those with an output that aren't connected yet. */
+    @Suppress("DEPRECATION")
+    fun available(): List<Pair<Int, String>> = runCatching {
+        manager?.devices.orEmpty().filter { it.outputPortCount > 0 && !opened.containsKey(it.id) }.map { it.id to nameOf(it) }
+    }.getOrDefault(emptyList())
+
+    /** Connect one of [available] (from the MIDI menu). */
+    @Suppress("DEPRECATION")
+    fun connect(id: Int) { runCatching { manager?.devices.orEmpty().firstOrNull { it.id == id }?.let { open(it) } } }
+
+    /** Let go of a connected device (from the MIDI menu). */
+    fun disconnect(id: Int) { runCatching { close(id) } }
 
     @Suppress("DEPRECATION")
     fun start() {
         val m = manager ?: return
-        m.registerDeviceCallback(callback, main)
-        m.devices.forEach { open(it) }
+        runCatching { m.registerDeviceCallback(callback, main) }
+        runCatching { m.devices.filter { auto(it) }.forEach { open(it) } }
     }
 
     fun stop() {
-        manager?.unregisterDeviceCallback(callback)
+        runCatching { manager?.unregisterDeviceCallback(callback) }
         opened.keys.toList().forEach { close(it) }
     }
 
-    private fun nameOf(info: MidiDeviceInfo) = info.properties.getString(MidiDeviceInfo.PROPERTY_NAME)
-        ?: info.properties.getString(MidiDeviceInfo.PROPERTY_PRODUCT) ?: "MIDI device"
+    private fun nameOf(info: MidiDeviceInfo) = runCatching { info.properties.getString(MidiDeviceInfo.PROPERTY_NAME)
+        ?: info.properties.getString(MidiDeviceInfo.PROPERTY_PRODUCT) }.getOrNull() ?: "MIDI device"
 
     @Suppress("DEPRECATION")
     private fun isPendingBt(info: MidiDeviceInfo): Boolean {
@@ -86,19 +106,28 @@ class MidiInput(private val activity: Activity, private val sink: Sink) {
         return bt != null && bt.address in pendingBt
     }
 
+    // every call into the MIDI service is guarded: a device that misbehaves is skipped, never a crash
     private fun open(info: MidiDeviceInfo) {
         if (info.outputPortCount == 0 || opened.containsKey(info.id)) return
-        manager?.openDevice(info, { d -> if (d != null) attach(d) }, main)
+        runCatching { manager?.openDevice(info, { d -> if (d != null) attach(d) }, main) }
     }
 
     private fun attach(device: MidiDevice) {
+        try { attachDevice(device) } catch (e: Exception) { runCatching { device.close() } }
+    }
+
+    private fun attachDevice(device: MidiDevice) {
         val info = device.info
         val dev = Dev(info.id, nameOf(info), info.type == MidiDeviceInfo.TYPE_BLUETOOTH)
         val ports = (0 until info.outputPortCount).mapNotNull { i ->
-            device.openOutputPort(i)?.also { it.connect(object : MidiReceiver() {
-                override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) = parse(dev, msg, offset, count)
-            }) }
+            runCatching { device.openOutputPort(i)?.also { it.connect(object : MidiReceiver() {
+                override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
+                    // (on the MIDI thread: a bad message is dropped rather than taking the app down)
+                    try { parse(dev, msg, offset, count) } catch (e: Exception) { d0(dev) }
+                }
+            }) } }.getOrNull()
         }
+        if (ports.isEmpty()) { runCatching { device.close() }; return }
         opened.put(info.id, Opened(device, ports, dev))?.let { closeQuietly(it) }
         sink.message("Connected ${dev.name} (${dev.role.name.lowercase()})")
         sink.devicesChanged()
@@ -109,8 +138,11 @@ class MidiInput(private val activity: Activity, private val sink: Sink) {
 
     // ------------------------------------------------------------------ parsing
 
+    /** Forget a half-read message after an error. */
+    private fun d0(d: Dev) { d.running = 0; d.count = 0; d.sysex = false }
+
     private fun parse(d: Dev, msg: ByteArray, off: Int, count: Int) {
-        for (i in off until off + count) {
+        for (i in off until minOf(off + count, msg.size)) {
             val b = msg[i].toInt() and 0xFF
             if (b >= 0xF8) { if (b == 0xFA || b == 0xFB || b == 0xFC) sink.realtime(b); continue }
             if (d.sysex) { if (b == 0xF7) d.sysex = false; continue }

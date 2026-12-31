@@ -5,6 +5,7 @@ New in this build:
 • ● Song: records everything you play, and your armed audio tracks, straight onto the Arrangement view
 • User manual: ☰ Menu > User manual
 • A safer start: if the app closed unexpectedly, it opens on a screen to send the report
+• Fixed: on some phones, MIDI ports the phone lists by itself could close the app. Only real USB and Bluetooth controllers connect by themselves now; others are in ☰ Menu > MIDI
 
 Please try:
 • Noodle Forge: hum a short idea and let it set up a song

@@ -119,7 +119,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         Studio.needMic = { then -> withMic(then) }
         Studio.needFull = { why -> app.foxbox.ui.UpgradeDialog.show(this, why) }
         midi = MidiInput(this, Studio)
-        midi.start()
+        // (guarded: whatever MIDI devices the phone lists, they can't stop the app from opening)
+        runCatching { midi.start() }
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
         }
@@ -1345,8 +1346,11 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
 
     override fun midiMenu() {
         val devs = midi.devices
+        // MIDI ports from other apps or the phone itself aren't connected by themselves: they're offered here
+        val other = midi.available()
         val items = listOf("Mapping & MIDI learn…", "Pair a Bluetooth MIDI controller…",
-            if (MidiMap.snap) "Keys: snap to the scale (tap for chromatic)" else "Keys: chromatic, every key plays (tap to snap to the scale)") + devs.map { "${it.name}: plays as ${it.role.name.lowercase()}" }
+            if (MidiMap.snap) "Keys: snap to the scale (tap for chromatic)" else "Keys: chromatic, every key plays (tap to snap to the scale)") + devs.map { "${it.name}: plays as ${it.role.name.lowercase()}" } +
+            other.map { "Connect ${it.second}" }
         choose(if (devs.isEmpty()) "MIDI (no controllers connected)" else "MIDI", items) { which ->
             when (which) {
                 0 -> mappingMenu()
@@ -1356,11 +1360,14 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                     Studio.message(if (MidiMap.snap) "MIDI keys outside the scale play its nearest note" else "MIDI keys play chromatically")
                     midiMenu()
                 }
-                else -> {
+                in 3 until 3 + devs.size -> {
                     val d = devs[which - 3]
                     val roles = MidiInput.Role.values()
-                    choose("${d.name} plays as…", listOf("Keys", "MPE keys (ROLI Seaboard)", "Pads (TempoPad C16)"), d.role.ordinal) { r -> d.role = roles[r] }
+                    choose("${d.name} plays as…", listOf("Keys", "MPE keys (ROLI Seaboard)", "Pads (TempoPad C16)", "Disconnect"), d.role.ordinal) { r ->
+                        if (r == 3) { midi.disconnect(d.id); Studio.message("${d.name} disconnected") } else d.role = roles[r]
+                    }
                 }
+                else -> other.getOrNull(which - 3 - devs.size)?.let { midi.connect(it.first) }
             }
         }
     }

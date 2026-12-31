@@ -196,7 +196,7 @@ Files go into a 5iY folder, in Documents unless you choose another (☰ › File
 
 ☰ › Audio settings: output and input device (USB interfaces, headsets, the built-in mic), sample rate, bit depth, buffer size, which input each track records, Recording offset, an audio test that suggests the best buffer, and a troubleshooting wizard.
 
-☰ › MIDI: class-compliant USB controllers work with a USB-C adapter, and Bluetooth MIDI pairs from here. Mapping & MIDI learn maps any control to any setting. Standard mapping: CC1 and CC74 move the XY pad, CC7 is volume, CC91 reverb, CC115 to 117 play, stop and record. MIDI keys play every note; you can switch to snap to the scale.
+☰ › MIDI: class-compliant USB controllers work with a USB-C adapter, and Bluetooth MIDI pairs from here. They connect by themselves; MIDI from other apps, or ports your phone lists on its own, appear here as Connect … to choose. Tap a connected device to set how it plays or to disconnect it. Mapping & MIDI learn maps any control to any setting. Standard mapping: CC1 and CC74 move the XY pad, CC7 is volume, CC91 reverb, CC115 to 117 play, stop and record. MIDI keys play every note; you can switch to snap to the scale.
 
 ☰ › Tuner: a tuner for your instrument or voice.
 """.trim()),
