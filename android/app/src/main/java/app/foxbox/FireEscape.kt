@@ -479,9 +479,17 @@ object FireEscape {
         return (end + Ticks.BAR - 1) / Ticks.BAR * Ticks.BAR
     }
 
-    /** ● Song: start a song take (one bar of count-in if stopped), or stop it. */
-    fun recordSong() {
+    /**
+     * ● Song: start a song take (one bar of count-in if stopped), or stop it. From the Studio, a start from a stop also
+     * starts the highlighted clips after the count-in; in the Clip Launcher, start a scene with ▶ Play and record over it.
+     */
+    fun recordSong(fromLauncher: Boolean = false) {
         if (open) return record()
+        if (songRecording && (t.rec == Transport.Rec.ARMED || t.audioRec == Transport.Rec.ARMED)) {
+            // still counting in: call it off
+            songMode = false; songMidiAt = null; songAudioAt = null
+            Studio.stop(); Studio.message("Song recording cancelled"); return
+        }
         if (songRecording) {
             if (t.freeRec) Audio.post { t.recordFree(null, 0.0) }
             if (t.audioFree && t.audioRec != Transport.Rec.OFF) Studio.recordAudio(0.0)
@@ -495,7 +503,7 @@ object FireEscape {
         val from = songT0
         Audio.post { t.recordFree(null, from) }
         // from a stop, the highlighted clips start with the take (after the count-in), as with Play
-        if (!wasPlaying) Studio.launchCuedAt(0.0)
+        if (!wasPlaying && !fromLauncher) Studio.launchCuedAt(0.0)
         val tracks = Studio.armed.indices.filter { Studio.armed[it] && Studio.project.planes[it] }
         if (tracks.isNotEmpty()) Studio.recordAudio(from)
         val bar = at / Ticks.BAR + 1

@@ -341,14 +341,15 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         nameBtn.text = Studio.project.name
         playBtn.on = t.playing
         val song = FireEscape.songRecording
-        songBtn.on = song; songBtn.blink = song && t.rec == Transport.Rec.ARMED
-        val st = if (!song) "● Song" else if (t.rec == Transport.Rec.ARMED) "count-in…" else "■ Song"
+        val counting = t.rec == Transport.Rec.ARMED || t.audioRec == Transport.Rec.ARMED
+        songBtn.on = song; songBtn.blink = song && counting
+        val st = if (!song) "● Song" else if (counting) "count-in…" else "■ Song"
         if (songBtn.text != st) { songBtn.text = st; songBtn.requestLayout() }
         refreshMacros()
-        val rec = t.rec != Transport.Rec.OFF
+        val rec = t.rec != Transport.Rec.OFF && !FireEscape.songRecording
         procRec?.let { b ->
             b.on = rec; b.blink = rec && t.rec == Transport.Rec.ARMED
-            b.text = when { t.rec == Transport.Rec.ARMED -> "count-in…"; rec -> "■ Stop"; else -> "● Record clip" }
+            b.text = when { rec && t.rec == Transport.Rec.ARMED -> "count-in…"; rec -> "■ Stop"; else -> "● Record clip" }
             b.requestLayout()
         }
         metroBtn.on = t.metronome

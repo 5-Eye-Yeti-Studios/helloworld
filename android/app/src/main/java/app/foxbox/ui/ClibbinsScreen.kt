@@ -45,7 +45,8 @@ class LaunchModel(
     val spots: Map<String, FloatArray> = emptyMap(),
     val spotsVersion: Int = 0,
     /** A song take (everything, straight onto the Arrangement view) is recording. */
-    val songRec: Boolean = false
+    val songRec: Boolean = false,
+    val songCounting: Boolean = false
 ) {
     /** A clip box. `wave` is set for audio takes: the box is drawn in the shape of its waveform. */
     class Box(val id: String, val name: String, val block: String, val accent: Int, val queued: Boolean, val playing: Boolean, val muted: Boolean, val volume: Float,
@@ -200,10 +201,11 @@ object ClipField {
         top("stop", K_STOP, "■ Stop", Px.dp(92f), WHITE)
         // the metronome, next to the transport as in the studio's top bar
         top("click", K_CLICK, "Click", Px.dp(72f), QUEUED, m.click)
-        val recLit = m.audioRec == Transport.Rec.RECORDING || ((m.audioRec == Transport.Rec.ARMED || m.armedAny) && blink)
-        top("rec", K_REC, if (m.audioRec == Transport.Rec.ARMED) "● ${m.beat}" else "● Rec", Px.dp(92f), REC, recLit)
+        // (a song take records the armed tracks too, but it's ● Song that shows it)
+        val recLit = !m.songRec && (m.audioRec == Transport.Rec.RECORDING || ((m.audioRec == Transport.Rec.ARMED || m.armedAny) && blink))
+        top("rec", K_REC, if (m.audioRec == Transport.Rec.ARMED && !m.songRec) "● ${m.beat}" else "● Rec", Px.dp(92f), REC, recLit)
         // song record: everything played and the armed tracks, straight onto the Arrangement view (not clips)
-        top("song", K_SONG, if (m.songRec) "■ Song" else "● Song", Px.dp(92f), REC, m.songRec && (blink || m.audioRec != Transport.Rec.ARMED))
+        top("song", K_SONG, if (m.songRec) "■ Song" else "● Song", Px.dp(92f), REC, m.songRec && (blink || !m.songCounting))
         top("shuffle", K_SHUFFLE, "⤨ Shuffle", Px.dp(106f), WHITE)
         // the scene playing (or queued) laid at the end of the song in the Arranger
         top("scene", K_SCENE, "Scene → Song", Px.dp(110f), WHITE)
@@ -656,7 +658,8 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
         val countdown = if (Studio.sceneQueued) Math.ceil(maxOf(0.0, (t.queuedAt - t.tick) / Ticks.PPQ)).toInt().coerceAtLeast(1) else -1
         val q = poem.takeIf { System.currentTimeMillis() - poemAt < 20_000 }
         return LaunchModel(boxes, strips, flowers, chains, chainPath.toList(), t.playing, Studio.sceneQueued, Studio.armed.any { it }, t.audioRec, (t.beat + 1).toInt(),
-            status, p.layoutSeed, q, p.audioMaster, Audio.peak, Studio.masterArmed, Studio.taping, t.metronome, countdown, p.spots, Studio.spotsVersion, songRec = app.foxbox.FireEscape.songRecording)
+            status, p.layoutSeed, q, p.audioMaster, Audio.peak, Studio.masterArmed, Studio.taping, t.metronome, countdown, p.spots, Studio.spotsVersion, songRec = app.foxbox.FireEscape.songRecording,
+            songCounting = t.rec == Transport.Rec.ARMED || t.audioRec == Transport.Rec.ARMED)
     }
 
     override fun paint(c: Canvas) {
@@ -966,7 +969,7 @@ class ClibbinsScreen(c: Context, private val host: Host) : PixelView(c) {
             ClipField.K_STOP -> Studio.stopScene()
             ClipField.K_CLICK -> Studio.setMetronome(!Audio.transport.metronome)
             ClipField.K_REC -> Studio.recordAudio()
-            ClipField.K_SONG -> app.foxbox.FireEscape.recordSong()
+            ClipField.K_SONG -> app.foxbox.FireEscape.recordSong(fromLauncher = true)
             ClipField.K_SHUFFLE -> { selected = null; Studio.shuffleLayout() }
             ClipField.K_SCENE -> {
                 val ids = Studio.clibbinsClips.map { it.id } + Studio.clibbinsTakes.map { it.id }

@@ -53,8 +53,8 @@ object Tutorial {
                 "to repeat, mix and match in scenes. Use it to build up parts. " +
                 "● Song records a performance: everything you play on every instrument, plus the armed audio tracks, for as long as you like, " +
                 "laid straight onto the Arrangement view at the end of the song. Nothing loops and nothing goes in the Clip Launcher. " +
-                "Use it to play a whole verse or the whole song in one go. Highlighted clips play along with both (from a stop they start " +
-                "after the one-bar count-in), but only what you play live is recorded. Tap ■ Song (or ■) to stop.",
+                "Use it to play a whole verse or the whole song in one go. Highlighted clips (or a scene playing in the Clip Launcher) " +
+                "play along, but only what you play live is recorded. Tap ■ Song (or ■) to stop.",
             android = "● Song is in the top bar of the Studio and the Clip Launcher. Arm an audio track (Arm on its strip) to record it too.",
             screen = "studio"),
         Step("Sequencers and Latch",

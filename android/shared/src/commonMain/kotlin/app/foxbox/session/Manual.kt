@@ -85,7 +85,7 @@ There are two record buttons, for two different jobs.
 • Tap ■ Song (or ■ Stop) to finish.
 • Use it to play a whole verse, a solo or the whole song in one go.
 
-With both, the clips you highlighted in the bottom bar play along (from a stop they start after the count-in), but only what you play live is recorded.
+In the Studio, the clips you highlighted in the bottom bar play along with both (from a stop they start after the count-in). In the Clip Launcher, start a scene with ▶ Play, then tap ● Song to record over it. Only what you play live is recorded.
 
 Timing is kept as you play it: nothing is snapped to a grid, so swing and feel stay. Only the first note of a take gets a little help onto the beat. The phone's audio delay is taken out automatically; fine-tune it with Audio settings › Recording offset.
 
