@@ -69,8 +69,12 @@ cut & stitch and the game maker (with its script language and file format), and 
    *New drawing board…*. Animations play on the page.
 5. **The top bar:**
    - the project name (back to your projects)
-   - the MIDI transport: **▶ play, ■ stop, ● record**. Record captures the
-     block in front for its **Next clip** length.
+   - the transport: **▶ play, ■ stop** and **● Song** (song record: everything
+     played on every block, plus the armed audio tracks, for as long as you
+     play, laid straight onto the Arrangement view after what's already there;
+     also on the Clip Launcher's top row). **● Record clip**, under the block,
+     records a loop of the block in front into the Clip Launcher.
+   - **☰ Menu › User manual:** every feature, chapter by chapter (`session/Manual.kt`).
    - **audio rec**, which records audio takes (see below)
    - the bar.beat counter, **BPM** and **Click** (the metronome)
    - **File:** undo/redo, duplicate project, where your 5iY folder lives
