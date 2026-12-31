@@ -51,12 +51,21 @@ object Entitlements {
 
     /** A tester build (the closed test, or the beta check): everything is unlocked and nothing is for sale. */
     val beta: Boolean get() = betaUnlock
-    val full: Boolean get() = !PAYWALL || betaUnlock || prefs?.getBoolean("full", false) == true
-    val library: Boolean get() = !PAYWALL || betaUnlock || prefs?.getBoolean("library", false) == true
+    /**
+     * A thank-you to the closed-test testers: any phone that ran a tester build remembers it ("tester" in the
+     * owned prefs, which survive app updates), and keeps everything unlocked for life, Full and every add-on to
+     * come, after the store release too. (Lost if the app is uninstalled or moved to a new phone: Play promo codes
+     * for `full` cover that.) Play's answers about purchases never touch it.
+     */
+    val tester: Boolean get() = prefs?.getBoolean(TESTER, false) == true
+    val full: Boolean get() = !PAYWALL || betaUnlock || tester || prefs?.getBoolean("full", false) == true
+    val library: Boolean get() = !PAYWALL || betaUnlock || tester || prefs?.getBoolean("library", false) == true
+    private const val TESTER = "tester"
 
     fun init(c: Context) {
         prefs = c.getSharedPreferences("owned", Context.MODE_PRIVATE)
         betaUnlock = runCatching { c.resources.getBoolean(app.foxbox.R.bool.beta_unlock) }.getOrDefault(false)
+        if (betaUnlock && prefs?.getBoolean(TESTER, false) != true) prefs?.edit()?.putBoolean(TESTER, true)?.apply()
         if (client != null || !PAYWALL) return
         client = BillingClient.newBuilder(c.applicationContext)
             .setListener { r, purchases -> if (r.responseCode == BillingClient.BillingResponseCode.OK && purchases != null) take(purchases, fromQuery = false) }

@@ -14,7 +14,13 @@ object UpgradeDialog {
 
     fun show(a: Activity, reason: String? = null) {
         if (Entitlements.beta) {
-            SnesDialog.ask(a, "Leshy Groove Studio beta", "Thanks for testing! Everything is unlocked in the beta, free. The full version goes on sale when the app launches.", "OK" to null)
+            SnesDialog.ask(a, "Leshy Groove Studio beta", "Thanks for testing! Everything is unlocked in the beta, free, and as a thank-you it stays " +
+                "unlocked on this phone for life, with every future upgrade included, after the app launches too.", "OK" to null)
+            return
+        }
+        if (Entitlements.tester) {
+            SnesDialog.ask(a, "Unlocked for life", "Thank you for testing Leshy Groove Studio! As a beta tester you have the full version, " +
+                "and every upgrade to come, free for life on this phone.", "OK" to null)
             return
         }
         if (Entitlements.full && (!LIBRARY_READY || Entitlements.library)) {

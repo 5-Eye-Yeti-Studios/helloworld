@@ -462,9 +462,52 @@ object FireEscape {
 
     val recording get() = t.freeRec || (t.audioFree && t.audioRec != Transport.Rec.OFF)
 
+    // ------------------------------------------------------------------ song record (Studio View and the Clip Launcher)
+    // Records everything played on every instrument, and the armed audio tracks, as one take that is laid straight
+    // onto the Arrangement view at the end of the song. Separate from clip record, which makes loops for the Clip Launcher.
+
+    /** Where the song take being recorded lands on the Arrangement view (null: not a song take). */
+    private var songMidiAt: Int? = null
+    private var songAudioAt: Int? = null
+    /** The transport's tick when the song take began (it plays from 0 after a count-in, or carries on if playing). */
+    private var songT0 = 0.0
+    private var songMode = false
+    val songRecording get() = songMode && recording
+    /** The first bar after everything already in the song. */
+    private fun songEnd(): Int {
+        val end = arr.items.maxOfOrNull { it.start + it.length } ?: 0
+        return (end + Ticks.BAR - 1) / Ticks.BAR * Ticks.BAR
+    }
+
+    /** ● Song: start a song take (one bar of count-in if stopped), or stop it. */
+    fun recordSong() {
+        if (open) return record()
+        if (songRecording) {
+            if (t.freeRec) Audio.post { t.recordFree(null, 0.0) }
+            if (t.audioFree && t.audioRec != Transport.Rec.OFF) Studio.recordAudio(0.0)
+            songMode = false; Studio.changed(); return
+        }
+        if (t.rec != Transport.Rec.OFF || t.audioRec != Transport.Rec.OFF) return Studio.message("A clip is recording: finish it first")
+        val at = songEnd()
+        songMidiAt = at; songAudioAt = at; songMode = true
+        val wasPlaying = t.playing
+        songT0 = if (wasPlaying) t.tick.coerceAtLeast(0.0) else 0.0
+        val from = songT0
+        Audio.post { t.recordFree(null, from) }
+        // from a stop, the highlighted clips start with the take (after the count-in), as with Play
+        if (!wasPlaying) Studio.launchCuedAt(0.0)
+        val tracks = Studio.armed.indices.filter { Studio.armed[it] && Studio.project.planes[it] }
+        if (tracks.isNotEmpty()) Studio.recordAudio(from)
+        val bar = at / Ticks.BAR + 1
+        Studio.message((if (wasPlaying) "Recording the song" else "One bar of count-in, then recording the song") +
+            (if (tracks.isNotEmpty()) " and " + tracks.joinToString { Studio.CHANNEL_NAMES[it] } else "") + ": it goes in the Arranger at bar $bar")
+        Studio.changed()
+    }
+
     /** Record every armed lane: blocks record what's played on them, audio tracks their input. Again to stop. */
     fun record() {
         if (autoPass) return Studio.message("Stop the flower automation pass first")
+        songMidiAt = null; songAudioAt = null; songMode = false
         val busy = recording
         if (t.freeRec) Audio.post { t.recordFree(null, 0.0) }
         if (t.audioFree && t.audioRec != Transport.Rec.OFF) Studio.recordAudio(0.0)
@@ -484,14 +527,16 @@ object FireEscape {
 
     /** A block performance came back from the transport: keep it as a clip and lay it where it was played. */
     fun performance(clips: List<Clip>, startTick: Double) { main.post {
-        // only the armed blocks keep what was played
-        for (c in clips.filter { it.engine in arr.armed }) {
+        // a song take keeps every instrument, laid at the end of the song; otherwise only the armed blocks keep what was played
+        val song = songMidiAt; songMidiAt = null
+        val start = if (song != null) song + (startTick - songT0).toInt().coerceAtLeast(0) else startTick.toInt()
+        for (c in clips.filter { song != null || it.engine in arr.armed }) {
             val e = Audio.engine(c.engine)
             val n = Studio.project.clips.count { it.engine == c.engine && it.arr } + 1
             c.arr = true; c.name = "${e.title} take $n"
             Studio.project.clips += c
             runCatching { ProjectStore.saveClipMidi(Studio.project, c) }
-            arr.items += ArrItem(lane = c.engine, ref = c.id, start = startTick.toInt().coerceAtLeast(0), length = c.lengthTicks)
+            arr.items += ArrItem(lane = c.engine, ref = c.id, start = start.coerceAtLeast(0), length = c.lengthTicks)
         }
         val kept = clips.filter { it.arr }
         if (kept.isNotEmpty()) Studio.message("Laid " + kept.joinToString { it.name } + " in the Arranger")
@@ -499,8 +544,10 @@ object FireEscape {
     } }
 
     /** An audio take on the Arrangement view finished: kept whole (no rounding to bars) and laid where it started. */
-    fun takeEnded(input: AudioIn, chans: List<Int>, startTick: Double) {
+    fun takeEnded(input: AudioIn, chans: List<Int>, startTick0: Double) {
         val tpf = ticksPerFrame
+        val song = songAudioAt; songAudioAt = null
+        val startTick = if (song != null) song + (startTick0 - songT0).coerceAtLeast(0.0) else startTick0
         Thread {
             val takes = input.finish()
             val made = ArrayList<AudioClip>()
@@ -521,6 +568,7 @@ object FireEscape {
             main.post {
                 for (c in made) {
                     Studio.project.audioClips += c
+                    arr.tracks += c.channel
                     arr.items += ArrItem(lane = "track${c.channel}", ref = c.id, start = startTick.toInt().coerceAtLeast(0), length = (c.data.size * tpf).toInt().coerceAtLeast(Ticks.STEP))
                 }
                 Studio.message(if (made.isEmpty()) "No audio came in. Check the input in Audio settings." else "Laid " + made.joinToString { it.name } + " in the Arranger")

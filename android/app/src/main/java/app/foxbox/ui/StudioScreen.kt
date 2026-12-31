@@ -8,6 +8,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import app.foxbox.Studio
+import app.foxbox.FireEscape
 import app.foxbox.audio.Audio
 import app.foxbox.audio.Engine
 import app.foxbox.audio.XyState
@@ -144,6 +145,8 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
     // ------------------------------------------------------------------ top bar
 
     private lateinit var playBtn: Btn
+
+    private lateinit var songBtn: Btn
     /** The song's macro keys, in the scrolling part of the top bar. */
     private lateinit var macroRow: LinearLayout
     private var macroSig = ""
@@ -168,6 +171,8 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         nameBtn = Btn(c, Studio.project.name, Pal.BROWN).apply { if (narrow) maxW = 54 }.apply { onClick = { Studio.save(true); host.showProjects() } }
         playBtn = Btn(c, "▶", Pal.AQUA, 40).apply { onClick = { Studio.play() } }
         val stopBtn = Btn(c, "■", Pal.BROWN_L, 40).apply { onClick = { Studio.stop() } }
+        // song record: everything played (and the armed audio tracks) straight onto the Arrangement view
+        songBtn = Btn(c, "● Song", Snes.RED).apply { onClick = { FireEscape.recordSong() } }
         // Macros: set up the song's Follow / Drop / Queue keys (fixed beside the menu when there's room)
         val macrosBtn = Btn(c, "Macros", Snes.PURPLE).apply { if (narrow) maxW = 58; onClick = { MacroUi.open(context as android.app.Activity) } }
         macroRow = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
@@ -179,7 +184,7 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         metroBtn = Btn(c, "Click", Pal.AQUA).apply { onClick = { Studio.setMetronome(!t.metronome) } }
         val left = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
         // (on narrow phones the metronome switch lives in the tempo's long-press menu, so everything fits)
-        (if (narrow) listOf(nameBtn, playBtn, stopBtn, macrosBtn) else listOf(nameBtn, playBtn, stopBtn)).forEach { left.addView(it, lp(WRAP, Px.dp(KEY))) }
+        (if (narrow) listOf(nameBtn, playBtn, stopBtn, songBtn, macrosBtn) else listOf(nameBtn, playBtn, stopBtn, songBtn)).forEach { left.addView(it, lp(WRAP, Px.dp(KEY))) }
         left.addView(macroRow, lp(WRAP, Px.dp(KEY)))
         (if (narrow) listOf(Position(c), bpm) else listOf(Position(c), bpm, metroBtn)).forEach { left.addView(it, lp(WRAP, Px.dp(KEY))) }
         left.addView(View(c), lp(Px.dp(if (narrow) 1 else 10), 1))
@@ -335,6 +340,10 @@ class StudioScreen(c: Context, private val host: Host) : FrameLayout(c) {
         tabBtns.forEach { (id, b) -> b.on = id == Studio.page }
         nameBtn.text = Studio.project.name
         playBtn.on = t.playing
+        val song = FireEscape.songRecording
+        songBtn.on = song; songBtn.blink = song && t.rec == Transport.Rec.ARMED
+        val st = if (!song) "● Song" else if (t.rec == Transport.Rec.ARMED) "count-in…" else "■ Song"
+        if (songBtn.text != st) { songBtn.text = st; songBtn.requestLayout() }
         refreshMacros()
         val rec = t.rec != Transport.Rec.OFF
         procRec?.let { b ->

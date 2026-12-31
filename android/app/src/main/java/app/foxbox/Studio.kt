@@ -937,6 +937,9 @@ object Studio : Transport.Listener, MidiInput.Sink {
         selectedClip = c; changed()
     }
     /** The highlighted clips still in the song, with the instrument each plays on. */
+    /** Start the highlighted clips at tick [at] (song record from a stop, after its count-in). */
+    fun launchCuedAt(at: Double) { val go = cuedClips(); Audio.post { if (t.arrangement == null) for ((c, e) in go) t.launch(c, e, at) } }
+
     private fun cuedClips(): List<Pair<Clip, Engine>> {
         cued.entries.removeAll { (eng, id) -> eng !in project.blocks || project.clips.none { it.id == id } }
         return cued.values.mapNotNull { id -> project.clips.firstOrNull { it.id == id } }.map { it to engine(it.engine) }
@@ -1131,7 +1134,8 @@ object Studio : Transport.Listener, MidiInput.Sink {
             if (ch < 0) return
             armed[ch] = true
         }
-        val many = armed.indices.filter { armed[it] && launcherTakesOn(it) >= MAX_CLIPS }
+        // (a take for the Arrangement view doesn't go in the Clip Launcher, so its limit doesn't apply)
+        val many = if (freeFrom != null) emptyList() else armed.indices.filter { armed[it] && launcherTakesOn(it) >= MAX_CLIPS }
         if (many.isNotEmpty()) return message(many.joinToString { CHANNEL_NAMES[it] } + " already holds $MAX_CLIPS takes in the Clip Launcher. Hold one and drag it to R.I.P. first.")
         val full = armed.indices.filter { armed[it] && secondsOn(it) >= AudioClip.MAX_SECONDS - 1 }
         if (full.isNotEmpty()) return message(full.joinToString { CHANNEL_NAMES[it] } + " already holds 6 minutes. Hold a take and drag it to R.I.P. first.")

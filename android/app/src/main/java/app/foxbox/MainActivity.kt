@@ -757,7 +757,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
     // removed until the relay is run by 5iY studios. Restore it here with JamPanel.show(this).
     override fun mainMenu() = choose("Menu", listOf("File…", "Songbook…", "Audio settings…", "MIDI…", "Tuner", "Tutorial", "Credits & licences", "Privacy policy", "Terms of use", "Support",
         "Report a problem…" + (if (CrashLog.pending() != null) " (crash saved)" else ""),
-        ) + (if (!app.foxbox.data.Entitlements.PAYWALL) emptyList() else listOf(if (app.foxbox.data.Entitlements.beta) "Beta: everything unlocked ✓" else if (app.foxbox.data.Entitlements.full) "Full version: unlocked ✓" else "Get the full version…"))) { i ->
+        ) + (if (!app.foxbox.data.Entitlements.PAYWALL) emptyList() else listOf(if (app.foxbox.data.Entitlements.beta) "Beta: everything unlocked ✓" else if (app.foxbox.data.Entitlements.tester) "Beta tester: unlocked for life ✓" else if (app.foxbox.data.Entitlements.full) "Full version: unlocked ✓" else "Get the full version…"))) { i ->
         when (i) { 0 -> fileMenu(); 1 -> app.foxbox.ui.SongbookDialog.show(this); 2 -> audioSettings(); 3 -> midiMenu(); 4 -> showTuner(2); 5 -> app.foxbox.ui.TutorialDialog.show(this); 6 -> app.foxbox.ui.Licences.show(this); 7 -> openWeb(PRIVACY_URL); 8 -> openWeb(TERMS_URL); 9 -> openWeb(SUPPORT_URL); 10 -> reportProblem(); 11 -> app.foxbox.ui.UpgradeDialog.show(this) }
     }
 
