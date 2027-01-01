@@ -109,15 +109,19 @@ class MidiInput(private val activity: Activity, private val sink: Sink) {
     // every call into the MIDI service is guarded: a device that misbehaves is skipped, never a crash
     private fun open(info: MidiDeviceInfo) {
         if (info.outputPortCount == 0 || opened.containsKey(info.id)) return
-        runCatching { manager?.openDevice(info, { d -> if (d != null) attach(d) }, main) }
+        runCatching { manager?.openDevice(info, { d -> if (d != null) attach(d, info) }, main) }
     }
 
-    private fun attach(device: MidiDevice) {
-        try { attachDevice(device) } catch (e: Exception) { runCatching { device.close() } }
+    /**
+     * [known]: the info the device was opened with. Android 17 can hand back an opened device whose own info is null
+     * (reading it crashed the app at start on Galaxy phones), so the info we already have is used first.
+     */
+    private fun attach(device: MidiDevice, known: MidiDeviceInfo? = null) {
+        try { attachDevice(device, known) } catch (e: Exception) { runCatching { device.close() } }
     }
 
-    private fun attachDevice(device: MidiDevice) {
-        val info = device.info
+    private fun attachDevice(device: MidiDevice, known: MidiDeviceInfo?) {
+        val info: MidiDeviceInfo = known ?: device.info ?: run { runCatching { device.close() }; return }
         val dev = Dev(info.id, nameOf(info), info.type == MidiDeviceInfo.TYPE_BLUETOOTH)
         val ports = (0 until info.outputPortCount).mapNotNull { i ->
             runCatching { device.openOutputPort(i)?.also { it.connect(object : MidiReceiver() {
