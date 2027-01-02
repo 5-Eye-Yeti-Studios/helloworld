@@ -192,6 +192,16 @@ The radio key beside it can record what it plays into your samples (5iY/Audio/Sa
         Chapter("Files, settings and controllers", """
 Files go into a 5iY folder, in Documents unless you choose another (☰ › File). Inside: Audio (Songs, Audio takes, Samples), Sheet music, Drawings, Notes, MIDI files, and Presets & sounds. Every save offers a name that says what it is, which song and the date. Renaming or deleting a song offers to do the same to its saved files.
 
+Recordings, takes and samples stay inside the app, in your song, until you save a copy. To save one:
+• A sample (Reflections, Leaves): Save sample in its sound panel. A Pickup pad: Save to files in Sample Edit. Samples go in 5iY/Audio/Samples, in the instrument's own folder (or User: the name box can switch).
+• An audio take: hold it › Save take to files…. A clip as MIDI: hold it › Save MIDI file….
+• A song: ● Tape on the Master strip in the Clip Launcher.
+After every save, a message says exactly where the file went.
+
+☰ › File › Open my 5iY folder… opens the phone's file picker on your 5iY folder, to see everything you've saved; tap a file to share it. Load sample… opens in 5iY/Audio/Samples, with each instrument's folder inside.
+
+If you choose your own folder and Android later takes the app's access to it away, saves go to Documents/5iY instead and the app tells you; choose the folder again to go back to it.
+
 ☰ › File: undo and redo, duplicate the song, where the 5iY folder lives, sample packs and preset import. Songs are exported from the Master strip (● Tape) in the Clip Launcher.
 
 ☰ › Audio settings: output and input device (USB interfaces, headsets, the built-in mic), sample rate, bit depth, buffer size, which input each track records, Recording offset, an audio test that suggests the best buffer, and a troubleshooting wizard.

@@ -86,12 +86,36 @@ object Library {
     fun name(what: String, project: String?, from: String? = null): String =
         listOfNotNull(what, project?.takeIf { it.isNotBlank() }, from?.takeIf { it.isNotBlank() }, date()).joinToString(" - ") { safe(it) }
 
-    /** Where a folder is, as the person would find it ("Documents/5iY/Audio/Songs"). */
-    fun where(f: Folder): String = when (ProjectStore.location) {
-        ProjectStore.Location.FOLDER -> "your folder/$ROOT/${f.path}"
-        ProjectStore.Location.DOWNLOADS -> "Download/$ROOT/${f.path}"
-        else -> "Documents/$ROOT/${f.path}"
+    /** Where a folder is, as the person would find it ("Documents/5iY/Audio/Songs", or the folder they chose by name). */
+    fun where(f: Folder): String = "${rootWhere()}/${f.path}"
+
+    /** The 5iY folder itself, as the person would find it. */
+    fun rootWhere(): String = when (location()) {
+        ProjectStore.Location.FOLDER -> treeName().let { n -> if (n.substringAfterLast('/').equals(ROOT, true)) n else "$n/$ROOT" }
+        ProjectStore.Location.DOWNLOADS -> "Download/$ROOT"
+        else -> "Documents/$ROOT"
     }
+
+    /** The chosen folder's path as the Files app shows it ("Music/Beats"; "Internal storage" for the top). */
+    private fun treeName(): String = runCatching {
+        DocumentsContract.getTreeDocumentId(ProjectStore.folderUri).substringAfter(':').trim('/').ifEmpty { "Internal storage" }
+    }.getOrDefault("your folder")
+
+    /** The app still holds Android's permission to write in the folder the person chose (it can be lost). */
+    fun folderReachable(): Boolean {
+        val tree = ProjectStore.folderUri ?: return false
+        return runCatching { app.contentResolver.persistedUriPermissions.any { it.uri == tree && it.isWritePermission } }.getOrDefault(false)
+    }
+
+    /**
+     * Where saves really go: the chosen folder while the app can reach it, otherwise Documents (so a save never
+     * fails silently because the folder's permission went away).
+     */
+    fun location(): ProjectStore.Location =
+        if (ProjectStore.location == ProjectStore.Location.FOLDER && !folderReachable()) ProjectStore.Location.DOCUMENTS else ProjectStore.location
+
+    /** Tells the person something about where a file went (the activity sets it: a toast). */
+    var notify: ((String) -> Unit)? = null
 
     // ------------------------------------------------------------------ saving
 
@@ -109,30 +133,38 @@ object Library {
             val got = ask(title, folder, suggested, alt) ?: run { cancelled = true; return null }
             f = got.first; n = got.second
         }
+        lastFolder = f
         return write(f, safe(n) + "." + ext, mime, bytes(), project, take)
     }
+    /** The folder the last [save] went to (the person can switch it in the name box). */
+    @Volatile var lastFolder: Folder? = null
     /** The last [save] was cancelled by the person (not a failure). */
     @Volatile var cancelled = false
 
     /** Write a file into a 5iY folder and remember it. No questions asked. */
     fun write(folder: Folder, fileName: String, mime: String, bytes: ByteArray, project: Project?, take: String? = null): Uri? = runCatching {
-        val uri = when (ProjectStore.location) {
-            ProjectStore.Location.FOLDER -> {
-                val tree = ProjectStore.folderUri ?: return@runCatching null
-                val dir = treeDir(tree, listOf(ROOT) + folder.path.split('/')) ?: return@runCatching null
-                DocumentsContract.createDocument(app.contentResolver, dir, mime, fileName)
-            }
-            else -> {
-                val (collection, top) = if (ProjectStore.location == ProjectStore.Location.DOWNLOADS)
-                    MediaStore.Downloads.EXTERNAL_CONTENT_URI to Environment.DIRECTORY_DOWNLOADS
-                else MediaStore.Files.getContentUri("external") to Environment.DIRECTORY_DOCUMENTS
-                app.contentResolver.insert(collection, ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "$top/$ROOT/${folder.path}")
-                })
-            }
-        } ?: return@runCatching null
+        if (ProjectStore.location == ProjectStore.Location.FOLDER && location() != ProjectStore.Location.FOLDER)
+            notify?.invoke("Leshy Groove Studio can't reach your chosen folder any more, so this goes in Documents/$ROOT. Choose the folder again in ☰ › File › Where your 5iY folder lives.")
+        var uri: Uri? = null
+        if (location() == ProjectStore.Location.FOLDER) {
+            uri = runCatching {
+                val tree = ProjectStore.folderUri!!
+                treeDir(tree, listOf(ROOT) + folder.path.split('/'))?.let { dir -> DocumentsContract.createDocument(app.contentResolver, dir, mime, fileName) }
+            }.getOrNull()
+            // the chosen folder refused it: keep the file anyway, in Documents
+            if (uri == null) notify?.invoke("Couldn't write in your chosen folder, so this goes in Documents/$ROOT/${folder.path}")
+        }
+        if (uri == null) {
+            val (collection, top) = if (location() == ProjectStore.Location.DOWNLOADS)
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI to Environment.DIRECTORY_DOWNLOADS
+            else MediaStore.Files.getContentUri("external") to Environment.DIRECTORY_DOCUMENTS
+            uri = app.contentResolver.insert(collection, ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "$top/$ROOT/${folder.path}")
+            })
+        }
+        if (uri == null) return@runCatching null
         app.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return@runCatching null
         synchronized(entries) { entries += Entry(uri.toString(), fileName, folder.path, project?.dir?.name, project?.name, take) }
         store()
@@ -210,12 +242,21 @@ object Library {
 
     // ------------------------------------------------------------------ loading
 
-    /** Where "Load sample…" opens: the Samples/User folder (a hint; the picker falls back if it isn't there yet). */
-    fun samplesUserHint(): Uri? = runCatching {
-        when (ProjectStore.location) {
-            ProjectStore.Location.FOLDER -> ProjectStore.folderUri?.let { treeDir(it, listOf(ROOT) + Folder.SAMPLES_USER.path.split('/')) }
-            ProjectStore.Location.DOWNLOADS -> DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download/$ROOT/${Folder.SAMPLES_USER.path}")
-            else -> DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents/$ROOT/${Folder.SAMPLES_USER.path}")
+    /**
+     * Where "Load sample…" opens: 5iY/Audio/Samples, so every sampler's folder (User, Reflections, Leaves, Pickup) is
+     * one tap away. A hint: the picker falls back if it isn't there yet. Off the main thread for a chosen folder
+     * (finding it can mean making it).
+     */
+    fun samplesUserHint(): Uri? = hint(listOf(ROOT, "Audio", "Samples"))
+
+    /** The 5iY folder itself, for "Open my 5iY folder". */
+    fun rootHint(): Uri? = hint(listOf(ROOT))
+
+    private fun hint(path: List<String>): Uri? = runCatching {
+        when (location()) {
+            ProjectStore.Location.FOLDER -> ProjectStore.folderUri?.let { treeDir(it, path) }
+            ProjectStore.Location.DOWNLOADS -> DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download/" + path.joinToString("/"))
+            else -> DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents/" + path.joinToString("/"))
         }
     }.getOrNull()
 

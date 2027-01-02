@@ -4,6 +4,7 @@ Thank you for testing Leshy Groove Studio! As a thank-you, everything stays unlo
 New in this build:
 • ● Song: records everything you play, and your armed audio tracks, straight onto the Arrangement view
 • User manual: ☰ Menu > User manual
+• Finding your files: every save says exactly where it went, ☰ Menu > File > Open my 5iY folder shows everything you've saved, and Load sample opens where your samples are
 • A safer start: if the app closed unexpectedly, it opens on a screen to send the report
 • Fixed: the app closing right after the splash screen on Android 17 (Galaxy S24 and others), caused by MIDI devices. Only real USB and Bluetooth controllers connect by themselves now; others are in ☰ Menu > MIDI
 

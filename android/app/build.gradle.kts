@@ -27,8 +27,8 @@ android {
         applicationId = "com.FiveEyeYetiStudios.Leshy_groove_studio"
         minSdk = 29
         targetSdk = 36
-        versionCode = 26
-        versionName = if (CLOSED_TEST) "1.9.5-beta" else "1.9.5"
+        versionCode = 27
+        versionName = if (CLOSED_TEST) "1.9.6-beta" else "1.9.6"
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_static", "-DFOXBOX_WHISPER=ON") } }
         // Full is unlocked for everyone in two kinds of build: the beta check's screenshot runs (`-PbetaCheck`),
         // and the closed test on Google Play while CLOSED_TEST (top of this file) is true.

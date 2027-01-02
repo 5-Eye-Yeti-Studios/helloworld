@@ -113,6 +113,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
             "Notebooks" -> app.foxbox.data.Library.Folder.NOTES; "Radio" -> app.foxbox.data.Library.Folder.SAMPLES_USER
             else -> app.foxbox.data.Library.Folder.DRAWINGS }) }
         Studio.saveSample = { id, d, n -> saveSample(id, d, n) }
+        app.foxbox.data.Library.notify = { Studio.message(it) }
         Studio.askDeleteSaved = { what, yes -> ask("Delete the saved copy too?", "$what was also saved to your 5iY folder. Delete that file as well?", "Keep it" to null, "Delete it" to yes) }
         app.foxbox.jam.Jam.init(this)
         Studio.onMessage = { Toast.makeText(this, it, Toast.LENGTH_SHORT).show() }
@@ -1062,7 +1063,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 alt = app.foxbox.data.Library.Folder.SAMPLES_USER) {
                 val f = java.io.File(cacheDir, "sample.wav"); AudioFiles.writeWav(f, data); f.readBytes().also { f.delete() }
             }
-            if (uri != null) Studio.message("Sample saved")
+            if (uri != null) Studio.message("Saved to " + app.foxbox.data.Library.where(app.foxbox.data.Library.lastFolder ?: folder))
             else if (!app.foxbox.data.Library.cancelled) Studio.message("Couldn't save the sample")
         }.start()
     }
@@ -1096,7 +1097,8 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
             "Redo" + if (Studio.canRedo) "" else " (nothing yet)",
             "Duplicate project…",
             "Rename project…",
-            "Where your 5iY folder is: ${ProjectStore.location.label}…",
+            "Where your 5iY folder is: ${app.foxbox.data.Library.rootWhere()}…",
+            "Open my 5iY folder…",
             "Export a song: arm Master in the Clip Launcher, then play…",
             "Sample packs…",
             "Blocks…",
@@ -1114,13 +1116,33 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 }
                 3 -> textDialog("Rename project", Studio.project.name) { ProjectStore.rename(Studio.project, it); Studio.changed() }
                 4 -> chooseLocation()
-                5 -> Studio.message("In the Clip Launcher, arm the Master strip, then press play. Stopping exports the song.")
-                6 -> packsMenu()
-                7 -> storeMenu()
-                8 -> openDocuments(REQ_PRESET, "*/*")
-                9 -> showProjects()
+                5 -> browseFolder()
+                6 -> Studio.message("In the Clip Launcher, arm the Master strip, then press play. Stopping exports the song.")
+                7 -> packsMenu()
+                8 -> storeMenu()
+                9 -> openDocuments(REQ_PRESET, "*/*")
+                10 -> showProjects()
             }
         }
+    }
+
+    /**
+     * Open my 5iY folder: the phone's file picker opens on the 5iY folder, to see what's been saved; a file tapped
+     * there can be shared (sent, or opened in another app).
+     */
+    private fun browseFolder() {
+        Thread {
+            val hint = app.foxbox.data.Library.rootHint()
+            runOnUiThread {
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
+                    hint?.let { putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, it) }
+                }
+                Studio.message("Your files are in " + app.foxbox.data.Library.rootWhere())
+                runCatching { @Suppress("DEPRECATION") startActivityForResult(i, REQ_BROWSE) }
+                    .onFailure { Studio.message("Open your Files app and go to " + app.foxbox.data.Library.rootWhere()) }
+            }
+        }.start()
     }
 
     private fun chooseLocation() {
@@ -1128,7 +1150,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         choose("Where your 5iY folder lives", locs.map { it.label }, locs.indexOf(ProjectStore.location)) { i ->
             if (locs[i] == ProjectStore.Location.FOLDER) {
                 @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_TREE)
-            } else { ProjectStore.location = locs[i]; Studio.message("Saving to ${locs[i].label}") }
+            } else { ProjectStore.location = locs[i]; Studio.message("Saving to " + app.foxbox.data.Library.rootWhere()) }
         }
     }
 
@@ -1514,14 +1536,19 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         @Suppress("DEPRECATION") startActivityForResult(i, req)
     }
 
-    /** Load a sound: the picker opens at 5iY/Audio/Samples/User, where your own samples live. */
+    /** Load a sound: the picker opens at 5iY/Audio/Samples, with each sampler's folder and User inside. */
     override fun pickAudio(target: String) {
         pickFor = target
-        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*"
-            app.foxbox.data.Library.samplesUserHint()?.let { putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, it) }
-        }
-        @Suppress("DEPRECATION") startActivityForResult(i, REQ_FILE)
+        Thread {
+            val hint = app.foxbox.data.Library.samplesUserHint()
+            runOnUiThread {
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*"
+                    hint?.let { putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, it) }
+                }
+                @Suppress("DEPRECATION") startActivityForResult(i, REQ_FILE)
+            }
+        }.start()
     }
 
     private fun displayName(uri: Uri) = contentResolver.query(uri, null, null, null, null)?.use { c ->
@@ -1662,9 +1689,15 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
                 }.start()
             }
             REQ_TREE -> {
-                runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+                val kept = runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }.isSuccess
+                if (!kept) return Studio.message("Android didn't let Leshy Groove Studio keep that folder. Try another folder (not the top of Download), or use Documents.")
                 ProjectStore.folderUri = uri; ProjectStore.location = ProjectStore.Location.FOLDER
-                Studio.message("Saving to your chosen folder")
+                Studio.message("Saving to " + app.foxbox.data.Library.rootWhere())
+            }
+            REQ_BROWSE -> runCatching {
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = contentResolver.getType(uri) ?: "*/*"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }, displayName(uri) ?: "Share"))
             }
         }
     }
@@ -1724,6 +1757,7 @@ class MainActivity : Activity(), Host, app.foxbox.radio.RadioHost, app.foxbox.ui
         private const val REQ_BANK = 20
         private const val REQ_PADS = 21
         private const val REQ_TREE = 6
+        private const val REQ_BROWSE = 36
         private const val REQ_AMP = 30
         private const val REQ_CAB = 31
         private const val REQ_TABLE = 34
